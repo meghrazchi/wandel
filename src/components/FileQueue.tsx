@@ -103,6 +103,7 @@ interface FileQueueProps {
   onTwoUpPdf: (item: QueueItem) => void;
   onEditPdfMeta: (item: QueueItem) => void;
   onDeblankPdf: (item: QueueItem) => void;
+  onCropPdfMargins: (item: QueueItem) => void;
   onDarkModePdf: (item: QueueItem) => void;
   onScrubPdf: (item: QueueItem) => void;
   onPaletteItem: (item: QueueItem) => void;
@@ -165,6 +166,7 @@ export function FileQueue({
   onTwoUpPdf,
   onEditPdfMeta,
   onDeblankPdf,
+  onCropPdfMargins,
   onDarkModePdf,
   onScrubPdf,
   onPaletteItem,
@@ -737,6 +739,7 @@ export function FileQueue({
                               <MenuRow icon={<Columns2 className="h-3.5 w-3.5 text-cyan-500" />} label="2-Up Side-by-Side PDF" onClick={() => { setOpenRowMenuId(null); onTwoUpPdf(item); }} />
                               <MenuRow icon={<Info className="h-3.5 w-3.5 text-amber-500" />} label="Edit PDF Metadata" onClick={() => { setOpenRowMenuId(null); onEditPdfMeta(item); }} />
                               <MenuRow icon={<Trash2 className="h-3.5 w-3.5 text-indigo-500" />} label="Remove Blank Pages" onClick={() => { setOpenRowMenuId(null); onDeblankPdf(item); }} />
+                              <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-indigo-500" />} label="Auto-Crop White Margins" onClick={() => { setOpenRowMenuId(null); onCropPdfMargins(item); }} />
                               <MenuRow icon={<Eye className="h-3.5 w-3.5 text-violet-500" />} label="Convert to Dark Mode PDF" onClick={() => { setOpenRowMenuId(null); onDarkModePdf(item); }} />
                               <MenuRow icon={<ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />} label="Scrub Metadata (Privacy)" onClick={() => { setOpenRowMenuId(null); onScrubPdf(item); }} />
                               <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-emerald-500" />} label="Compress PDF Size" onClick={() => { setOpenRowMenuId(null); onCompressPdf(item); }} />

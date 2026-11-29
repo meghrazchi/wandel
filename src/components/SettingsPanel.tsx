@@ -43,9 +43,9 @@ import {
   VideoAspectReframe,
   VideoFormat,
   VideoPlaybackMode,
-  WatermarkPosition,
 } from "../types";
 import { SectionAccordion } from "./SectionAccordion";
+import { WatermarkControls } from "./WatermarkControls";
 
 interface SettingsPanelProps {
   settings: ConversionSettings;
@@ -305,7 +305,7 @@ export function SettingsPanel({
         ];
 
   return (
-    <div className="flex flex-1 flex-col gap-4 overflow-y-auto pr-1">
+    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-4 pr-1">
       {/* Quick Presets */}
       <div>
         <div className="mb-2 flex items-center justify-between">
@@ -1165,81 +1165,31 @@ export function SettingsPanel({
               )}
             </div>
             {img.watermark && (
-              <div className="space-y-2 rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-2 dark:border-zinc-800 dark:bg-zinc-950/40">
-                <div className="grid grid-cols-5 gap-1">
-                  {(
-                    [
-                      { id: "top_left", label: "TL" },
-                      { id: "top_right", label: "TR" },
-                      { id: "center", label: "Mid" },
-                      { id: "bottom_left", label: "BL" },
-                      { id: "bottom_right", label: "BR" },
-                    ] as { id: WatermarkPosition; label: string }[]
-                  ).map((pos) => (
-                    <button
-                      key={pos.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() =>
-                        updateImage({
-                          watermark: { ...img.watermark!, position: pos.id },
-                        })
-                      }
-                      className={`rounded py-1 text-[10px] font-semibold cursor-pointer ${
-                        img.watermark?.position === pos.id
-                          ? "bg-indigo-600 text-white"
-                          : "bg-white text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
-                      }`}
-                    >
-                      {pos.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 gap-2 text-[10px] text-zinc-500">
-                  <div>
-                    <div className="flex justify-between">
-                      <span>Opacity</span>
-                      <span>{Math.round(img.watermark.opacity * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={10}
-                      max={100}
-                      value={Math.round(img.watermark.opacity * 100)}
-                      onChange={(e) =>
-                        updateImage({
-                          watermark: {
-                            ...img.watermark!,
-                            opacity: Number(e.target.value) / 100,
-                          },
-                        })
-                      }
-                      className="w-full accent-indigo-600"
-                    />
-                  </div>
-                  <div>
-                    <div className="flex justify-between">
-                      <span>Scale</span>
-                      <span>{img.watermark.scalePercent}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={5}
-                      max={50}
-                      value={img.watermark.scalePercent}
-                      onChange={(e) =>
-                        updateImage({
-                          watermark: {
-                            ...img.watermark!,
-                            scalePercent: Number(e.target.value),
-                          },
-                        })
-                      }
-                      className="w-full accent-indigo-600"
-                    />
-                  </div>
-                </div>
-              </div>
+              <WatermarkControls
+                position={img.watermark.position}
+                sizePercent={img.watermark.scalePercent}
+                sizeLabel="Size"
+                sizeMin={3}
+                sizeMax={80}
+                opacity={img.watermark.opacity}
+                marginPx={img.watermark.marginPx}
+                customX={img.watermark.customX}
+                customY={img.watermark.customY}
+                disabled={disabled}
+                onChange={(patch) =>
+                  updateImage({
+                    watermark: {
+                      ...img.watermark!,
+                      ...(patch.position !== undefined ? { position: patch.position } : {}),
+                      ...(patch.sizePercent !== undefined ? { scalePercent: patch.sizePercent } : {}),
+                      ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
+                      ...(patch.marginPx !== undefined ? { marginPx: patch.marginPx } : {}),
+                      ...(patch.customX !== undefined ? { customX: patch.customX } : {}),
+                      ...(patch.customY !== undefined ? { customY: patch.customY } : {}),
+                    },
+                  })
+                }
+              />
             )}
 
             <input
@@ -1255,12 +1205,14 @@ export function SettingsPanel({
                   updateImage({
                     textWatermark: {
                       text: val,
-                      fontSizePercent: img.textWatermark?.fontSizePercent ?? 4,
+                      fontSizePercent: img.textWatermark?.fontSizePercent ?? 4.5,
                       color: img.textWatermark?.color ?? "#ffffff",
                       opacity: img.textWatermark?.opacity ?? 0.75,
-                      marginPx: img.textWatermark?.marginPx ?? 20,
+                      marginPx: img.textWatermark?.marginPx ?? 24,
                       position: img.textWatermark?.position ?? "bottom_right",
                       tiled: img.textWatermark?.tiled ?? false,
+                      customX: img.textWatermark?.customX ?? null,
+                      customY: img.textWatermark?.customY ?? null,
                     },
                   });
                 }
@@ -1268,23 +1220,54 @@ export function SettingsPanel({
               className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
             />
             {img.textWatermark && (
-              <label className="flex items-center gap-2 text-[11px] text-zinc-600 dark:text-zinc-400 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(img.textWatermark.tiled)}
+              <div className="space-y-2">
+                <WatermarkControls
+                  position={img.textWatermark.position}
+                  sizePercent={img.textWatermark.fontSizePercent}
+                  sizeLabel="Text Size"
+                  sizeMin={1.5}
+                  sizeMax={20}
+                  sizeStep={0.5}
+                  opacity={img.textWatermark.opacity}
+                  marginPx={img.textWatermark.marginPx}
+                  customX={img.textWatermark.customX}
+                  customY={img.textWatermark.customY}
+                  color={img.textWatermark.color}
+                  hidePosition={Boolean(img.textWatermark.tiled)}
                   disabled={disabled}
-                  onChange={(e) =>
+                  onChange={(patch) =>
                     updateImage({
                       textWatermark: {
                         ...img.textWatermark!,
-                        tiled: e.target.checked,
+                        ...(patch.position !== undefined ? { position: patch.position } : {}),
+                        ...(patch.sizePercent !== undefined ? { fontSizePercent: patch.sizePercent } : {}),
+                        ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
+                        ...(patch.marginPx !== undefined ? { marginPx: patch.marginPx } : {}),
+                        ...(patch.customX !== undefined ? { customX: patch.customX } : {}),
+                        ...(patch.customY !== undefined ? { customY: patch.customY } : {}),
+                        ...(patch.color !== undefined ? { color: patch.color } : {}),
                       },
                     })
                   }
-                  className="h-3.5 w-3.5 accent-indigo-600"
                 />
-                Tile watermark diagonally across entire image
-              </label>
+                <label className="flex items-center gap-2 text-[11px] text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(img.textWatermark.tiled)}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      updateImage({
+                        textWatermark: {
+                          ...img.textWatermark!,
+                          tiled: e.target.checked,
+                        },
+                      })
+                    }
+                    className="h-3.5 w-3.5 accent-indigo-600"
+                  />
+                  Tile watermark diagonally across entire image
+                </label>
+              </div>
             )}
           </SectionAccordion>
         </div>
@@ -1902,6 +1885,33 @@ export function SettingsPanel({
                         </button>
                       )}
                     </div>
+                    {vid.watermark && (
+                      <WatermarkControls
+                        position={vid.watermark.position}
+                        sizePercent={vid.watermark.scalePercent}
+                        sizeLabel="Size"
+                        sizeMin={3}
+                        sizeMax={80}
+                        opacity={vid.watermark.opacity}
+                        marginPx={vid.watermark.marginPx}
+                        customX={vid.watermark.customX}
+                        customY={vid.watermark.customY}
+                        disabled={disabled}
+                        onChange={(patch) =>
+                          updateVideo({
+                            watermark: {
+                              ...vid.watermark!,
+                              ...(patch.position !== undefined ? { position: patch.position } : {}),
+                              ...(patch.sizePercent !== undefined ? { scalePercent: patch.sizePercent } : {}),
+                              ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
+                              ...(patch.marginPx !== undefined ? { marginPx: patch.marginPx } : {}),
+                              ...(patch.customX !== undefined ? { customX: patch.customX } : {}),
+                              ...(patch.customY !== undefined ? { customY: patch.customY } : {}),
+                            },
+                          })
+                        }
+                      />
+                    )}
                   </div>
                 </>
               )}
@@ -2159,14 +2169,50 @@ export function SettingsPanel({
           />
         </label>
 
-        <input
-          type="text"
-          placeholder="Rename template: {name}_{width}x{height}"
-          disabled={disabled}
-          value={settings.output.renameTemplate}
-          onChange={(e) => updateOutput({ renameTemplate: e.target.value })}
-          className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900"
-        />
+        <div className="space-y-1.5">
+          <input
+            type="text"
+            placeholder="Rename template: {date}_{name}_{index:03}"
+            disabled={disabled}
+            value={settings.output.renameTemplate}
+            onChange={(e) => updateOutput({ renameTemplate: e.target.value })}
+            className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+          />
+          <div className="flex flex-wrap gap-1">
+            {["{date}", "{name}", "{index:03}", "{width}x{height}", "{format}"].map((tok) => (
+              <button
+                key={tok}
+                type="button"
+                disabled={disabled}
+                onClick={() =>
+                  updateOutput({
+                    renameTemplate: settings.output.renameTemplate
+                      ? `${settings.output.renameTemplate}_${tok}`
+                      : tok,
+                  })
+                }
+                className="rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 transition hover:border-indigo-400 hover:text-indigo-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 cursor-pointer"
+              >
+                +{tok}
+              </button>
+            ))}
+          </div>
+          {settings.output.renameTemplate.trim() && (
+            <div className="truncate rounded-md bg-indigo-500/10 px-2 py-1 font-mono text-[10px] text-indigo-600 dark:text-indigo-400">
+              Preview:{" "}
+              {settings.output.renameTemplate
+                .replace(/\{date\}/g, new Date().toISOString().slice(0, 10))
+                .replace(/\{name\}/g, "photo")
+                .replace(/\{index:03\}/g, "001")
+                .replace(/\{index:02\}/g, "01")
+                .replace(/\{index\}/g, "1")
+                .replace(/\{width\}/g, "1920")
+                .replace(/\{height\}/g, "1080")
+                .replace(/\{format\}/g, activeTab === "image" ? img.format : "mp4")}
+              .{activeTab === "image" ? img.format : "mp4"}
+            </div>
+          )}
+        </div>
 
         <input
           type="text"

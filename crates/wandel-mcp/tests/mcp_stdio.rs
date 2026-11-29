@@ -529,6 +529,9 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "pdfDpi",
         "audioBitrateKbps",
         "namingTemplate",
+        "textWatermarkMarginPx",
+        "textWatermarkX",
+        "textWatermarkY",
     ] {
         assert!(convert_props.get(key).is_some(), "Missing wandel_convert schema key: {}", key);
     }
@@ -537,7 +540,7 @@ fn v35_mcp_full_engine_parity_and_schema() {
         .iter()
         .find(|t| t["name"] == "wandel_pdf_ops")
         .unwrap()["inputSchema"]["properties"];
-    for key in ["plan", "title", "author", "subject", "keywords", "threshold"] {
+    for key in ["plan", "title", "author", "subject", "keywords", "threshold", "marginPt"] {
         assert!(pdf_props.get(key).is_some(), "Missing wandel_pdf_ops schema key: {}", key);
     }
 

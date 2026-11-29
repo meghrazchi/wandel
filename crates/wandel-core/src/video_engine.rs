@@ -746,18 +746,31 @@ fn build_ffmpeg_args(
                     let margin = wm.margin_px;
                     let (ox, oy) = match wm.position {
                         WatermarkPosition::TopLeft => (format!("{}", margin), format!("{}", margin)),
+                        WatermarkPosition::TopCenter => ("(W-w)/2".into(), format!("{}", margin)),
                         WatermarkPosition::TopRight => {
                             (format!("W-w-{}", margin), format!("{}", margin))
+                        }
+                        WatermarkPosition::MiddleLeft => (format!("{}", margin), "(H-h)/2".into()),
+                        WatermarkPosition::Center => ("(W-w)/2".into(), "(H-h)/2".into()),
+                        WatermarkPosition::MiddleRight => {
+                            (format!("W-w-{}", margin), "(H-h)/2".into())
                         }
                         WatermarkPosition::BottomLeft => {
                             (format!("{}", margin), format!("H-h-{}", margin))
                         }
+                        WatermarkPosition::BottomCenter => {
+                            ("(W-w)/2".into(), format!("H-h-{}", margin))
+                        }
                         WatermarkPosition::BottomRight => {
                             (format!("W-w-{}", margin), format!("H-h-{}", margin))
                         }
-                        WatermarkPosition::Center => ("(W-w)/2".into(), "(H-h)/2".into()),
+                        WatermarkPosition::Custom => {
+                            let nx = wm.custom_x.unwrap_or(0.5).clamp(0.0, 1.0);
+                            let ny = wm.custom_y.unwrap_or(0.5).clamp(0.0, 1.0);
+                            (format!("(W-w)*{:.4}", nx), format!("(H-h)*{:.4}", ny))
+                        }
                     };
-                    let scale_frac = (wm.scale_percent.clamp(5.0, 50.0) / 100.0).max(0.05);
+                    let scale_frac = (wm.scale_percent.clamp(3.0, 80.0) / 100.0).max(0.03);
                     let opacity = wm.opacity.clamp(0.1, 1.0);
                     stages.push(format!(
                         "[{wm}:v]format=rgba,colorchannelmixer=aa={op:.2}[wma];[wma]{cur}scale2ref=w=iw*{sf:.3}:h=-1[wmr][bref];[bref][wmr]overlay={ox}:{oy}[vwm]",

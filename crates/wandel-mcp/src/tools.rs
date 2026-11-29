@@ -281,10 +281,15 @@ fn apply_target_format(settings: &mut ConversionSettings, to: &str) -> Result<()
 
 fn parse_watermark_pos(s: Option<&str>) -> WatermarkPosition {
     match s.unwrap_or("bottom_right") {
-        "bottom_left" => WatermarkPosition::BottomLeft,
-        "top_right" => WatermarkPosition::TopRight,
         "top_left" => WatermarkPosition::TopLeft,
+        "top_center" => WatermarkPosition::TopCenter,
+        "top_right" => WatermarkPosition::TopRight,
+        "middle_left" => WatermarkPosition::MiddleLeft,
         "center" => WatermarkPosition::Center,
+        "middle_right" => WatermarkPosition::MiddleRight,
+        "bottom_left" => WatermarkPosition::BottomLeft,
+        "bottom_center" => WatermarkPosition::BottomCenter,
+        "custom" => WatermarkPosition::Custom,
         _ => WatermarkPosition::BottomRight,
     }
 }
@@ -316,6 +321,8 @@ fn parse_logo_watermark(
             .and_then(|v| v.as_u64())
             .unwrap_or(24) as u32,
         position: parse_watermark_pos(obj.get("position").and_then(|v| v.as_str())),
+        custom_x: obj.get("customX").and_then(|v| v.as_f64()).map(|v| v as f32),
+        custom_y: obj.get("customY").and_then(|v| v.as_f64()).map(|v| v as f32),
     }))
 }
 
@@ -756,12 +763,17 @@ where
                 .get("textWatermarkOpacity")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.75) as f32,
-            margin_px: 24,
+            margin_px: args
+                .get("textWatermarkMarginPx")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(24) as u32,
             position: parse_watermark_pos(str_arg(args, "textWatermarkPosition")),
             tiled: args
                 .get("tiledWatermark")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            custom_x: args.get("textWatermarkX").and_then(|v| v.as_f64()).map(|v| v as f32),
+            custom_y: args.get("textWatermarkY").and_then(|v| v.as_f64()).map(|v| v as f32),
         });
     }
     if let Some(dpi) = args.get("pdfDpi").and_then(|v| v.as_u64()) {
@@ -1238,6 +1250,17 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::interleave_pdfs(&inputs[0], &inputs[1], reverse_even, &output)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes, "reverseEven": reverse_even })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "crop_margins" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for crop_margins");
+            };
+            let margin_pt = args.get("marginPt").and_then(|v| v.as_f64()).unwrap_or(18.0) as f32;
+            wandel_core::crop_pdf_margins(&input, &output, margin_pt)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "croppedPages": pages, "bytes": bytes, "marginPt": margin_pt })
                 })
                 .map_err(|e| e.to_string())
         }

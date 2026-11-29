@@ -84,11 +84,16 @@ export interface SpriteSheetResult {
 }
 
 export type WatermarkPosition =
-  | "bottom_right"
-  | "bottom_left"
-  | "top_right"
   | "top_left"
-  | "center";
+  | "top_center"
+  | "top_right"
+  | "middle_left"
+  | "center"
+  | "middle_right"
+  | "bottom_left"
+  | "bottom_center"
+  | "bottom_right"
+  | "custom";
 
 export interface WatermarkSettings {
   imagePath: string;
@@ -96,6 +101,8 @@ export interface WatermarkSettings {
   scalePercent: number;
   marginPx: number;
   position: WatermarkPosition;
+  customX?: number | null;
+  customY?: number | null;
 }
 
 export type PdfPageFit = "fit_to_image" | "a4" | "letter";
@@ -108,6 +115,8 @@ export interface TextWatermarkSettings {
   marginPx: number;
   position: WatermarkPosition;
   tiled?: boolean;
+  customX?: number | null;
+  customY?: number | null;
 }
 
 export interface PdfSettings {

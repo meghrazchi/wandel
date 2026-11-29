@@ -2039,6 +2039,128 @@ pub fn interleave_pdfs(
     Ok((ordered_ids.len(), size))
 }
 
+/// Losslessly auto-crops excess white outer margins on every page of a PDF.
+///
+/// Renders each page in parallel at 72 DPI via `hayro` to compute its tight non-white
+/// content bounding box, then updates each page's `/CropBox` in `lopdf` with zero
+/// re-rasterization (preserving selectable vector text and crisp graphics).
+/// Returns `(cropped_pages, output_bytes)`.
+pub fn crop_pdf_margins(input: &Path, output: &Path, margin_pt: f32) -> Result<(usize, u64)> {
+    use lopdf::Object;
+    use rayon::prelude::*;
+
+    let raw_bytes = std::fs::read(input)?;
+    let pdf = hayro::hayro_syntax::Pdf::new(Arc::new(raw_bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let page_count = pdf.pages().len();
+    if page_count == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let pad = margin_pt.clamp(0.0, 144.0);
+
+    // Parallel bounding-box scan at 72 DPI (1 px == 1 PDF point)
+    let crop_boxes: Vec<Option<[f32; 4]>> = (0..page_count)
+        .into_par_iter()
+        .map(|idx| {
+            let page = pdf.pages().get(idx)?;
+            let (pw, ph) = page.render_dimensions();
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: 1.0,
+                    y_scale: 1.0,
+                    bg_color: WHITE,
+                },
+            );
+            let w = pixmap.width() as u32;
+            let h = pixmap.height() as u32;
+            if w == 0 || h == 0 {
+                return None;
+            }
+            let mut min_x = w;
+            let mut min_y = h;
+            let mut max_x = 0u32;
+            let mut max_y = 0u32;
+            let mut found = false;
+
+            for (i, px) in pixmap.data().iter().enumerate() {
+                if px.r < 245 || px.g < 245 || px.b < 245 {
+                    let x = (i as u32) % w;
+                    let y = (i as u32) / w;
+                    found = true;
+                    if x < min_x {
+                        min_x = x;
+                    }
+                    if y < min_y {
+                        min_y = y;
+                    }
+                    if x > max_x {
+                        max_x = x;
+                    }
+                    if y > max_y {
+                        max_y = y;
+                    }
+                }
+            }
+
+            if !found {
+                return None;
+            }
+
+            let sx = pw / (w as f32);
+            let sy = ph / (h as f32);
+            let llx = (min_x as f32 * sx - pad).max(0.0);
+            let urx = ((max_x + 1) as f32 * sx + pad).min(pw);
+            let lly = (ph - (max_y + 1) as f32 * sy - pad).max(0.0);
+            let ury = (ph - min_y as f32 * sy + pad).min(ph);
+
+            if urx - llx >= 16.0 && ury - lly >= 16.0 {
+                Some([llx, lly, urx, ury])
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let mut cropped_count = 0usize;
+
+    for (idx, maybe_box) in crop_boxes.into_iter().enumerate() {
+        let Some([llx, lly, urx, ury]) = maybe_box else {
+            continue;
+        };
+        if let Some(&page_id) = pages.get(&((idx + 1) as u32)) {
+            if let Ok(obj) = doc.get_object_mut(page_id) {
+                if let Ok(dict) = obj.as_dict_mut() {
+                    let rect = Object::Array(vec![
+                        Object::Real(llx),
+                        Object::Real(lly),
+                        Object::Real(urx),
+                        Object::Real(ury),
+                    ]);
+                    dict.set("CropBox", rect);
+                    cropped_count += 1;
+                }
+            }
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save cropped PDF: {}", e)))?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((cropped_count, size))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

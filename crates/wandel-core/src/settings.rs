@@ -113,12 +113,17 @@ impl VideoAspectReframe {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WatermarkPosition {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    Center,
+    MiddleRight,
+    BottomLeft,
+    BottomCenter,
     #[default]
     BottomRight,
-    BottomLeft,
-    TopRight,
-    TopLeft,
-    Center,
+    Custom,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,10 +132,16 @@ pub struct WatermarkSettings {
     pub image_path: PathBuf,
     /// 0.1..=1.0
     pub opacity: f32,
-    /// Watermark width as percentage of base image width (5..=60)
+    /// Watermark width as percentage of base image width (3..=80)
     pub scale_percent: f32,
     pub margin_px: u32,
     pub position: WatermarkPosition,
+    /// Normalized X center anchor (0.0..=1.0) when `position == WatermarkPosition::Custom`
+    #[serde(default)]
+    pub custom_x: Option<f32>,
+    /// Normalized Y center anchor (0.0..=1.0) when `position == WatermarkPosition::Custom`
+    #[serde(default)]
+    pub custom_y: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,7 +157,7 @@ pub enum PdfPageFit {
 #[serde(rename_all = "camelCase")]
 pub struct TextWatermarkSettings {
     pub text: String,
-    /// Font size as percentage of image width (2..=12)
+    /// Font size as percentage of image width (1.5..=20)
     pub font_size_percent: f32,
     /// Hex color e.g. "#ffffff"
     pub color: String,
@@ -157,6 +168,12 @@ pub struct TextWatermarkSettings {
     /// Tile watermark diagonally across the entire image canvas
     #[serde(default)]
     pub tiled: bool,
+    /// Normalized X center anchor (0.0..=1.0) when `position == WatermarkPosition::Custom`
+    #[serde(default)]
+    pub custom_x: Option<f32>,
+    /// Normalized Y center anchor (0.0..=1.0) when `position == WatermarkPosition::Custom`
+    #[serde(default)]
+    pub custom_y: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

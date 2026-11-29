@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowRight, Check, Crop, EyeOff, Loader2, MoveHorizontal, RotateCcw, Undo2, X } from "lucide-react";
+import { ArrowRight, Check, Crop, EyeOff, Loader2, MoveHorizontal, RotateCcw, Stamp, Undo2, X } from "lucide-react";
 import {
   ImagePreview,
   ImageSettings,
@@ -14,6 +14,11 @@ interface PreviewModalProps {
   settings: ImageSettings;
   onApplyCustomCrop: (crop: NormalizedCrop | null) => void;
   onApplyBlurRegions: (regions: NormalizedCrop[]) => void;
+  onApplyWatermarkPlacement?: (placement: {
+    customX: number;
+    customY: number;
+    sizePercent: number;
+  }) => void;
   onClose: () => void;
 }
 
@@ -22,13 +27,14 @@ export function PreviewModal({
   settings,
   onApplyCustomCrop,
   onApplyBlurRegions,
+  onApplyWatermarkPlacement,
   onClose,
 }: PreviewModalProps) {
   const [preview, setPreview] = useState<ImagePreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [splitPercent, setSplitPercent] = useState(50);
-  const [mode, setMode] = useState<"compare" | "crop" | "redact">("compare");
+  const [mode, setMode] = useState<"compare" | "crop" | "redact" | "watermark">("compare");
   const [crop, setCrop] = useState<NormalizedCrop>(
     settings.customCrop ?? { x: 0.1, y: 0.1, width: 0.8, height: 0.8 }
   );
@@ -38,6 +44,20 @@ export function PreviewModal({
   const [draftBox, setDraftBox] = useState<NormalizedCrop | null>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const redactCanvasRef = useRef<HTMLDivElement | null>(null);
+  const wmCanvasRef = useRef<HTMLDivElement | null>(null);
+  const wmDraggingRef = useRef(false);
+
+  const hasWatermark = Boolean(settings.watermark || settings.textWatermark);
+  const isLogoWm = Boolean(settings.watermark);
+  const [wmPos, setWmPos] = useState<{ x: number; y: number }>({
+    x: (isLogoWm ? settings.watermark?.customX : settings.textWatermark?.customX) ?? 0.82,
+    y: (isLogoWm ? settings.watermark?.customY : settings.textWatermark?.customY) ?? 0.85,
+  });
+  const [wmSize, setWmSize] = useState<number>(
+    isLogoWm
+      ? settings.watermark?.scalePercent ?? 18
+      : settings.textWatermark?.fontSizePercent ?? 4.5
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -148,6 +168,20 @@ export function PreviewModal({
                 ? "Back to Compare"
                 : `Redact Blur${blurRegions.length > 0 ? ` (${blurRegions.length})` : ""}`}
             </button>
+            {hasWatermark && onApplyWatermarkPlacement && (
+              <button
+                type="button"
+                onClick={() => setMode((m) => (m === "watermark" ? "compare" : "watermark"))}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  mode === "watermark"
+                    ? "bg-indigo-600 text-white"
+                    : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                }`}
+              >
+                <Stamp className="h-3.5 w-3.5" />
+                {mode === "watermark" ? "Back to Compare" : "Watermark"}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -238,6 +272,58 @@ export function PreviewModal({
                   }}
                 />
               ))}
+            </div>
+          ) : preview && mode === "watermark" ? (
+            <div
+              ref={wmCanvasRef}
+              onMouseDown={(e) => {
+                wmDraggingRef.current = true;
+                const rect = wmCanvasRef.current?.getBoundingClientRect();
+                if (!rect || rect.width === 0 || rect.height === 0) return;
+                setWmPos({
+                  x: Number(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)).toFixed(2)),
+                  y: Number(Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)).toFixed(2)),
+                });
+              }}
+              onMouseMove={(e) => {
+                if (!wmDraggingRef.current) return;
+                const rect = wmCanvasRef.current?.getBoundingClientRect();
+                if (!rect || rect.width === 0 || rect.height === 0) return;
+                setWmPos({
+                  x: Number(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)).toFixed(2)),
+                  y: Number(Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)).toFixed(2)),
+                });
+              }}
+              onMouseUp={() => {
+                wmDraggingRef.current = false;
+              }}
+              onMouseLeave={() => {
+                wmDraggingRef.current = false;
+              }}
+              className="relative inline-block max-h-[60vh] max-w-full cursor-move select-none overflow-hidden rounded-xl border border-zinc-300 shadow-lg dark:border-zinc-700"
+            >
+              <img
+                src={preview.originalDataUrl}
+                alt="Watermark target"
+                className="block max-h-[60vh] max-w-full object-contain"
+                draggable={false}
+              />
+              <div
+                style={{
+                  left: `${wmPos.x * 100}%`,
+                  top: `${wmPos.y * 100}%`,
+                  width: isLogoWm ? `${Math.min(80, Math.max(5, wmSize))}%` : undefined,
+                  opacity: isLogoWm
+                    ? settings.watermark?.opacity ?? 0.8
+                    : settings.textWatermark?.opacity ?? 0.8,
+                  color: settings.textWatermark?.color ?? "#ffffff",
+                }}
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-md border-2 border-dashed border-indigo-400 bg-indigo-600/20 px-2.5 py-1 text-center font-bold shadow-md backdrop-blur-[1px]"
+              >
+                {isLogoWm
+                  ? `Logo (${wmSize}%)`
+                  : settings.textWatermark?.text || "Watermark"}
+              </div>
             </div>
           ) : (
             preview && (
@@ -419,6 +505,42 @@ export function PreviewModal({
                 Apply Blur Redaction
               </button>
             </div>
+          </div>
+        ) : mode === "watermark" ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 bg-zinc-50 px-5 py-3 text-xs dark:border-zinc-800 dark:bg-zinc-900/80">
+            <div className="flex flex-wrap items-center gap-3 text-zinc-600 dark:text-zinc-300">
+              <span>
+                Drag on image: <strong>X {Math.round(wmPos.x * 100)}%</strong>,{" "}
+                <strong>Y {Math.round(wmPos.y * 100)}%</strong>
+              </span>
+              <label className="flex items-center gap-2">
+                <span>Size ({wmSize}%)</span>
+                <input
+                  type="range"
+                  min={isLogoWm ? 3 : 1.5}
+                  max={isLogoWm ? 80 : 20}
+                  step={isLogoWm ? 1 : 0.5}
+                  value={wmSize}
+                  onChange={(e) => setWmSize(Number(e.target.value))}
+                  className="w-28 accent-indigo-600"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onApplyWatermarkPlacement?.({
+                  customX: wmPos.x,
+                  customY: wmPos.y,
+                  sizePercent: wmSize,
+                });
+                setMode("compare");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5" />
+              Apply Watermark Placement
+            </button>
           </div>
         ) : (
           <div className="flex items-center justify-between border-t border-zinc-200 px-5 py-2.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">

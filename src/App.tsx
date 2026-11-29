@@ -682,6 +682,30 @@ export default function App() {
     }
   }, []);
 
+  const handleCropPdfMargins = useCallback(async (item: QueueItem) => {
+    const dest = await save({
+      title: "Save Margin-Cropped PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_cropped.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Auto-cropping white PDF margins...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("crop_pdf_margins", {
+        path: item.path,
+        outputPath: dest,
+        marginPt: 18,
+      });
+      setBatchSummary(
+        `Cropped margins on ${pages} page(s) (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF margin crop failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleScrubPdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Metadata-Cleaned PDF",
@@ -2264,12 +2288,12 @@ export default function App() {
       </div>
 
       {/* Main Content Split */}
-      <main className="flex min-h-0 flex-1">
+      <main className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left: Drop Zone / File Queue */}
         <section
           className={`${
             mobileTab === "queue" ? "flex" : "hidden"
-          } min-w-0 flex-1 flex-col p-4 md:flex md:p-5`}
+          } min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-4 md:flex md:p-5`}
         >
           {items.length === 0 ? (
             <DropZone
@@ -2341,6 +2365,7 @@ export default function App() {
               onTwoUpPdf={handleTwoUpPdf}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
+              onCropPdfMargins={handleCropPdfMargins}
               onDarkModePdf={handleDarkModePdf}
               onScrubPdf={handleScrubPdf}
               onPaletteItem={setPaletteItem}
@@ -2366,7 +2391,7 @@ export default function App() {
         <aside
           className={`${
             mobileTab === "settings" ? "flex w-full" : "hidden"
-          } shrink-0 flex-col border-l border-zinc-200 bg-white/70 p-4 md:flex md:w-[340px] dark:border-zinc-800/80 dark:bg-zinc-900/40`}
+          } min-h-0 h-full shrink-0 flex-col overflow-hidden border-l border-zinc-200 bg-white/70 p-4 md:flex md:w-[340px] dark:border-zinc-800/80 dark:bg-zinc-900/40`}
         >
           <SettingsPanel
             settings={settings}
@@ -2393,13 +2418,15 @@ export default function App() {
             onPickSubtitle={handlePickSubtitle}
             onPickReplaceAudio={handlePickReplaceAudio}
           />
-          <WandelButton
-            totalFiles={items.length}
-            isConverting={isConverting}
-            overallProgress={overallProgress}
-            onWandel={handleWandel}
-            onCancel={handleCancel}
-          />
+          <div className="shrink-0">
+            <WandelButton
+              totalFiles={items.length}
+              isConverting={isConverting}
+              overallProgress={overallProgress}
+              onWandel={handleWandel}
+              onCancel={handleCancel}
+            />
+          </div>
         </aside>
       </main>
 
@@ -2421,6 +2448,35 @@ export default function App() {
             setSettings((prev) => ({
               ...prev,
               image: { ...prev.image, blurRegions },
+            }))
+          }
+          onApplyWatermarkPlacement={({ customX, customY, sizePercent }) =>
+            setSettings((prev) => ({
+              ...prev,
+              image: {
+                ...prev.image,
+                ...(prev.image.watermark
+                  ? {
+                      watermark: {
+                        ...prev.image.watermark,
+                        position: "custom",
+                        customX,
+                        customY,
+                        scalePercent: sizePercent,
+                      },
+                    }
+                  : prev.image.textWatermark
+                  ? {
+                      textWatermark: {
+                        ...prev.image.textWatermark,
+                        position: "custom",
+                        customX,
+                        customY,
+                        fontSizePercent: sizePercent,
+                      },
+                    }
+                  : {}),
+              },
             }))
           }
           onClose={() => setPreviewItem(null)}

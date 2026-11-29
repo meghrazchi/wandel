@@ -283,6 +283,8 @@ fn v4_watermark_and_per_file_override() {
             scale_percent: 25.0,
             margin_px: 10,
             position: WatermarkPosition::BottomRight,
+            custom_x: None,
+            custom_y: None,
         }),
         ..Default::default()
     };
@@ -359,6 +361,8 @@ fn v5_merge_images_to_pdf_and_text_watermark() {
             margin_px: 12,
             position: WatermarkPosition::BottomRight,
             tiled: false,
+            custom_x: None,
+            custom_y: None,
         }),
         ..Default::default()
     };
@@ -1684,6 +1688,8 @@ fn v20_tiled_text_watermark() {
                 margin_px: 16,
                 position: WatermarkPosition::Center,
                 tiled: true,
+                custom_x: None,
+                custom_y: None,
             }),
             ..Default::default()
         },
@@ -1728,6 +1734,8 @@ fn v22_perf_cached_fonts_and_parallel_filters() {
             margin_px: 12,
             position: WatermarkPosition::BottomRight,
             tiled: true,
+            custom_x: None,
+            custom_y: None,
         }),
         ..Default::default()
     };
@@ -2517,4 +2525,170 @@ fn v34_pixel_diff_pdf_search_and_interleave() {
     assert!(bytes > 0);
     let (final_pages, _, _, _) = inspect_pdf(&interleaved);
     assert_eq!(final_pages, Some(4));
+}
+
+#[test]
+fn v36_watermark_9point_custom_position_and_size() {
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{TextWatermarkSettings, WatermarkPosition, WatermarkSettings};
+
+    let dir = tempdir().unwrap();
+
+    // Base 100x100 dark canvas + 20x20 pure red logo
+    let base = dir.path().join("base.png");
+    let logo = dir.path().join("logo.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(100, 100, Rgba([20, 20, 20, 255])))
+        .save(&base)
+        .unwrap();
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(20, 20, Rgba([255, 0, 0, 255])))
+        .save(&logo)
+        .unwrap();
+
+    // 1. TopCenter with 40% scale -> 40x40 red square centered at x=30..70, y=5..45
+    let out_tc = dir.path().join("tc.png");
+    convert_image(
+        &base,
+        &out_tc,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            watermark: Some(WatermarkSettings {
+                image_path: logo.clone(),
+                opacity: 1.0,
+                scale_percent: 40.0,
+                margin_px: 5,
+                position: WatermarkPosition::TopCenter,
+                custom_x: None,
+                custom_y: None,
+            }),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let tc_img = image::open(&out_tc).unwrap().to_rgba8();
+    assert_eq!(tc_img.get_pixel(50, 20).0[0], 255, "TopCenter logo should cover (50, 20)");
+    assert_eq!(tc_img.get_pixel(5, 20).0[0], 20, "TopCenter logo should not cover left edge");
+    assert_eq!(tc_img.get_pixel(50, 80).0[0], 20, "TopCenter logo should not cover bottom");
+
+    // 2. Custom (0.0, 1.0) with 20% scale -> bottom-left corner x=0..20, y=80..100
+    let out_custom = dir.path().join("custom.png");
+    convert_image(
+        &base,
+        &out_custom,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            watermark: Some(WatermarkSettings {
+                image_path: logo,
+                opacity: 1.0,
+                scale_percent: 20.0,
+                margin_px: 0,
+                position: WatermarkPosition::Custom,
+                custom_x: Some(0.0),
+                custom_y: Some(1.0),
+            }),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let cust_img = image::open(&out_custom).unwrap().to_rgba8();
+    assert_eq!(cust_img.get_pixel(10, 90).0[0], 255, "Custom (0,1) logo should cover (10, 90)");
+    assert_eq!(cust_img.get_pixel(90, 10).0[0], 20, "Custom (0,1) logo should not cover top-right");
+
+    // 3. Text watermark at TopCenter with 14% size renders cleanly
+    let out_txt = dir.path().join("txt_tc.png");
+    let bytes = convert_image(
+        &base,
+        &out_txt,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            text_watermark: Some(TextWatermarkSettings {
+                text: "WANDEL".into(),
+                font_size_percent: 14.0,
+                color: "#ffffff".into(),
+                opacity: 0.9,
+                margin_px: 8,
+                position: WatermarkPosition::TopCenter,
+                tiled: false,
+                custom_x: None,
+                custom_y: None,
+            }),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(bytes > 0);
+}
+
+#[test]
+fn v37_pdf_auto_crop_margins_and_rename_tokens() {
+    use wandel_core::naming::{NamingContext, OutputPathAllocator};
+    use wandel_core::{crop_pdf_margins, merge_images_to_pdf, OutputSettings, PdfPageFit};
+
+    let dir = tempdir().unwrap();
+
+    // 1. Create a 200x200 image with a small 60x60 dark square centered inside wide white margins
+    let img = dir.path().join("wide_margin.png");
+    let buf = ImageBuffer::from_fn(200, 200, |x, y| {
+        if (70..130).contains(&x) && (70..130).contains(&y) {
+            Rgba([30, 40, 120, 255])
+        } else {
+            Rgba([255, 255, 255, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(buf).save(&img).unwrap();
+
+    let src_pdf = dir.path().join("wide.pdf");
+    merge_images_to_pdf(
+        &[img],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let cropped_pdf = dir.path().join("cropped.pdf");
+    let (cropped_pages, bytes) = crop_pdf_margins(&src_pdf, &cropped_pdf, 10.0).unwrap();
+    assert_eq!(cropped_pages, 1);
+    assert!(bytes > 0);
+
+    // Verify the cropped PDF has a smaller /CropBox than standard A4 (595 x 842 pt)
+    let doc = lopdf::Document::load(&cropped_pdf).unwrap();
+    let page_id = *doc.get_pages().get(&1).unwrap();
+    let dict = doc.get_object(page_id).unwrap().as_dict().unwrap();
+    let crop_arr = dict.get(b"CropBox").unwrap().as_array().unwrap();
+    assert_eq!(crop_arr.len(), 4);
+    let llx = crop_arr[0].as_float().unwrap();
+    let lly = crop_arr[1].as_float().unwrap();
+    let urx = crop_arr[2].as_float().unwrap();
+    let ury = crop_arr[3].as_float().unwrap();
+    assert!(urx - llx < 500.0, "Expected cropped width < 500pt, got {}", urx - llx);
+    assert!(ury - lly < 750.0, "Expected cropped height < 750pt, got {}", ury - lly);
+
+    // 2. Smart {date} & {index:03} rename template
+    let alloc = OutputPathAllocator::new();
+    let out_settings = OutputSettings {
+        output_dir: Some(dir.path().to_path_buf()),
+        rename_template: "{date}_{name}_{index:03}".into(),
+        ..Default::default()
+    };
+    let sample_in = dir.path().join("photo.png");
+    let allocated = alloc
+        .allocate_with_context(
+            &sample_in,
+            "webp",
+            &out_settings,
+            &NamingContext {
+                index: 4,
+                width: Some(1920),
+                height: Some(1080),
+                relative_dir: None,
+            },
+        )
+        .unwrap();
+    let fname = allocated.file_name().unwrap().to_string_lossy();
+    assert!(fname.ends_with("_photo_005.webp"), "Unexpected filename: {}", fname);
+    assert_eq!(fname.len(), "2026-11-29_photo_005.webp".len());
 }

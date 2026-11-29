@@ -34,6 +34,8 @@ This document tracks Wandel's completed milestones from `v1.0.0` through `v2.2.0
 | **v3.3 (`v33`)** | Unified Wandel indigo palette for Technical Stack & Capabilities badges/pills, Pure-Rust Lossless Blank PDF Page Remover (`wandel pdf-deblank` / MCP `remove_blank_pages` / UI), and Parallel Image Duotone Grading (`--duotone` / MCP `duotone` / UI). |
 | **v3.4 (`v34`)** | Visual Pixel Diff Highlighter (`wandel diff` / MCP `diff` / UI), Offline PDF Text Search (`wandel pdf-grep` / MCP `search`), and Lossless Duplex PDF Interleaver (`wandel pdf-interleave` / MCP `interleave` / UI). |
 | **v3.5 (`v35`)** | Headless CLI-first MCP architecture (never opens Desktop UI, early `mcp` safety guard in `wandel-desktop`, auto-discovery of bundled/Homebrew FFmpeg/FFprobe under Claude Desktop's minimal PATH, and absolute CLI path detection in `McpModal`) plus 100% Rust engine & UI option parity across `wandel-mcp` and `wandel-cli`. |
+| **v3.6 (`v36`)** | Best-practice Watermark Position & Size System: 9-point 3x3 anchor grid + custom normalized X/Y placement with click-to-place live mini preview, unified size/opacity/margin/color controls across Image Logo, Text, and Video watermarks (`WatermarkControls.tsx`), and full CLI `--watermark*` + MCP parity. |
+| **v3.7 (`v37`)** | Live Interactive Watermark Placement in `PreviewModal` (drag-to-position + size slider directly on image), Pure-Rust Lossless PDF Auto-Crop Margins (`crop_pdf_margins` / `wandel pdf-crop` / MCP `crop_margins` / UI), and Smart `{date}` & `{index}` Rename Template Chips + Live Filename Preview. |
 
 ---
 

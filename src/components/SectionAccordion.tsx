@@ -19,7 +19,7 @@ export function SectionAccordion({
   children,
 }: SectionAccordionProps) {
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-200/90 bg-white/80 transition-colors dark:border-zinc-800/90 dark:bg-zinc-900/50">
+    <div className="shrink-0 overflow-hidden rounded-xl border border-zinc-200/90 bg-white/80 transition-colors dark:border-zinc-800/90 dark:bg-zinc-900/50">
       <button
         type="button"
         aria-expanded={open}

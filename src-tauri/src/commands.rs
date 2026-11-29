@@ -1134,3 +1134,18 @@ pub async fn interleave_pdfs(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn crop_pdf_margins(
+    path: String,
+    output_path: String,
+    margin_pt: Option<f32>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    let pad = margin_pt.unwrap_or(18.0);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::crop_pdf_margins(&input, &out, pad))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}

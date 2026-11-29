@@ -539,7 +539,7 @@ pub fn apply_watermark(
 
     let mut base_rgba = base.to_rgba8();
     let (base_w, base_h) = base_rgba.dimensions();
-    let target_wm_w = ((base_w as f32) * (wm.scale_percent.clamp(5.0, 60.0) / 100.0))
+    let target_wm_w = ((base_w as f32) * (wm.scale_percent.clamp(3.0, 80.0) / 100.0))
         .round()
         .max(8.0) as u32;
 
@@ -563,21 +563,18 @@ pub fn apply_watermark(
     .to_rgba8();
 
     let (wm_w, wm_h) = wm_resized.dimensions();
-    let margin = wm.margin_px.min(base_w / 4).min(base_h / 4);
+    let margin = wm.margin_px.min(base_w / 3).min(base_h / 3);
 
-    let (offset_x, offset_y) = match wm.position {
-        WatermarkPosition::TopLeft => (margin, margin),
-        WatermarkPosition::TopRight => (base_w.saturating_sub(wm_w + margin), margin),
-        WatermarkPosition::BottomLeft => (margin, base_h.saturating_sub(wm_h + margin)),
-        WatermarkPosition::BottomRight => (
-            base_w.saturating_sub(wm_w + margin),
-            base_h.saturating_sub(wm_h + margin),
-        ),
-        WatermarkPosition::Center => (
-            base_w.saturating_sub(wm_w) / 2,
-            base_h.saturating_sub(wm_h) / 2,
-        ),
-    };
+    let (offset_x, offset_y) = compute_watermark_origin(
+        base_w,
+        base_h,
+        wm_w,
+        wm_h,
+        wm.position,
+        margin,
+        wm.custom_x,
+        wm.custom_y,
+    );
 
     let opacity = wm.opacity.clamp(0.05, 1.0);
     for y in 0..wm_h {
@@ -1204,6 +1201,42 @@ fn apply_caption_bar(base: DynamicImage, text: &str) -> Result<DynamicImage> {
     Ok(DynamicImage::ImageRgba8(canvas))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn compute_watermark_origin(
+    base_w: u32,
+    base_h: u32,
+    wm_w: u32,
+    wm_h: u32,
+    position: WatermarkPosition,
+    margin: u32,
+    custom_x: Option<f32>,
+    custom_y: Option<f32>,
+) -> (u32, u32) {
+    let max_x = base_w.saturating_sub(wm_w);
+    let max_y = base_h.saturating_sub(wm_h);
+    match position {
+        WatermarkPosition::TopLeft => (margin.min(max_x), margin.min(max_y)),
+        WatermarkPosition::TopCenter => (max_x / 2, margin.min(max_y)),
+        WatermarkPosition::TopRight => (base_w.saturating_sub(wm_w + margin), margin.min(max_y)),
+        WatermarkPosition::MiddleLeft => (margin.min(max_x), max_y / 2),
+        WatermarkPosition::Center => (max_x / 2, max_y / 2),
+        WatermarkPosition::MiddleRight => (base_w.saturating_sub(wm_w + margin), max_y / 2),
+        WatermarkPosition::BottomLeft => (margin.min(max_x), base_h.saturating_sub(wm_h + margin)),
+        WatermarkPosition::BottomCenter => (max_x / 2, base_h.saturating_sub(wm_h + margin)),
+        WatermarkPosition::BottomRight => (
+            base_w.saturating_sub(wm_w + margin),
+            base_h.saturating_sub(wm_h + margin),
+        ),
+        WatermarkPosition::Custom => {
+            let nx = custom_x.unwrap_or(0.5).clamp(0.0, 1.0);
+            let ny = custom_y.unwrap_or(0.5).clamp(0.0, 1.0);
+            let cx = ((max_x as f32) * nx).round() as u32;
+            let cy = ((max_y as f32) * ny).round() as u32;
+            (cx.min(max_x), cy.min(max_y))
+        }
+    }
+}
+
 /// Renders a crisp anti-aliased text watermark via `resvg` and composites it onto `base`.
 pub fn apply_text_watermark(
     base: DynamicImage,
@@ -1211,27 +1244,41 @@ pub fn apply_text_watermark(
 ) -> Result<DynamicImage> {
     let mut base_rgba = base.to_rgba8();
     let (base_w, base_h) = base_rgba.dimensions();
-    let font_px = ((base_w as f32) * (twm.font_size_percent.clamp(2.0, 12.0) / 100.0))
+    let font_px = ((base_w as f32) * (twm.font_size_percent.clamp(1.5, 20.0) / 100.0))
         .round()
-        .max(12.0);
-    let margin = twm.margin_px.min(base_w / 4).min(base_h / 4) as f32;
+        .max(10.0);
+    let margin = twm.margin_px.min(base_w / 3).min(base_h / 3) as f32;
 
     let (x_str, anchor) = match twm.position {
-        WatermarkPosition::TopLeft | WatermarkPosition::BottomLeft => {
-            (format!("{:.1}", margin), "start")
+        WatermarkPosition::TopLeft
+        | WatermarkPosition::MiddleLeft
+        | WatermarkPosition::BottomLeft => (format!("{:.1}", margin), "start"),
+        WatermarkPosition::TopRight
+        | WatermarkPosition::MiddleRight
+        | WatermarkPosition::BottomRight => (format!("{:.1}", base_w as f32 - margin), "end"),
+        WatermarkPosition::TopCenter
+        | WatermarkPosition::Center
+        | WatermarkPosition::BottomCenter => (format!("{:.1}", base_w as f32 / 2.0), "middle"),
+        WatermarkPosition::Custom => {
+            let nx = twm.custom_x.unwrap_or(0.5).clamp(0.0, 1.0);
+            (format!("{:.1}", (base_w as f32) * nx), "middle")
         }
-        WatermarkPosition::TopRight | WatermarkPosition::BottomRight => {
-            (format!("{:.1}", base_w as f32 - margin), "end")
-        }
-        WatermarkPosition::Center => (format!("{:.1}", base_w as f32 / 2.0), "middle"),
     };
 
     let y_val = match twm.position {
-        WatermarkPosition::TopLeft | WatermarkPosition::TopRight => margin + font_px,
-        WatermarkPosition::BottomLeft | WatermarkPosition::BottomRight => {
-            (base_h as f32 - margin).max(font_px)
+        WatermarkPosition::TopLeft
+        | WatermarkPosition::TopCenter
+        | WatermarkPosition::TopRight => margin + font_px,
+        WatermarkPosition::MiddleLeft
+        | WatermarkPosition::Center
+        | WatermarkPosition::MiddleRight => (base_h as f32 + font_px * 0.7) / 2.0,
+        WatermarkPosition::BottomLeft
+        | WatermarkPosition::BottomCenter
+        | WatermarkPosition::BottomRight => (base_h as f32 - margin).max(font_px),
+        WatermarkPosition::Custom => {
+            let ny = twm.custom_y.unwrap_or(0.5).clamp(0.0, 1.0);
+            ((base_h as f32) * ny + font_px * 0.35).clamp(font_px, base_h as f32)
         }
-        WatermarkPosition::Center => (base_h as f32 + font_px * 0.7) / 2.0,
     };
 
     let escaped = twm

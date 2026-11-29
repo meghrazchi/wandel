@@ -209,9 +209,11 @@ pub fn tool_definitions() -> Value {
                         "properties": {
                             "imagePath": { "type": "string" },
                             "opacity": { "type": "number", "minimum": 0.1, "maximum": 1.0, "default": 0.8 },
-                            "scalePercent": { "type": "number", "minimum": 5, "maximum": 60, "default": 18 },
+                            "scalePercent": { "type": "number", "minimum": 3, "maximum": 80, "default": 18 },
                             "marginPx": { "type": "integer", "minimum": 0, "default": 24 },
-                            "position": { "type": "string", "enum": ["bottom_right", "bottom_left", "top_right", "top_left", "center"], "default": "bottom_right" }
+                            "position": { "type": "string", "enum": ["top_left", "top_center", "top_right", "middle_left", "center", "middle_right", "bottom_left", "bottom_center", "bottom_right", "custom"], "default": "bottom_right" },
+                            "customX": { "type": "number", "minimum": 0, "maximum": 1 },
+                            "customY": { "type": "number", "minimum": 0, "maximum": 1 }
                         },
                         "required": ["imagePath"]
                     },
@@ -231,9 +233,11 @@ pub fn tool_definitions() -> Value {
                         "properties": {
                             "imagePath": { "type": "string" },
                             "opacity": { "type": "number", "minimum": 0.1, "maximum": 1.0, "default": 0.8 },
-                            "scalePercent": { "type": "number", "minimum": 5, "maximum": 60, "default": 18 },
+                            "scalePercent": { "type": "number", "minimum": 3, "maximum": 80, "default": 18 },
                             "marginPx": { "type": "integer", "minimum": 0, "default": 24 },
-                            "position": { "type": "string", "enum": ["bottom_right", "bottom_left", "top_right", "top_left", "center"], "default": "bottom_right" }
+                            "position": { "type": "string", "enum": ["top_left", "top_center", "top_right", "middle_left", "center", "middle_right", "bottom_left", "bottom_center", "bottom_right", "custom"], "default": "bottom_right" },
+                            "customX": { "type": "number", "minimum": 0, "maximum": 1 },
+                            "customY": { "type": "number", "minimum": 0, "maximum": 1 }
                         },
                         "required": ["imagePath"]
                     },
@@ -256,8 +260,11 @@ pub fn tool_definitions() -> Value {
                     "textWatermark": { "type": "string", "description": "Optional text watermark overlay for images." },
                     "textWatermarkColor": { "type": "string", "default": "#ffffff" },
                     "textWatermarkOpacity": { "type": "number", "minimum": 0.1, "maximum": 1.0, "default": 0.75 },
-                    "textWatermarkSizePercent": { "type": "number", "minimum": 2, "maximum": 12, "default": 4.5 },
-                    "textWatermarkPosition": { "type": "string", "enum": ["bottom_right", "bottom_left", "top_right", "top_left", "center"], "default": "bottom_right" },
+                    "textWatermarkSizePercent": { "type": "number", "minimum": 1.5, "maximum": 20, "default": 4.5 },
+                    "textWatermarkMarginPx": { "type": "integer", "minimum": 0, "default": 24 },
+                    "textWatermarkPosition": { "type": "string", "enum": ["top_left", "top_center", "top_right", "middle_left", "center", "middle_right", "bottom_left", "bottom_center", "bottom_right", "custom"], "default": "bottom_right" },
+                    "textWatermarkX": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "textWatermarkY": { "type": "number", "minimum": 0, "maximum": 1 },
                     "tiledWatermark": { "type": "boolean", "default": false, "description": "Tile textWatermark diagonally across the entire image." },
                     "removeBgColor": { "type": "string", "description": "Remove solid background color ('auto' samples 4 corners, or '#RRGGBB')." },
                     "removeBgTolerance": { "type": "integer", "minimum": 0, "maximum": 120, "default": 24 },
@@ -327,7 +334,8 @@ pub fn tool_definitions() -> Value {
                             "remove_blank_pages",
                             "search",
                             "interleave",
-                            "organize"
+                            "organize",
+                            "crop_margins"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
@@ -356,6 +364,7 @@ pub fn tool_definitions() -> Value {
                     "subject": { "type": "string", "description": "Document /Subject metadata (for set_metadata)." },
                     "keywords": { "type": "string", "description": "Document /Keywords metadata (for set_metadata)." },
                     "threshold": { "type": "number", "minimum": 0.5, "maximum": 1.0, "default": 0.995, "description": "Blank-page near-white pixel ratio threshold for remove_blank_pages." },
+                    "marginPt": { "type": "number", "minimum": 0, "maximum": 144, "default": 18, "description": "Padding in PDF points to preserve around detected content for action='crop_margins'." },
                     "caseSensitive": { "type": "boolean", "default": false, "description": "Case-sensitive matching for action='search'." },
                     "reverseEven": { "type": "boolean", "default": false, "description": "Reverse the even PDF pages when interleaving a duplex scan." }
                 },

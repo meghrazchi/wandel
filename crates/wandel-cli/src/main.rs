@@ -282,6 +282,46 @@ enum Commands {
         /// Optional filename template (e.g. "{name}_{width}x{height}")
         #[arg(long, default_value = "")]
         naming_template: String,
+
+        /// Optional PNG/SVG logo watermark image path (for images and videos)
+        #[arg(long)]
+        watermark: Option<PathBuf>,
+
+        /// Optional text watermark overlay for images
+        #[arg(long)]
+        text_watermark: Option<String>,
+
+        /// Watermark position (top_left, top_center, top_right, middle_left, center, middle_right, bottom_left, bottom_center, bottom_right, custom)
+        #[arg(long, default_value = "bottom_right")]
+        watermark_pos: String,
+
+        /// Custom normalized X anchor (0.0..=1.0) when --watermark-pos custom
+        #[arg(long)]
+        watermark_x: Option<f32>,
+
+        /// Custom normalized Y anchor (0.0..=1.0) when --watermark-pos custom
+        #[arg(long)]
+        watermark_y: Option<f32>,
+
+        /// Watermark size as % of image width (3..80 for logo, 1.5..20 for text)
+        #[arg(long)]
+        watermark_size: Option<f32>,
+
+        /// Watermark opacity (0.1..=1.0)
+        #[arg(long, default_value_t = 0.8)]
+        watermark_opacity: f32,
+
+        /// Watermark edge margin in pixels
+        #[arg(long, default_value_t = 24)]
+        watermark_margin: u32,
+
+        /// Text watermark hex color (default #ffffff)
+        #[arg(long, default_value = "#ffffff")]
+        watermark_color: String,
+
+        /// Tile text watermark diagonally across the entire image
+        #[arg(long)]
+        tiled_watermark: bool,
     },
 
     /// Display detected CPU cores, FFmpeg status, and GPU hardware encoders
@@ -738,6 +778,16 @@ enum Commands {
         /// Reverse the even PDF page order (standard single-sided ADF duplex scan)
         #[arg(long)]
         reverse_even: bool,
+    },
+
+    /// Losslessly auto-crop excess white margins on every page of a PDF
+    PdfCrop {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Padding to preserve around detected content in PDF points (default 18.0 = 0.25 in)
+        #[arg(long, default_value_t = 18.0)]
+        margin_pt: f32,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -1838,6 +1888,22 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::PdfCrop {
+            input,
+            output,
+            margin_pt,
+        } => match wandel_core::crop_pdf_margins(&input, &output, margin_pt) {
+            Ok((pages, bytes)) => println!(
+                "Cropped margins on {} page(s) -> {} ({:.1} KB)",
+                pages,
+                output.display(),
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF margin crop failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -1947,6 +2013,16 @@ fn run() {
             fade_in,
             fade_out,
             naming_template,
+            watermark,
+            text_watermark,
+            watermark_pos,
+            watermark_x,
+            watermark_y,
+            watermark_size,
+            watermark_opacity,
+            watermark_margin,
+            watermark_color,
+            tiled_watermark,
         } => {
             let mut settings = match preset.as_deref() {
                 Some("web" | "web_optimized") => Preset::WebOptimized.to_settings(),
@@ -2017,6 +2093,44 @@ fn run() {
             settings.video.subtitle_path = subtitle;
             settings.video.fade_in_secs = fade_in;
             settings.video.fade_out_secs = fade_out;
+            let wm_pos = match watermark_pos.to_ascii_lowercase().as_str() {
+                "top_left" => wandel_core::WatermarkPosition::TopLeft,
+                "top_center" => wandel_core::WatermarkPosition::TopCenter,
+                "top_right" => wandel_core::WatermarkPosition::TopRight,
+                "middle_left" => wandel_core::WatermarkPosition::MiddleLeft,
+                "center" => wandel_core::WatermarkPosition::Center,
+                "middle_right" => wandel_core::WatermarkPosition::MiddleRight,
+                "bottom_left" => wandel_core::WatermarkPosition::BottomLeft,
+                "bottom_center" => wandel_core::WatermarkPosition::BottomCenter,
+                "custom" => wandel_core::WatermarkPosition::Custom,
+                _ => wandel_core::WatermarkPosition::BottomRight,
+            };
+            if let Some(wm_path) = watermark {
+                let wm = wandel_core::WatermarkSettings {
+                    image_path: wm_path,
+                    opacity: watermark_opacity.clamp(0.1, 1.0),
+                    scale_percent: watermark_size.unwrap_or(18.0).clamp(3.0, 80.0),
+                    margin_px: watermark_margin,
+                    position: wm_pos,
+                    custom_x: watermark_x,
+                    custom_y: watermark_y,
+                };
+                settings.image.watermark = Some(wm.clone());
+                settings.video.watermark = Some(wm);
+            }
+            if let Some(twm_text) = text_watermark {
+                settings.image.text_watermark = Some(wandel_core::TextWatermarkSettings {
+                    text: twm_text,
+                    font_size_percent: watermark_size.unwrap_or(4.5).clamp(1.5, 20.0),
+                    color: watermark_color,
+                    opacity: watermark_opacity.clamp(0.1, 1.0),
+                    margin_px: watermark_margin,
+                    position: wm_pos,
+                    tiled: tiled_watermark,
+                    custom_x: watermark_x,
+                    custom_y: watermark_y,
+                });
+            }
             if let Some(duo) = duotone {
                 if let Some((dark, light)) = duo.split_once(',') {
                     settings.image.duotone = Some((dark.trim().to_string(), light.trim().to_string()));
