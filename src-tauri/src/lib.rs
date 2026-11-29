@@ -238,6 +238,7 @@ pub fn run() {
             commands::create_pixel_diff,
             commands::interleave_pdfs,
             commands::crop_pdf_margins,
+            commands::preview_filter_thumbnails,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

@@ -545,6 +545,7 @@ fn v8_contact_sheet_zip_bundle_and_video_merge() {
         cell_size: 100,
         gap_px: 10,
         background_hex: "#18181b".into(),
+        show_labels: false,
     };
     let grid_bytes = create_contact_sheet(
         &tile_paths,
@@ -2691,4 +2692,215 @@ fn v37_pdf_auto_crop_margins_and_rename_tokens() {
     let fname = allocated.file_name().unwrap().to_string_lossy();
     assert!(fname.ends_with("_photo_005.webp"), "Unexpected filename: {}", fname);
     assert_eq!(fname.len(), "2026-11-29_photo_005.webp".len());
+}
+
+#[test]
+fn v38_mockup_frames_pdf_keywords_and_labeled_grid() {
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::pdf_engine::{parse_ordered_page_spec, parse_page_range};
+    use wandel_core::{
+        create_contact_sheet, inspect_pdf, merge_images_to_pdf, reorder_pdf_pages,
+        ContactSheetOptions, FrameStyle, PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Pure-Rust BrowserDark & Polaroid Mockup Frames
+    let src = dir.path().join("shot.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(120, 80, Rgba([60, 110, 220, 255])))
+        .save(&src)
+        .unwrap();
+
+    let browser_out = dir.path().join("browser_dark.png");
+    convert_image(
+        &src,
+        &browser_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            frame_style: FrameStyle::BrowserDark,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let (bw, bh) = image::image_dimensions(&browser_out).unwrap();
+    assert!(bw > 120 && bh > 100, "Browser frame should expand canvas, got {}x{}", bw, bh);
+
+    let polaroid_out = dir.path().join("polaroid.png");
+    convert_image(
+        &src,
+        &polaroid_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            frame_style: FrameStyle::Polaroid,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let (pw, ph) = image::image_dimensions(&polaroid_out).unwrap();
+    assert!(pw > 120 && ph > 120, "Polaroid frame should add thick bottom chin, got {}x{}", pw, ph);
+
+    // 2. Smart PDF "reverse", "odd", and "even" keywords
+    assert_eq!(parse_ordered_page_spec("reverse", 4), vec![3, 2, 1, 0]);
+    assert_eq!(parse_ordered_page_spec("odd", 4), vec![0, 2]);
+    assert_eq!(parse_ordered_page_spec("even", 4), vec![1, 3]);
+    assert_eq!(parse_page_range("odd", 5), vec![0, 2, 4]);
+    assert_eq!(parse_page_range("even", 5), vec![1, 3]);
+
+    let pdf_src = dir.path().join("three.pdf");
+    merge_images_to_pdf(
+        &[src.clone(), browser_out.clone(), polaroid_out.clone()],
+        &pdf_src,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    let pdf_rev = dir.path().join("reversed.pdf");
+    assert!(reorder_pdf_pages(&pdf_src, &pdf_rev, "reverse").unwrap() > 0);
+    assert_eq!(inspect_pdf(&pdf_rev).0, Some(3));
+
+    // 3. Labeled Contact Sheet Grid (show_labels: true increases height by 28px per row)
+    let grid_out = dir.path().join("labeled_grid.png");
+    let grid_bytes = create_contact_sheet(
+        &[src, browser_out],
+        &grid_out,
+        &ContactSheetOptions {
+            columns: 2,
+            cell_size: 100,
+            gap_px: 10,
+            background_hex: "#18181b".into(),
+            show_labels: true,
+        },
+        &ImageSettings {
+            format: ImageFormat::Png,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(grid_bytes > 0);
+    // width = 2*100 + 3*10 = 230, height = 1*(100+28) + 2*10 = 148
+    assert_eq!(image::image_dimensions(&grid_out).unwrap(), (230, 148));
+}
+
+#[test]
+fn v39_all_filters_and_parallel_preview_thumbs() {
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{generate_filter_previews, ImageFilterPreset};
+
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("portrait.png");
+    let buf = ImageBuffer::from_fn(80, 60, |x, y| {
+        Rgba([
+            ((x * 3) % 256) as u8,
+            ((y * 4) % 256) as u8,
+            (((x + y) * 2) % 256) as u8,
+            255,
+        ])
+    });
+    DynamicImage::ImageRgba8(buf).save(&src).unwrap();
+
+    // 1. Every single filter preset converts cleanly with exact dimensions preserved
+    for &preset in ImageFilterPreset::all_presets() {
+        let out = dir.path().join(format!("{}.png", preset.as_str()));
+        let bytes = convert_image(
+            &src,
+            &out,
+            &ImageSettings {
+                format: ImageFormat::Png,
+                filter_preset: preset,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert!(bytes > 0, "Filter {:?} produced empty output", preset);
+        assert_eq!(image::image_dimensions(&out).unwrap(), (80, 60));
+        assert_eq!(ImageFilterPreset::from_name(preset.as_str()), Some(preset));
+    }
+
+    // 2. Parallel filter preview thumbnail generator returns a JPEG data URL for every preset
+    let thumbs = generate_filter_previews(&src, 120, None).unwrap();
+    assert_eq!(thumbs.len(), ImageFilterPreset::all_presets().len());
+    for t in &thumbs {
+        assert!(
+            t.data_url.starts_with("data:image/jpeg;base64,"),
+            "Expected JPEG data URL for {}",
+            t.id
+        );
+    }
+}
+
+#[test]
+fn v40_filter_intensity_green_screen_and_histogram() {
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{generate_image_preview, ImageFilterPreset};
+
+    let dir = tempdir().unwrap();
+
+    // 1. Filter intensity = 0.5 on Invert turns black (0) into mid-gray (~128)
+    let black = dir.path().join("black.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(32, 32, Rgba([0, 0, 0, 255])))
+        .save(&black)
+        .unwrap();
+    let half_inv = dir.path().join("half_inv.png");
+    convert_image(
+        &black,
+        &half_inv,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            filter_preset: ImageFilterPreset::Invert,
+            filter_intensity: 0.5,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let half_px = image::open(&half_inv).unwrap().to_rgba8().get_pixel(16, 16).0;
+    assert!((half_px[0] as i32 - 128).abs() <= 2, "Expected ~128, got {:?}", half_px);
+
+    // 2. Green Screen / Background Image Replacement: red subject on green screen -> red subject on blue bg
+    let green_shot = dir.path().join("greenscreen.png");
+    let shot_buf = ImageBuffer::from_fn(40, 40, |x, y| {
+        if (12..28).contains(&x) && (12..28).contains(&y) {
+            Rgba([220, 30, 30, 255])
+        } else {
+            Rgba([0, 255, 0, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(shot_buf).save(&green_shot).unwrap();
+
+    let blue_bg = dir.path().join("blue_bg.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(60, 40, Rgba([20, 60, 230, 255])))
+        .save(&blue_bg)
+        .unwrap();
+
+    let composited = dir.path().join("composited.png");
+    convert_image(
+        &green_shot,
+        &composited,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            remove_bg_color: Some("#00ff00".into()),
+            remove_bg_tolerance: 30,
+            replace_bg_image: Some(blue_bg),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let comp_img = image::open(&composited).unwrap().to_rgba8();
+    // Corner (originally green) should now be blue background
+    let corner = comp_img.get_pixel(2, 2).0;
+    assert!(corner[2] > 200 && corner[1] < 100, "Expected blue bg at corner, got {:?}", corner);
+    // Center subject should remain red
+    let center = comp_img.get_pixel(20, 20).0;
+    assert!(center[0] > 200 && center[2] < 60, "Expected red subject at center, got {:?}", center);
+
+    // 3. Live 64-bin luminance histogram on ImagePreview
+    let preview = generate_image_preview(&composited, &ImageSettings::default(), None).unwrap();
+    assert_eq!(preview.luma_histogram.len(), 64);
+    assert!(preview.luma_histogram.contains(&100));
 }

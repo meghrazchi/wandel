@@ -94,6 +94,7 @@ interface FileQueueProps {
   onCompressPdf: (item: QueueItem) => void;
   onRotatePdf: (item: QueueItem) => void;
   onReorderPdf: (item: QueueItem) => void;
+  onReversePdf: (item: QueueItem) => void;
   onOrganizePdf: (item: QueueItem) => void;
   onStampPdf: (item: QueueItem) => void;
   onNumberPdf: (item: QueueItem) => void;
@@ -157,6 +158,7 @@ export function FileQueue({
   onCompressPdf,
   onRotatePdf,
   onReorderPdf,
+  onReversePdf,
   onOrganizePdf,
   onStampPdf,
   onNumberPdf,
@@ -731,6 +733,7 @@ export function FileQueue({
                               <MenuRow icon={<LayoutGrid className="h-3.5 w-3.5 text-indigo-500" />} label="Visual Page Organizer" onClick={() => { setOpenRowMenuId(null); onOrganizePdf(item); }} />
                               <MenuRow icon={<RotateCw className="h-3.5 w-3.5 text-amber-500" />} label="Rotate Pages 90° CW" onClick={() => { setOpenRowMenuId(null); onRotatePdf(item); }} />
                               <MenuRow icon={<ArrowUpDown className="h-3.5 w-3.5 text-indigo-500" />} label="Reorder / Extract Pages" onClick={() => { setOpenRowMenuId(null); onReorderPdf(item); }} />
+                              <MenuRow icon={<RefreshCw className="h-3.5 w-3.5 text-indigo-500" />} label="Reverse Page Order" onClick={() => { setOpenRowMenuId(null); onReversePdf(item); }} />
                               <MenuRow icon={<Stamp className="h-3.5 w-3.5 text-red-500" />} label="Stamp Watermark Text" onClick={() => { setOpenRowMenuId(null); onStampPdf(item); }} />
                               <MenuRow icon={<Hash className="h-3.5 w-3.5 text-sky-500" />} label="Add Page Numbers" onClick={() => { setOpenRowMenuId(null); onNumberPdf(item); }} />
                               <MenuRow icon={<Images className="h-3.5 w-3.5 text-teal-500" />} label="Extract Embedded Images" onClick={() => { setOpenRowMenuId(null); onExtractPdfImages(item); }} />

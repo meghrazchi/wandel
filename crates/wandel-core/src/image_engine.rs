@@ -25,6 +25,8 @@ pub struct ImagePreview {
     pub original_height: u32,
     pub output_width: u32,
     pub output_height: u32,
+    /// 64-bin normalized luminance histogram (0..=100) of the converted preview
+    pub luma_histogram: Vec<u8>,
 }
 
 /// Fast inspection of an image file: returns `(width, height, optional_thumbnail_data_url)`.
@@ -709,8 +711,12 @@ pub fn apply_post_decode_pipeline(
     if settings.sharpen {
         processed = processed.unsharpen(1.0, 4);
     }
-    if settings.filter_preset != ImageFilterPreset::None {
-        processed = apply_filter_preset(processed, settings.filter_preset);
+    if settings.filter_preset != ImageFilterPreset::None && settings.filter_intensity > 0.01 {
+        processed = apply_filter_with_intensity(
+            processed,
+            settings.filter_preset,
+            settings.filter_intensity,
+        );
     }
     if let Some((ref dark_hex, ref light_hex)) = settings.duotone {
         processed = apply_duotone(processed, dark_hex, light_hex);
@@ -724,6 +730,11 @@ pub fn apply_post_decode_pipeline(
     if !settings.blur_regions.is_empty() {
         processed = apply_blur_regions(processed, &settings.blur_regions);
     }
+    let has_replace_bg = settings
+        .replace_bg_image
+        .as_ref()
+        .map(|p| !p.as_os_str().is_empty())
+        .unwrap_or(false);
     if let Some(ref bg_spec) = settings.remove_bg_color {
         if !bg_spec.trim().is_empty() {
             processed = apply_remove_background(
@@ -732,12 +743,22 @@ pub fn apply_post_decode_pipeline(
                 settings.remove_bg_tolerance,
             );
         }
+    } else if has_replace_bg {
+        processed = apply_remove_background(processed, "auto", settings.remove_bg_tolerance);
+    }
+    if let Some(ref bg_img_path) = settings.replace_bg_image {
+        if !bg_img_path.as_os_str().is_empty() {
+            processed = apply_replace_background(processed, bg_img_path, ffmpeg_path)?;
+        }
     }
     if settings.vignette_strength > 0.01 {
         processed = apply_vignette(processed, settings.vignette_strength.clamp(0.0, 1.0));
     }
     if settings.corner_radius_percent > 0.1 {
         processed = apply_rounded_corners(processed, settings.corner_radius_percent);
+    }
+    if settings.frame_style != crate::settings::FrameStyle::Plain {
+        processed = apply_frame_style(processed, settings.frame_style);
     }
     if settings.frame_padding_px > 0 {
         processed = apply_frame_and_shadow(
@@ -1009,8 +1030,247 @@ fn apply_auto_levels(img: DynamicImage) -> DynamicImage {
     DynamicImage::ImageRgba8(rgba)
 }
 
+#[inline]
+fn apply_sat(r: f32, g: f32, b: f32, sat: f32) -> (f32, f32, f32) {
+    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    (
+        luma + (r - luma) * sat,
+        luma + (g - luma) * sat,
+        luma + (b - luma) * sat,
+    )
+}
+
+#[inline]
+fn apply_contrast(v: f32, c: f32) -> f32 {
+    (v - 128.0) * c + 128.0
+}
+
+fn apply_smooth_retouch(img: DynamicImage) -> DynamicImage {
+    use rayon::prelude::*;
+    let src = img.into_rgba8();
+    let (w, h) = src.dimensions();
+    if w < 3 || h < 3 {
+        return DynamicImage::ImageRgba8(src);
+    }
+    let src_raw = src.as_raw();
+    let stride = (w * 4) as usize;
+    let mut out = vec![0u8; src_raw.len()];
+
+    // Parallel edge-preserving bilateral approximation + warm indoor highlight balance
+    out.par_chunks_exact_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let y_i = y as i32;
+            for x in 0..(w as usize) {
+                let idx = x * 4;
+                let ci = y * stride + idx;
+                let cr = src_raw[ci] as f32;
+                let cg = src_raw[ci + 1] as f32;
+                let cb = src_raw[ci + 2] as f32;
+                let ca = src_raw[ci + 3];
+
+                let mut sr = cr * 2.0;
+                let mut sg = cg * 2.0;
+                let mut sb = cb * 2.0;
+                let mut wt = 2.0f32;
+
+                for dy in [-2i32, -1, 1, 2] {
+                    let ny = (y_i + dy).clamp(0, h as i32 - 1) as usize;
+                    for dx in [-2i32, -1, 1, 2] {
+                        let nx = (x as i32 + dx).clamp(0, w as i32 - 1) as usize;
+                        let ni = ny * stride + nx * 4;
+                        let nr = src_raw[ni] as f32;
+                        let ng = src_raw[ni + 1] as f32;
+                        let nb = src_raw[ni + 2] as f32;
+                        let diff = (nr - cr).abs() + (ng - cg).abs() + (nb - cb).abs();
+                        if diff < 54.0 {
+                            let w_pix = 1.0 - (diff / 54.0);
+                            sr += nr * w_pix;
+                            sg += ng * w_pix;
+                            sb += nb * w_pix;
+                            wt += w_pix;
+                        }
+                    }
+                }
+                let br = (sr / wt) * 1.03 + 4.0;
+                let bg = (sg / wt) * 1.02 + 2.0;
+                let bb = (sb / wt) * 0.99 + 1.0;
+                row[idx] = br.round().clamp(0.0, 255.0) as u8;
+                row[idx + 1] = bg.round().clamp(0.0, 255.0) as u8;
+                row[idx + 2] = bb.round().clamp(0.0, 255.0) as u8;
+                row[idx + 3] = ca;
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap_or(src))
+}
+
+fn apply_manga_cel(img: DynamicImage) -> DynamicImage {
+    use rayon::prelude::*;
+    let src = img.into_rgba8();
+    let (w, h) = src.dimensions();
+    if w < 3 || h < 3 {
+        return DynamicImage::ImageRgba8(src);
+    }
+    let src_raw = src.as_raw();
+    let stride = (w * 4) as usize;
+    let mut out = vec![0u8; src_raw.len()];
+
+    let luma_at = |x: usize, y: usize| -> f32 {
+        let i = y * stride + x * 4;
+        0.299 * src_raw[i] as f32 + 0.587 * src_raw[i + 1] as f32 + 0.114 * src_raw[i + 2] as f32
+    };
+
+    out.par_chunks_exact_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let ym1 = y.saturating_sub(1);
+            let yp1 = (y + 1).min(h as usize - 1);
+            for x in 0..(w as usize) {
+                let xm1 = x.saturating_sub(1);
+                let xp1 = (x + 1).min(w as usize - 1);
+                let gx = -luma_at(xm1, ym1) - 2.0 * luma_at(xm1, y) - luma_at(xm1, yp1)
+                    + luma_at(xp1, ym1)
+                    + 2.0 * luma_at(xp1, y)
+                    + luma_at(xp1, yp1);
+                let gy = -luma_at(xm1, ym1) - 2.0 * luma_at(x, ym1) - luma_at(xp1, ym1)
+                    + luma_at(xm1, yp1)
+                    + 2.0 * luma_at(x, yp1)
+                    + luma_at(xp1, yp1);
+                let edge = gx.abs() + gy.abs();
+                let idx = x * 4;
+                let ci = y * stride + idx;
+                if edge > 140.0 {
+                    row[idx] = 22;
+                    row[idx + 1] = 20;
+                    row[idx + 2] = 28;
+                    row[idx + 3] = src_raw[ci + 3];
+                } else {
+                    let (sr, sg, sb) = apply_sat(
+                        src_raw[ci] as f32,
+                        src_raw[ci + 1] as f32,
+                        src_raw[ci + 2] as f32,
+                        1.35,
+                    );
+                    // 5-band cel-shaded quantization
+                    let q = |v: f32| ((v.clamp(0.0, 255.0) / 51.0).round() * 51.0).clamp(0.0, 255.0) as u8;
+                    row[idx] = q(sr);
+                    row[idx + 1] = q(sg);
+                    row[idx + 2] = q(sb);
+                    row[idx + 3] = src_raw[ci + 3];
+                }
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap_or(src))
+}
+
+fn apply_time_warp_scan(img: DynamicImage) -> DynamicImage {
+    use rayon::prelude::*;
+    let src = img.into_rgba8();
+    let (w, h) = src.dimensions();
+    if w < 4 || h < 4 {
+        return DynamicImage::ImageRgba8(src);
+    }
+    let src_raw = src.as_raw();
+    let stride = (w * 4) as usize;
+    let scan_y = ((h as f32) * 0.55) as usize;
+    let line_half = ((h as f32) * 0.008).clamp(2.0, 6.0);
+    let mut out = vec![0u8; src_raw.len()];
+
+    out.par_chunks_exact_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let dist_line = (y as f32 - scan_y as f32).abs();
+            let wave_shift = if y < scan_y {
+                let t = (y as f32) / (scan_y.max(1) as f32);
+                ((t * std::f32::consts::TAU * 1.5).sin() * (w as f32) * 0.055) as i32
+            } else {
+                0
+            };
+            for x in 0..(w as usize) {
+                let idx = x * 4;
+                if dist_line <= line_half {
+                    let glow = 1.0 - (dist_line / (line_half + 0.5));
+                    let si = y * stride + idx;
+                    row[idx] = ((src_raw[si] as f32) * (1.0 - glow) + 34.0 * glow) as u8;
+                    row[idx + 1] = ((src_raw[si + 1] as f32) * (1.0 - glow) + 211.0 * glow) as u8;
+                    row[idx + 2] = ((src_raw[si + 2] as f32) * (1.0 - glow) + 238.0 * glow) as u8;
+                    row[idx + 3] = src_raw[si + 3];
+                } else {
+                    let sx = (x as i32 + wave_shift).clamp(0, w as i32 - 1) as usize;
+                    let si = y * stride + sx * 4;
+                    row[idx..idx + 4].copy_from_slice(&src_raw[si..si + 4]);
+                }
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap_or(src))
+}
+
+fn apply_super8_film(img: DynamicImage) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.into_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let stride = (w * 4) as usize;
+    let wf = w as f32;
+    let hf = h as f32;
+
+    rgba.as_mut()
+        .par_chunks_exact_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let yn = y as f32 / hf;
+            for x in 0..(w as usize) {
+                let idx = x * 4;
+                let xn = x as f32 / wf;
+                let r = row[idx] as f32;
+                let g = row[idx + 1] as f32;
+                let b = row[idx + 2] as f32;
+
+                // Warm Kodak Super 8 grade + lifted faded blacks
+                let mut nr = apply_contrast(r * 1.08 + 14.0, 1.08);
+                let mut ng = apply_contrast(g * 1.01 + 8.0, 1.05);
+                let mut nb = apply_contrast(b * 0.84 + 16.0, 1.02);
+
+                // Subtle warm amber light leak in top-left corner
+                let leak_d = ((xn * 1.35).powi(2) + (yn * 1.35).powi(2)).sqrt();
+                if leak_d < 0.85 {
+                    let leak = (1.0 - leak_d / 0.85).powi(2) * 0.42;
+                    nr += 190.0 * leak;
+                    ng += 88.0 * leak;
+                    nb += 18.0 * leak;
+                }
+
+                // Fast deterministic procedural film grain
+                let hval = ((x as u32).wrapping_mul(374_761_393)
+                    ^ (y as u32).wrapping_mul(668_265_263))
+                    .wrapping_mul(1_274_126_177);
+                let grain = (((hval >> 24) as f32) / 255.0 - 0.5) * 24.0;
+
+                row[idx] = (nr + grain).round().clamp(0.0, 255.0) as u8;
+                row[idx + 1] = (ng + grain).round().clamp(0.0, 255.0) as u8;
+                row[idx + 2] = (nb + grain).round().clamp(0.0, 255.0) as u8;
+            }
+        });
+
+    apply_vignette(DynamicImage::ImageRgba8(rgba), 0.32)
+}
+
 fn apply_filter_preset(img: DynamicImage, preset: ImageFilterPreset) -> DynamicImage {
     use rayon::prelude::*;
+
+    match preset {
+        ImageFilterPreset::None => return img,
+        ImageFilterPreset::SmoothRetouch => return apply_smooth_retouch(img),
+        ImageFilterPreset::Manga => return apply_manga_cel(img),
+        ImageFilterPreset::TimeWarp => return apply_time_warp_scan(img),
+        ImageFilterPreset::Super8 => return apply_super8_film(img),
+        _ => {}
+    }
 
     let mut rgba = img.into_rgba8();
     rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
@@ -1018,7 +1278,11 @@ fn apply_filter_preset(img: DynamicImage, preset: ImageFilterPreset) -> DynamicI
         let g = px[1] as f32;
         let b = px[2] as f32;
         let (nr, ng, nb) = match preset {
-            ImageFilterPreset::None => (r, g, b),
+            ImageFilterPreset::None
+            | ImageFilterPreset::SmoothRetouch
+            | ImageFilterPreset::Manga
+            | ImageFilterPreset::TimeWarp
+            | ImageFilterPreset::Super8 => (r, g, b),
             ImageFilterPreset::Sepia => (
                 0.393 * r + 0.769 * g + 0.189 * b,
                 0.349 * r + 0.686 * g + 0.168 * b,
@@ -1037,12 +1301,295 @@ fn apply_filter_preset(img: DynamicImage, preset: ImageFilterPreset) -> DynamicI
                 (contrasted, contrasted, contrasted)
             }
             ImageFilterPreset::Invert => (255.0 - r, 255.0 - g, 255.0 - b),
+            // 1. Clarendon: cool shadows, bright highlights, crisp contrast & vibrance
+            ImageFilterPreset::Clarendon => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 1.24);
+                let cool_shadow = ((128.0 - (0.3 * r + 0.59 * g + 0.11 * b)).max(0.0)) * 0.14;
+                (
+                    apply_contrast(sr, 1.20) - cool_shadow * 0.35,
+                    apply_contrast(sg, 1.20) + cool_shadow * 0.25,
+                    apply_contrast(sb, 1.20) + cool_shadow * 1.15,
+                )
+            }
+            // 2. Juno: bright highlights + rich warm reds/oranges/yellows
+            ImageFilterPreset::Juno => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 1.22);
+                (
+                    apply_contrast(sr * 1.08 + 6.0, 1.12),
+                    apply_contrast(sg * 1.05 + 4.0, 1.10),
+                    apply_contrast(sb * 0.94 + 2.0, 1.06),
+                )
+            }
+            // 3. Valencia: nostalgic yellow/amber warmth + gentle exposure lift
+            ImageFilterPreset::Valencia => (
+                r * 1.08 + 16.0,
+                g * 1.05 + 11.0,
+                b * 0.88 + 6.0,
+            ),
+            // 4. Gingham: hazy vintage fade + softened colors
+            ImageFilterPreset::Gingham => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 0.78);
+                (
+                    sr * 0.88 + 26.0,
+                    sg * 0.88 + 24.0,
+                    sb * 0.92 + 30.0,
+                )
+            }
+            // 5. Lark: bright, cool, enhanced blues & greens for landscapes
+            ImageFilterPreset::Lark => (
+                r * 0.97 + 10.0,
+                g * 1.09 + 10.0,
+                b * 1.10 + 12.0,
+            ),
+            // 6. Ludwig: warm reds preserved, cool tones subtly muted, clean contrast
+            ImageFilterPreset::Ludwig => {
+                let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                let nr = luma + (r - luma) * 1.16;
+                let ng = luma + (g - luma) * 0.88;
+                let nb = luma + (b - luma) * 0.84;
+                (
+                    apply_contrast(nr + 4.0, 1.08),
+                    apply_contrast(ng, 1.08),
+                    apply_contrast(nb, 1.06),
+                )
+            }
+            // 7. Lo-Fi: deep shadows + strong saturation & contrast punch
+            ImageFilterPreset::Lofi => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 1.38);
+                (
+                    apply_contrast(sr, 1.32) - 4.0,
+                    apply_contrast(sg, 1.30) - 4.0,
+                    apply_contrast(sb, 1.30) - 4.0,
+                )
+            }
+            // 8. X-Pro II: high contrast + warm golden highlights + cool shadows (+ vignette below)
+            ImageFilterPreset::Xpro2 => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 1.25);
+                let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                let hi = ((luma - 128.0).max(0.0)) * 0.16;
+                let lo = ((128.0 - luma).max(0.0)) * 0.12;
+                (
+                    apply_contrast(sr, 1.28) + hi * 1.1,
+                    apply_contrast(sg, 1.25) + hi * 0.65,
+                    apply_contrast(sb, 1.22) + lo * 1.2 - hi * 0.4,
+                )
+            }
+            // 9. Sierra: dreamy muted contrast + warm glow (+ subtle vignette below)
+            ImageFilterPreset::Sierra => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 0.86);
+                (
+                    apply_contrast(sr, 0.88) + 14.0,
+                    apply_contrast(sg, 0.88) + 12.0,
+                    apply_contrast(sb, 0.90) + 16.0,
+                )
+            }
+            // 10. Aden: pastel desaturated tones + soft pink/lavender warmth
+            ImageFilterPreset::Aden => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 0.72);
+                (
+                    sr * 0.96 + 20.0,
+                    sg * 0.92 + 16.0,
+                    sb * 0.94 + 22.0,
+                )
+            }
+            // 11. G6 (Brew): warm retro film with amber highlights & faded cool shadows
+            ImageFilterPreset::G6Brew => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 0.94);
+                (
+                    apply_contrast(sr * 1.07 + 12.0, 1.08),
+                    apply_contrast(sg * 1.02 + 8.0, 1.06),
+                    apply_contrast(sb * 0.90 + 16.0, 1.02),
+                )
+            }
+            // 13. Cozy: gentle portrait warmth & soft S-curve contrast
+            ImageFilterPreset::Cozy => {
+                let (sr, sg, sb) = apply_sat(r, g, b, 1.08);
+                (
+                    apply_contrast(sr * 1.06 + 10.0, 0.96),
+                    apply_contrast(sg * 1.02 + 6.0, 0.96),
+                    apply_contrast(sb * 0.93 + 6.0, 0.96),
+                )
+            }
+            // 15. S5 / Tonal: crisp editorial high-contrast monochrome
+            ImageFilterPreset::S5Tonal => {
+                let luma = 0.36 * r + 0.54 * g + 0.10 * b;
+                let crisp = apply_contrast(luma, 1.38) + 4.0;
+                (crisp, crisp, crisp)
+            }
         };
         px[0] = nr.round().clamp(0.0, 255.0) as u8;
         px[1] = ng.round().clamp(0.0, 255.0) as u8;
         px[2] = nb.round().clamp(0.0, 255.0) as u8;
     });
-    DynamicImage::ImageRgba8(rgba)
+
+    let graded = DynamicImage::ImageRgba8(rgba);
+    match preset {
+        ImageFilterPreset::Xpro2 => apply_vignette(graded, 0.58),
+        ImageFilterPreset::Sierra => apply_vignette(graded, 0.34),
+        _ => graded,
+    }
+}
+
+fn apply_filter_with_intensity(
+    img: DynamicImage,
+    preset: ImageFilterPreset,
+    intensity: f32,
+) -> DynamicImage {
+    use rayon::prelude::*;
+    let t = intensity.clamp(0.0, 1.0);
+    if t <= 0.01 || preset == ImageFilterPreset::None {
+        return img;
+    }
+    if t >= 0.995 {
+        return apply_filter_preset(img, preset);
+    }
+    let orig = img.to_rgba8();
+    let mut filt = apply_filter_preset(DynamicImage::ImageRgba8(orig.clone()), preset).into_rgba8();
+    let orig_raw = orig.as_raw();
+    let inv = 1.0 - t;
+    filt.as_mut()
+        .par_chunks_exact_mut(4)
+        .enumerate()
+        .for_each(|(i, px)| {
+            let oi = i * 4;
+            for c in 0..3 {
+                let blended = orig_raw[oi + c] as f32 * inv + px[c] as f32 * t;
+                px[c] = blended.round().clamp(0.0, 255.0) as u8;
+            }
+        });
+    DynamicImage::ImageRgba8(filt)
+}
+
+/// Composites a keyed/transparent subject image cleanly over a cover-scaled background photo.
+fn apply_replace_background(
+    subject: DynamicImage,
+    bg_path: &Path,
+    ffmpeg_path: Option<&Path>,
+) -> Result<DynamicImage> {
+    use rayon::prelude::*;
+    if !bg_path.is_file() {
+        return Err(WandelError::ImageDecode(format!(
+            "Background image not found: {}",
+            bg_path.display()
+        )));
+    }
+    let subj = subject.into_rgba8();
+    let (w, h) = subj.dimensions();
+    if w == 0 || h == 0 {
+        return Ok(DynamicImage::ImageRgba8(subj));
+    }
+
+    let bg_decoded = decode_image(bg_path, &ResizeMode::Original, false, ffmpeg_path)?;
+    let (bw, bh) = bg_decoded.dimensions();
+    // Cover-crop background to match subject aspect ratio before resizing
+    let target_ar = w as f64 / h as f64;
+    let bg_ar = bw.max(1) as f64 / bh.max(1) as f64;
+    let bg_cropped = if (bg_ar - target_ar).abs() > 0.01 {
+        if bg_ar > target_ar {
+            let cw = ((bh as f64) * target_ar).round().clamp(1.0, bw as f64) as u32;
+            let cx = (bw - cw) / 2;
+            bg_decoded.crop_imm(cx, 0, cw, bh)
+        } else {
+            let ch = ((bw as f64) / target_ar).round().clamp(1.0, bh as f64) as u32;
+            let cy = (bh - ch) / 2;
+            bg_decoded.crop_imm(0, cy, bw, ch)
+        }
+    } else {
+        bg_decoded
+    };
+    let mut bg = resize_image(
+        bg_cropped,
+        &ResizeMode::Exact {
+            width: w,
+            height: h,
+            keep_aspect_ratio: false,
+        },
+        false,
+    )?
+    .into_rgba8();
+
+    let subj_raw = subj.as_raw();
+    bg.as_mut()
+        .par_chunks_exact_mut(4)
+        .enumerate()
+        .for_each(|(i, dst)| {
+            let si = i * 4;
+            let sa = subj_raw[si + 3] as f32 / 255.0;
+            if sa > 0.004 {
+                let inv = 1.0 - sa;
+                for c in 0..3 {
+                    let s = subj_raw[si + c] as f32;
+                    let d = dst[c] as f32;
+                    dst[c] = (s * sa + d * inv).round().clamp(0.0, 255.0) as u8;
+                }
+                dst[3] = 255;
+            }
+        });
+
+    Ok(DynamicImage::ImageRgba8(bg))
+}
+
+fn compute_luma_histogram(img: &DynamicImage) -> Vec<u8> {
+    let rgb = img.to_rgb8();
+    let mut bins = [0u64; 64];
+    for px in rgb.pixels() {
+        let luma = (0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32) as usize;
+        bins[(luma >> 2).min(63)] += 1;
+    }
+    let max_bin = bins.iter().copied().max().unwrap_or(1).max(1);
+    bins.iter()
+        .map(|&c| ((c * 100) / max_bin).min(100) as u8)
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterPreviewThumb {
+    pub id: String,
+    pub data_url: String,
+}
+
+/// Decodes `input` once into a compact proxy thumbnail and renders every `ImageFilterPreset`
+/// in parallel across all CPU cores for instant live filter gallery previews.
+pub fn generate_filter_previews(
+    input: &Path,
+    max_edge_px: u32,
+    ffmpeg_path: Option<&Path>,
+) -> Result<Vec<FilterPreviewThumb>> {
+    use base64::Engine as _;
+    use rayon::prelude::*;
+
+    let edge = max_edge_px.clamp(64, 320);
+    let fit = ResizeMode::MaxDimensions {
+        width: Some(edge),
+        height: Some(edge),
+    };
+    let decoded = decode_image(input, &fit, true, ffmpeg_path)?;
+    let proxy = resize_image(decoded, &fit, true)?;
+
+    ImageFilterPreset::all_presets()
+        .par_iter()
+        .map(|&preset| {
+            let filtered = apply_filter_preset(proxy.clone(), preset);
+            let rgb = filtered.to_rgb8();
+            let (w, h) = (rgb.width(), rgb.height());
+            let mut jpeg_bytes = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, 78);
+            enc.set_progressive(false);
+            enc.encode(
+                rgb.as_raw(),
+                w as u16,
+                h as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .map_err(|e| WandelError::ImageEncode(format!("Filter preview JPEG error: {}", e)))?;
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&jpeg_bytes);
+            Ok(FilterPreviewThumb {
+                id: preset.as_str().to_string(),
+                data_url: format!("data:image/jpeg;base64,{}", b64),
+            })
+        })
+        .collect()
 }
 
 fn apply_pixelate(img: DynamicImage, block: u32) -> DynamicImage {
@@ -1695,6 +2242,8 @@ pub fn generate_image_preview(
         format!("data:image/webp;base64,{}", b64)
     };
 
+    let luma_histogram = compute_luma_histogram(&conv_display);
+
     Ok(ImagePreview {
         original_data_url: to_webp_data_url(&orig_display),
         converted_data_url: to_webp_data_url(&conv_display),
@@ -1704,6 +2253,7 @@ pub fn generate_image_preview(
         original_height,
         output_width,
         output_height,
+        luma_histogram,
     })
 }
 
@@ -1846,19 +2396,76 @@ pub fn create_contact_sheet(
         .collect();
     let tiles = tiles?;
 
+    let label_h: u32 = if opts.show_labels { 28 } else { 0 };
+    let row_h = cell + label_h;
     let canvas_w = cols * cell + (cols + 1) * gap;
-    let canvas_h = rows * cell + (rows + 1) * gap;
+    let canvas_h = rows * row_h + (rows + 1) * gap;
     let [r, g, b] = parse_hex_rgb(&opts.background_hex);
     let mut canvas = image::RgbaImage::from_pixel(canvas_w, canvas_h, image::Rgba([r, g, b, 255]));
+    let bg_luma = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
+    let text_color = if bg_luma > 140.0 { "#18181b" } else { "#f4f4f5" };
 
     for (idx, tile) in tiles.iter().enumerate() {
         let col = (idx as u32) % cols;
         let row = (idx as u32) / cols;
         let cell_x = gap + col * (cell + gap);
-        let cell_y = gap + row * (cell + gap);
+        let cell_y = gap + row * (row_h + gap);
         let ox = cell_x + (cell.saturating_sub(tile.width())) / 2;
         let oy = cell_y + (cell.saturating_sub(tile.height())) / 2;
         image::imageops::overlay(&mut canvas, tile, i64::from(ox), i64::from(oy));
+
+        if opts.show_labels {
+            let fname = inputs[idx]
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("image");
+            let truncated: String = if fname.chars().count() > 26 {
+                format!("{}...", fname.chars().take(23).collect::<String>())
+            } else {
+                fname.to_string()
+            };
+            let escaped = truncated
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;");
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">
+<text x="{cx}" y="{cy}" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="{color}">{txt}</text>
+</svg>"#,
+                w = cell,
+                h = label_h,
+                cx = cell / 2,
+                cy = label_h - 8,
+                color = text_color,
+                txt = escaped,
+            );
+            let mut opt = resvg::usvg::Options {
+                fontdb: cached_fontdb(),
+                ..Default::default()
+            };
+            opt.font_family = "sans-serif".into();
+            if let Ok(tree) = resvg::usvg::Tree::from_str(&svg, &opt) {
+                if let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(cell, label_h) {
+                    resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+                    let raw = pixmap.data();
+                    for py in 0..label_h {
+                        for px in 0..cell {
+                            let i = ((py * cell + px) * 4) as usize;
+                            let sa = f32::from(raw[i + 3]) / 255.0;
+                            if sa > 0.01 {
+                                let dst = canvas.get_pixel_mut(cell_x + px, cell_y + cell + py);
+                                for c in 0..3 {
+                                    let s = f32::from(raw[i + c]);
+                                    let d = f32::from(dst[c]);
+                                    dst[c] = (s + d * (1.0 - sa)).round().clamp(0.0, 255.0) as u8;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if let Some(parent) = output.parent() {
@@ -1866,6 +2473,101 @@ pub fn create_contact_sheet(
     }
     let final_img = DynamicImage::ImageRgba8(canvas);
     encode_image_with_target(&final_img, settings, output, ffmpeg_path)
+}
+
+/// Wraps an image in a pure-Rust Browser Window chrome (light/dark with traffic lights)
+/// or classic Polaroid print border.
+pub fn apply_frame_style(img: DynamicImage, style: crate::settings::FrameStyle) -> DynamicImage {
+    use crate::settings::FrameStyle;
+    if style == FrameStyle::Plain {
+        return img;
+    }
+
+    let src = img.to_rgba8();
+    let (w, h) = src.dimensions();
+    if w == 0 || h == 0 {
+        return img;
+    }
+
+    match style {
+        FrameStyle::Plain => img,
+        FrameStyle::Polaroid => {
+            let side = (w / 14).clamp(12, 48);
+            let top = side;
+            let bottom = side * 3;
+            let out_w = w + side * 2;
+            let out_h = h + top + bottom;
+            let mut canvas = image::RgbaImage::from_pixel(out_w, out_h, image::Rgba([252, 252, 250, 255]));
+            image::imageops::overlay(&mut canvas, &src, i64::from(side), i64::from(top));
+            DynamicImage::ImageRgba8(canvas)
+        }
+        FrameStyle::BrowserLight | FrameStyle::BrowserDark => {
+            let dark = style == FrameStyle::BrowserDark;
+            let bar_h = (w / 24).clamp(24, 48);
+            let border = 1u32;
+            let out_w = w + border * 2;
+            let out_h = h + bar_h + border * 2;
+            let bar_bg = if dark {
+                image::Rgba([39, 39, 42, 255])
+            } else {
+                image::Rgba([244, 244, 245, 255])
+            };
+            let border_col = if dark {
+                image::Rgba([63, 63, 70, 255])
+            } else {
+                image::Rgba([212, 212, 216, 255])
+            };
+
+            let mut canvas = image::RgbaImage::from_pixel(out_w, out_h, bar_bg);
+            // Outer 1px border
+            for x in 0..out_w {
+                canvas.put_pixel(x, 0, border_col);
+                canvas.put_pixel(x, out_h - 1, border_col);
+            }
+            for y in 0..out_h {
+                canvas.put_pixel(0, y, border_col);
+                canvas.put_pixel(out_w - 1, y, border_col);
+            }
+            // Subtle divider line below title bar
+            for x in border..(out_w - border) {
+                canvas.put_pixel(x, border + bar_h - 1, border_col);
+            }
+            // Three macOS traffic-light dots (red, yellow, green)
+            let radius = ((bar_h as f32) * 0.19).clamp(4.0, 8.0);
+            let cy = (border as f32) + (bar_h as f32) * 0.5;
+            let start_x = (border as f32) + (bar_h as f32) * 0.6;
+            let spacing = radius * 3.1;
+            let dots = [
+                (start_x, [255u8, 95, 86]),
+                (start_x + spacing, [255u8, 189, 46]),
+                (start_x + spacing * 2.0, [39u8, 201, 63]),
+            ];
+            let r_ceil = radius.ceil() as i32 + 1;
+            for (cx, rgb) in dots {
+                let ix0 = (cx.round() as i32 - r_ceil).max(0);
+                let ix1 = (cx.round() as i32 + r_ceil).min(out_w as i32 - 1);
+                let iy0 = (cy.round() as i32 - r_ceil).max(0);
+                let iy1 = (cy.round() as i32 + r_ceil).min(out_h as i32 - 1);
+                for py in iy0..=iy1 {
+                    for px in ix0..=ix1 {
+                        let dist = ((px as f32 - cx).powi(2) + (py as f32 - cy).powi(2)).sqrt();
+                        if dist <= radius + 0.75 {
+                            let alpha = ((radius + 0.75 - dist) / 1.25).clamp(0.0, 1.0);
+                            let dst = canvas.get_pixel_mut(px as u32, py as u32);
+                            for c in 0..3 {
+                                dst[c] = (f32::from(rgb[c]) * alpha + f32::from(dst[c]) * (1.0 - alpha))
+                                    .round()
+                                    .clamp(0.0, 255.0) as u8;
+                            }
+                        }
+                    }
+                }
+            }
+
+            image::imageops::overlay(&mut canvas, &src, i64::from(border), i64::from(border + bar_h));
+            DynamicImage::ImageRgba8(canvas)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

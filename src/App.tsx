@@ -682,6 +682,28 @@ export default function App() {
     }
   }, []);
 
+  const handleReversePdf = useCallback(async (item: QueueItem) => {
+    const dest = await save({
+      title: "Save Reversed PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_reversed.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Reversing PDF page order...");
+    try {
+      const bytes = await invoke<number>("reorder_pdf_pages", {
+        path: item.path,
+        pageSpec: "reverse",
+        outputPath: dest,
+      });
+      setBatchSummary(`Reversed PDF saved (${(bytes / 1024).toFixed(0)} KB)`);
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF reverse failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleCropPdfMargins = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Margin-Cropped PDF",
@@ -1184,6 +1206,10 @@ export default function App() {
       .map((i) => i.path);
     if (imagePaths.length < 2) return;
 
+    const showLabels = window.confirm(
+      "Include filename labels beneath each tile in the contact sheet? Click OK for labeled tiles, or Cancel for clean tiles."
+    );
+
     const dest = await save({
       title: "Save Contact Sheet / Grid Collage",
       defaultPath: "wandel_grid.png",
@@ -1210,6 +1236,7 @@ export default function App() {
           cellSize: 400,
           gapPx: 16,
           backgroundHex: settings.image.backgroundHex ?? "#18181b",
+          showLabels,
         },
         settings: { ...settings.image, format: fmt },
       });
@@ -1552,6 +1579,28 @@ export default function App() {
         ...prev,
         video: { ...prev.video, replaceAudioPath: selected },
       }));
+    }
+  }, []);
+
+  const handlePickReplaceBgImage = useCallback(async () => {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      title: "Select Green Screen replacement background photo",
+      filters: [
+        { name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "avif", "bmp"] },
+      ],
+    });
+    if (typeof selected === "string") {
+      setSettings((prev) => ({
+        ...prev,
+        image: {
+          ...prev.image,
+          replaceBgImage: selected,
+          removeBgColor: prev.image.removeBgColor ?? "auto",
+        },
+      }));
+      setActivePreset(null);
     }
   }, []);
 
@@ -2356,6 +2405,7 @@ export default function App() {
               onCompressPdf={handleCompressPdf}
               onRotatePdf={handleRotatePdf}
               onReorderPdf={handleReorderPdf}
+              onReversePdf={handleReversePdf}
               onOrganizePdf={setPdfOrganizerItem}
               onStampPdf={handleStampPdf}
               onNumberPdf={handleNumberPdf}
@@ -2401,6 +2451,11 @@ export default function App() {
             imageCount={imageCount}
             pdfCount={pdfCount}
             videoCount={videoCount}
+            previewImagePath={
+              (previewItem?.mediaKind === "image" ? previewItem.path : null) ??
+              items.find((i) => i.mediaKind === "image")?.path ??
+              null
+            }
             disabled={isConverting}
             minimizeToTray={minimizeToTray}
             onToggleMinimizeToTray={setMinimizeToTray}
@@ -2414,6 +2469,7 @@ export default function App() {
             onResetSettings={handleResetSettings}
             onPickOutputDir={handlePickOutputDir}
             onPickWatermark={handlePickWatermark}
+            onPickReplaceBgImage={handlePickReplaceBgImage}
             onPickVideoWatermark={handlePickVideoWatermark}
             onPickSubtitle={handlePickSubtitle}
             onPickReplaceAudio={handlePickReplaceAudio}

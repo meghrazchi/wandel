@@ -1,21 +1,40 @@
-# Wandel: Offline Image, Video, Audio & PDF Converter (Desktop, CLI & MCP Server)
+<div align="center">
 
-**Convert, compress, and edit images, videos, audio, and PDFs locally in seconds. 100% private, offline, and free on macOS, Windows, and Linux.**
+# Wandel
+
+### The Fast, Private, 100% Offline Image, Video, Audio & PDF Studio
+**Desktop App · Headless CLI · AI Agent MCP Server**
 
 [![CI](https://github.com/meghrazchi/wandel/actions/workflows/ci.yml/badge.svg)](https://github.com/meghrazchi/wandel/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/meghrazchi/wandel?color=4f46e5)](https://github.com/meghrazchi/wandel/releases)
+[![Release](https://img.shields.io/github/v/release/meghrazchi/wandel?color=4f46e5)](https://github.com/meghrazchi/wandel/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-4f46e5)
 ![Stack](https://img.shields.io/badge/stack-Rust%20%7C%20Tauri%20v2%20%7C%20React%2019-4f46e5)
 ![MCP](https://img.shields.io/badge/MCP-Claude%20%7C%20Codex%20%7C%20Antigravity-4f46e5)
 ![License](https://img.shields.io/badge/license-MIT-4f46e5)
 
-Stop uploading private photos, screen recordings, and confidential PDFs to slow, ad-filled websites. **Wandel** combines a fast **Desktop App**, a scriptable **CLI**, and a headless **Model Context Protocol (MCP) Server** powered by one shared Rust media engine.
+Convert, compress, filter, mockup, and automate **Images, Videos, Audio, and PDFs** locally in seconds.
+No cloud uploads. No subscriptions. No file-size caps. No watermarks.
+
+[**Download Latest Release**](https://github.com/meghrazchi/wandel/releases/latest) · [**MCP Setup Guides**](#connect-wandel-mcp-to-ai-agents) · [**CLI Examples**](#quick-cli-examples) · [**Architecture**](docs/ARCHITECTURE.md)
+
+</div>
+
+---
+
+Stop uploading confidential PDFs, client photos, and screen recordings to slow, ad-filled websites. **Wandel** puts a studio-grade media converter, a 22-filter photo lab, a pure-Rust PDF toolkit, a scriptable CLI, and a headless **Model Context Protocol (MCP)** server into one tiny, blazing-fast app for **macOS, Windows, and Linux**.
 
 ---
 
 ## Table of Contents
-- [Why Wandel](#why-wandel)
-- [Capabilities at a Glance](#capabilities-at-a-glance)
+
+- [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
+- [What's New in Wandel v4.0](#whats-new-in-wandel-v40)
+- [Feature Showcase](#feature-showcase)
+  - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
+  - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
+  - [GPU-Accelerated Video & Audio Studio](#gpu-accelerated-video--audio-studio)
+  - [Pure-Rust Offline PDF Toolkit](#pure-rust-offline-pdf-toolkit)
+  - [Desktop Workflow & Automation](#desktop-workflow--automation)
 - [Download & Install](#download--install)
 - [Connect Wandel MCP to AI Agents](#connect-wandel-mcp-to-ai-agents)
 - [Quick CLI Examples](#quick-cli-examples)
@@ -26,24 +45,79 @@ Stop uploading private photos, screen recordings, and confidential PDFs to slow,
 
 ---
 
-## Why Wandel
+## Why Creators, Developers & Teams Choose Wandel
 
-- **100% Private & Offline:** Every conversion runs locally on your machine. No accounts, no cloud uploads, no file-size limits, no watermarks, and no subscriptions.
-- **Parallel CPU + GPU Speed:** Uses Rust `rayon` parallelism + SIMD image resizing across all CPU cores, plus automatic hardware video encoding (Apple VideoToolbox, NVIDIA NVENC, Intel QSV, AMD VAAPI).
-- **One App for Every Media Format:** Batch-convert Images, Videos, Audio, and PDFs in a single distraction-free queue with one **Wandel** button.
-- **Built for Developers & AI Agents:** Ships with a standalone headless `wandel` CLI and a 7-tool MCP server (`stdio` and Local HTTP) with 100% Rust engine parity, directory sandboxing, and composable multi-step pipelines.
-- **Safe by Default:** Outputs save right next to your original files with smart non-destructive naming unless you opt in to overwrite.
+| Benefit | How Wandel Delivers |
+| :--- | :--- |
+| **100% Private & Offline** | Every pixel, frame, audio track, and PDF page is processed locally on your device. Zero telemetry, zero accounts, zero cloud uploads. |
+| **Blazing Parallel CPU + GPU Speed** | Powered by Rust `rayon` multi-core parallelism, SIMD image resizing, and automatic hardware video encoding (Apple VideoToolbox, NVIDIA NVENC, Intel QSV, AMD VAAPI). |
+| **One Queue for Every Format** | Drop mixed folders of HEIC photos, 4K MOV clips, WAV podcasts, and scanned PDFs into one clean queue and click **Wandel**. |
+| **Built for Developers & AI Agents** | Ships with a bundled headless `wandel` CLI and a 7-tool MCP server (`stdio` and Local HTTP) with 100% Rust engine parity, inline base64 support, and directory sandboxing. |
+| **Non-Destructive by Default** | Converted files save right next to your originals with smart naming and rename templates unless you explicitly opt in to overwrite. |
 
 ---
 
-## Capabilities at a Glance
+## What's New in Wandel v4.0
 
-| Domain | Supported Formats & Tools |
-| :--- | :--- |
-| **Images** | **PNG, JPG, WebP, AVIF, JPEG XL, HEIC, SVG, GIF, TIFF, BMP, ICO** · Single-decode **Multi-Format Fan-Out** (`WebP + AVIF + JPG`) · Target max file size (`<= KB`) · Resize, rotate, flip, visual crop, aspect pad, Auto-Trim, Auto-Levels · **Privacy Blur Redaction**, **Smart Background Removal**, **Duotone Grading**, **Visual Pixel Diff Highlighter** · Color presets, blur, pixelate, vignette, rounded corners, Screenshot Beautifier, Caption Footer Bar · Logo, text & diagonal tiled watermarks · **Social Media Kit (5 platforms)**, Vertical/Horizontal Stitcher, Pure-Rust Animated GIF Maker & Frame Extractor, Contact Sheets, Before/After Comparisons, Grid Slicer, Sprite Sheets + CSS, Responsive `srcset`, Web LQIP placeholders, PWA Icon Packs, Color Palettes, QR Codes, Base64 Data URLs, and dHash Duplicate Finder |
-| **Video & Audio** | **MP4 (H.264 / H.265), WebM (VP9 / AV1), MOV, MKV, AVI, Animated GIF, Animated WebP** and **MP3, AAC, OGG (Opus), WAV, FLAC** · Instant lossless **Fast Remux** (`-c copy`) · **Social 9:16 / 1:1 / 4:5 Blur-Pad Reframing** · Visual trim, Reverse & Boomerang loops, speed (`0.25x` to `4x`), subtitle burn-in, external audio track replace, video watermark, deinterlace & sharpen · **FFT Voice Denoise**, **EBU R128 loudness normalization**, volume gain (dB), **auto-trim silence**, fade in/out · Merge videos/audio, lossless segment splitter, 3x3 storyboards, Poster Frame extractor, frame sequences, waveform PNGs, Slideshows, and Cover + Audio MP4 audiograms |
-| **Pure-Rust PDF Toolkit** | **100% offline, zero external PDF tools:** **Visual Page Organizer** (reorder, per-page rotate, duplicate, delete), **Lossless Blank Page Remover**, **Lossless Duplex PDF Interleaver**, **Offline PDF Text Search (`pdf-grep`)**, **PDF to Markdown (`.md`)** for AI/RAG, **PDF to Text (`.txt`)**, **2-Up Side-by-Side PDF**, **Dark-Mode PDF**, **Lossless Metadata Editor**, merge images to PDF, rasterize PDF to images, merge PDFs, split/extract pages, compress PDFs, rotate/reorder pages, diagonal text stamp, page numbering, embedded image extractor, and metadata privacy scrubber |
-| **Desktop Workflow** | Drag-and-drop files or folders · Clipboard paste (`⌘V`) · **Composable Pipeline Runner** · **Watch Folders** & Menu Bar / System Tray mode · Responsive tablet/narrow tab layout · Smart rename templates & folder preservation · ZIP bundle export & safe Trash originals · Custom presets · Queue search/sort & History CSV export · Command Palette (`⌘K`) · English & German UI |
+- **22 Parallel Pure-Rust Photo Filters + Live Gallery + Strength Slider (`0%` to `100%`):** Instant thumbnail previews on your selected photo for *Clarendon, Juno, Valencia, Gingham, Lark, Ludwig, Lo-Fi, X-Pro II, Sierra, Aden, G6 Brew, Smooth Retouch, Cozy, Super 8 Vintage Film, S5 Tonal B&W, Manga/Anime, Time Warp Scan*, and more.
+- **Green Screen / Background Photo Replacement:** Automatically knock out solid backgrounds and composite your subject onto any replacement photo directly in the Desktop UI, CLI (`--replace-bg`), or MCP (`replaceBgImage`).
+- **Live 64-Bin Luminance Histogram:** Inspect exposure, shadows, midtones, and highlights in real time inside the Before/After Compare modal.
+- **Browser Window & Polaroid Mockup Frames:** Wrap screenshots in macOS Light/Dark browser chrome or classic Polaroid frames with one click.
+- **Interactive Drag-to-Place Watermarks:** Position logo or text watermarks on a 9-point anchor grid or drag them directly on the live preview canvas.
+- **Lossless PDF Auto-Crop & One-Click Reverse/Odd/Even Reorder:** Trim excess whitespace margins from PDFs losslessly and reverse or split duplex scans effortlessly.
+
+---
+
+## Feature Showcase
+
+### Photo Filters, Green Screen & Live Histogram
+
+- **22 Ultra-Fast Parallel Filters:** Every filter runs in parallel across all CPU cores using pure Rust. Preview all 22 looks simultaneously on your selected image before converting.
+- **Adjustable Filter Strength (`0%` to `100%`):** Dial back any look with pixel-accurate linear blending to match your exact aesthetic.
+- **Green Screen Background Swap:** Combine Auto or custom-color solid background removal with a replacement background photo (`--replace-bg`).
+- **Live Luminance Histogram:** Real-time 64-bin tonal distribution chart built into the Before/After split-view preview modal.
+- **Color & Retouch Controls:** Auto-Levels, Duotone grading presets, brightness, contrast, saturation, sharpen, blur, pixelate, vignette, and privacy blur redaction boxes.
+
+### Batch Image Converter & Design Toolkit
+
+- **All Modern & Legacy Formats:** Convert between **PNG, JPG, WebP, AVIF, JPEG XL, HEIC, SVG, GIF, TIFF, BMP, and ICO**.
+- **Single-Decode Multi-Format Fan-Out:** Export `WebP + AVIF + JPG` simultaneously from one decode pass, or compress to an exact target file size (`<= KB`).
+- **Mockups & Screenshot Beautifier:** Add gradient padding, drop shadows, rounded corners, **macOS Light/Dark Browser Window** frames, **Polaroid** frames, and bottom caption bars.
+- **Watermarking Made Easy:** Logo, text, and diagonal tiled watermarks with 9-point anchor alignment and live drag-to-place positioning.
+- **Creator & Web Dev Utilities:**
+  - **Social Media Kit (5 platforms)** in one click
+  - **Labeled Contact Sheet Grids**, Vertical/Horizontal Stitcher, and Before/After Comparison Collages
+  - **Visual Pixel Diff Highlighter** for UI/regression testing
+  - **Pure-Rust Animated GIF Maker** & Frame Extractor
+  - **Responsive `srcset` + HTML Generator**, Web LQIP placeholders, PWA/Favicon Icon Packs, Sprite Sheets + CSS, Grid Slicer, Color Palette Extractor, QR Code Generator, Base64 Data URLs, and **dHash Visual Duplicate Finder**
+
+### GPU-Accelerated Video & Audio Studio
+
+- **Broad Format Support:** Convert **MP4 (H.264 / H.265), WebM (VP9 / AV1), MOV, MKV, AVI, Animated GIF, Animated WebP**, and **MP3, AAC, OGG (Opus), WAV, FLAC**.
+- **Instant Lossless Fast Remux (`-c copy`):** Switch containers (for example, MKV to MP4) in milliseconds with zero re-encoding.
+- **Social Video Reframing:** Automatic `9:16`, `1:1`, and `4:5` blur-pad reframing for Reels, TikTok, and Shorts.
+- **Timeline & Visual Edits:** Visual trim, Reverse & Boomerang loops, speed adjustment (`0.25x` to `4x`), subtitle burn-in, external audio track replacement, video watermarks, deinterlace, and sharpen.
+- **Broadcast-Ready Audio Mastering:** **FFT Voice Denoise**, **EBU R128 loudness normalization**, dB gain, **auto-trim silence**, and smooth fade in/out.
+- **Media Generators:** Merge videos or audio tracks, lossless segment splitter, 3x3 video storyboards, Poster Frame extractor, frame sequence export, audio waveform PNGs, photo slideshows, and Cover + Audio MP4 audiograms.
+
+### Pure-Rust Offline PDF Toolkit
+
+100% offline with zero external PDF dependencies (no Ghostscript, no Poppler, no Acrobat):
+
+- **Visual Page Organizer:** Drag-and-drop page reordering, per-page rotation, duplication, and deletion.
+- **Lossless PDF Auto-Crop Margins:** Automatically trim excess whitespace margins while keeping vector text sharp.
+- **Smart Page Keywords:** Reorder or extract with `reverse`, `odd`, `even`, and custom ranges (`1-3, 7, 10-12`).
+- **AI & Search Ready:** Export **PDF to Markdown (`.md`)** for AI/RAG pipelines, extract plain text (`.txt`), and run offline **PDF Text Search (`pdf-grep`)** across folders.
+- **Scan Cleanup & Assembly:** **Lossless Blank Page Remover**, **Lossless Duplex PDF Interleaver**, **2-Up Side-by-Side PDF**, and **Dark-Mode PDF**.
+- **Complete PDF Essentials:** Merge images to PDF, rasterize PDF pages to images, merge/split/compress PDFs, diagonal text stamps, page numbering, embedded image extraction, and lossless metadata editor & privacy scrubber.
+
+### Desktop Workflow & Automation
+
+- **Effortless Input:** Drag-and-drop files or entire folder trees, or paste screenshots directly from the clipboard (`⌘V` / `Ctrl+V`).
+- **Composable Pipeline Runner:** Chain multi-step media transformations visually or via JSON.
+- **Watch Folders & Menu Bar / System Tray Mode:** Auto-convert new files dropped into monitored folders in the background.
+- **Smart Naming & Organization:** Rename templates with `{name}`, `{ext}`, `{date}`, and `{index}` chips plus live filename preview, folder-tree preservation, ZIP bundle export, and safe Trash originals.
+- **Power-User Ergonomics:** Custom saved presets (with JSON import/export), Queue search & sort, History CSV export, Command Palette (`⌘K` / `Ctrl+K`), responsive narrow-window layout, and English & German UI.
 
 ---
 
@@ -51,33 +125,42 @@ Stop uploading private photos, screen recordings, and confidential PDFs to slow,
 
 ### Option 1: Desktop Installers (Includes Bundled Headless CLI)
 
-Download the latest installer from [**GitHub Releases**](https://github.com/meghrazchi/wandel/releases):
+Download the latest native installer from the [**Latest GitHub Release**](https://github.com/meghrazchi/wandel/releases/latest):
 
-| Platform | Installer File | Notes |
+| Platform | Latest Installer | What's Included |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon: M1, M2, M3, M4)** | `Wandel_*_aarch64.dmg` | Bundled `wandel-cli` + FFmpeg + VideoToolbox GPU |
-| **macOS (Intel)** | `Wandel_*_x64.dmg` | Bundled `wandel-cli` + FFmpeg + VideoToolbox GPU |
-| **Windows (64-bit)** | `Wandel_*_x64-setup.exe` or `.msi` | Native NSIS / MSI installer with bundled CLI + FFmpeg |
-| **Linux (64-bit)** | `.AppImage`, `.deb`, or `.rpm` | Bundled `wandel-cli` + FFmpeg sidecars |
+| **macOS (Apple Silicon: M1-M4)** | [**Download `.dmg` (Apple Silicon)**](https://github.com/meghrazchi/wandel/releases/latest) (`Wandel_*_aarch64.dmg`) | Desktop App + bundled `wandel-cli` + FFmpeg + VideoToolbox GPU |
+| **macOS (Intel)** | [**Download `.dmg` (Intel)**](https://github.com/meghrazchi/wandel/releases/latest) (`Wandel_*_x64.dmg`) | Desktop App + bundled `wandel-cli` + FFmpeg + VideoToolbox GPU |
+| **Windows (64-bit)** | [**Download `.exe` / `.msi`**](https://github.com/meghrazchi/wandel/releases/latest) (`Wandel_*_x64-setup.exe`) | Native NSIS / MSI installer + bundled `wandel-cli` + FFmpeg |
+| **Linux (64-bit)** | [**Download `.AppImage` / `.deb` / `.rpm`**](https://github.com/meghrazchi/wandel/releases/latest) | Desktop App + bundled `wandel-cli` + FFmpeg sidecars |
 
-#### macOS Setup
-1. Open the downloaded `.dmg` and drag **Wandel** into **Applications**.
-2. Open **Wandel** once. On macOS, Wandel automatically symlinks `~/.local/bin/wandel` to the bundled headless `wandel-cli` inside `Wandel.app` so Terminal and MCP clients can call `wandel` immediately without ever opening the UI.
-3. If installing an unsigned dev build, clear Gatekeeper quarantine once in Terminal:
+#### macOS Quick Start
+1. Open the `.dmg` and drag **Wandel** into **Applications**.
+2. Launch **Wandel** once. Wandel automatically symlinks `~/.local/bin/wandel` to the bundled headless `wandel-cli` inside `Wandel.app`, so Terminal and AI MCP clients can run `wandel` immediately without ever opening a GUI window.
+3. If testing an unsigned development build, clear Gatekeeper quarantine once in Terminal:
    ```bash
    xattr -cr /Applications/Wandel.app
    ```
 
-#### Windows & Linux Setup
-- **Windows:** Run the `.exe` or `.msi` installer. If SmartScreen prompts on first run, click **More info** then **Run anyway**.
-- **Linux:** For `.AppImage`, run `chmod +x Wandel_*.AppImage && ./Wandel_*.AppImage`. For `.deb` / `.rpm`, install with `sudo apt install ./Wandel_*.deb` or `sudo rpm -i Wandel_*.rpm`.
+#### Windows & Linux Quick Start
+- **Windows:** Run the `.exe` or `.msi` installer. If SmartScreen prompts on first run, click **More info**, then **Run anyway**.
+- **Linux:** For `.AppImage`, run `chmod +x Wandel_*.AppImage && ./Wandel_*.AppImage`. For `.deb` or `.rpm`, install with `sudo apt install ./Wandel_*.deb` or `sudo rpm -i Wandel_*.rpm`.
 
-### Option 2: Standalone Headless CLI & MCP Server
+### Option 2: Standalone Headless CLI & MCP Server (Direct Latest Binaries)
 
-Install only the headless `wandel` binary (no GUI required):
+Download the latest standalone headless `wandel` binary directly (no desktop UI required):
+
+| Platform | Direct Download (Latest Release) |
+| :--- | :--- |
+| **macOS (Apple Silicon / arm64)** | [**`wandel-cli-macos-arm64.tar.gz`**](https://github.com/meghrazchi/wandel/releases/latest/download/wandel-cli-macos-arm64.tar.gz) |
+| **macOS (Intel / x64)** | [**`wandel-cli-macos-x64.tar.gz`**](https://github.com/meghrazchi/wandel/releases/latest/download/wandel-cli-macos-x64.tar.gz) |
+| **Linux (x64)** | [**`wandel-cli-linux-x64.tar.gz`**](https://github.com/meghrazchi/wandel/releases/latest/download/wandel-cli-linux-x64.tar.gz) |
+| **Windows (x64)** | [**`wandel-cli-windows-x64.zip`**](https://github.com/meghrazchi/wandel/releases/latest/download/wandel-cli-windows-x64.zip) |
+
+Or install automatically on macOS & Linux with the SHA-256 verified one-line script:
 
 ```bash
-# macOS & Linux one-line installer (SHA-256 verified)
+# macOS & Linux one-line installer (downloads latest release, SHA-256 verified)
 curl -fsSL https://raw.githubusercontent.com/meghrazchi/wandel/main/packaging/install.sh | bash
 ```
 
@@ -89,9 +172,7 @@ Package manager manifests:
 
 ## Connect Wandel MCP to AI Agents
 
-Wandel's MCP server runs strictly through the headless `wandel` CLI (never opens the Desktop UI), supports both disk paths and inline base64 chat attachments (`inputBase64`), and exposes 7 batch-first tools with 100% Rust engine parity.
-
-Follow the step-by-step setup guide for your AI client:
+Give **Claude, Codex, or Antigravity** local media superpowers. Wandel's MCP server runs strictly through the headless `wandel` CLI (never opens the Desktop UI), supports both local file paths and inline base64 chat attachments (`inputBase64` / `returnBase64`), and exposes **7 batch-first tools** with 100% Rust engine parity and `--allowed-dir` directory sandboxing.
 
 | AI Agent / Client | Setup Guide | Transport |
 | :--- | :--- | :--- |
@@ -105,11 +186,17 @@ Follow the step-by-step setup guide for your AI client:
 ## Quick CLI Examples
 
 ```bash
-# Export a folder of photos into WebP, AVIF, and JPG in a single parallel pass
+# Export a folder of photos into WebP, AVIF, and JPG in one parallel pass
 wandel convert ./photos --to webp --also avif,jpg --quality 82 --max-width 1920
 
-# Apply duotone grading + bottom caption bar
-wandel convert hero.png --to webp --duotone "#1e1b4b,#c084fc" --caption "Wandel Studio"
+# Apply Clarendon photo filter at 70% strength + macOS Dark Browser mockup frame
+wandel convert shot.png --to png --filter clarendon --filter-strength 0.7 --frame-style browser_dark
+
+# Green Screen: auto-remove solid background and composite onto a new backdrop
+wandel convert portrait.png --to png --remove-bg auto --replace-bg studio_bg.jpg
+
+# Create a labeled contact sheet grid from a folder of images
+wandel grid ./renders/*.png -o sheet.png --cols 4 --labels
 
 # Visual pixel diff between two UI screenshots
 wandel diff before.png after.png -o diff.png --threshold 10
@@ -117,10 +204,11 @@ wandel diff before.png after.png -o diff.png --threshold 10
 # Master podcast audio (EBU R128 loudness + silence trim + FFT voice denoise)
 wandel convert episode.wav --to mp3 --normalize-audio --trim-silence --denoise-audio
 
-# Pure-Rust PDF tools: Markdown export, offline grep, deblank, duplex interleave
+# Pure-Rust PDF tools: auto-crop margins, reverse pages, Markdown export, offline grep
+wandel pdf-crop scan.pdf -o cropped.pdf
+wandel pdf-reorder book.pdf --pages reverse -o reversed.pdf
 wandel pdf-md paper.pdf -o paper.md
 wandel pdf-grep "invoice" ./docs/*.pdf
-wandel pdf-deblank scan.pdf -o clean.pdf
 wandel pdf-interleave odd.pdf even.pdf --reverse-even -o full.pdf
 
 # Start headless MCP server (stdio or local HTTP with bearer auth)
@@ -147,7 +235,7 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 7-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v3.5.x`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.0.0`.
 
 ---
 

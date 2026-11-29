@@ -160,6 +160,15 @@ pub fn parse_page_range(spec: &str, total_pages: usize) -> Vec<usize> {
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("all") {
         return (0..total_pages).collect();
     }
+    if trimmed.eq_ignore_ascii_case("reverse") {
+        return (0..total_pages).rev().collect();
+    }
+    if trimmed.eq_ignore_ascii_case("odd") {
+        return (0..total_pages).step_by(2).collect();
+    }
+    if trimmed.eq_ignore_ascii_case("even") {
+        return (1..total_pages).step_by(2).collect();
+    }
 
     let mut set = BTreeSet::new();
     for part in trimmed.split(',') {
@@ -609,6 +618,15 @@ pub fn parse_ordered_page_spec(spec: &str, total_pages: usize) -> Vec<usize> {
     let trimmed = spec.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("all") {
         return (0..total_pages).collect();
+    }
+    if trimmed.eq_ignore_ascii_case("reverse") {
+        return (0..total_pages).rev().collect();
+    }
+    if trimmed.eq_ignore_ascii_case("odd") {
+        return (0..total_pages).step_by(2).collect();
+    }
+    if trimmed.eq_ignore_ascii_case("even") {
+        return (1..total_pages).step_by(2).collect();
     }
 
     let mut out = Vec::new();

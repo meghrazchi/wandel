@@ -543,11 +543,43 @@ export function PreviewModal({
             </button>
           </div>
         ) : (
-          <div className="flex items-center justify-between border-t border-zinc-200 px-5 py-2.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-5 py-2.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             <span>Drag across the image to compare original vs converted quality.</span>
-            <span>
-              Quality: {settings.lossless ? "Lossless" : `${settings.quality}%`}
-            </span>
+            <div className="flex items-center gap-3">
+              {preview?.lumaHistogram && preview.lumaHistogram.length > 0 && (
+                <div
+                  className="flex items-center gap-1.5"
+                  title="Live luminance histogram (shadows left, highlights right)"
+                >
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+                    Luma
+                  </span>
+                  <svg
+                    viewBox="0 0 64 24"
+                    className="h-6 w-24 rounded bg-zinc-100 p-0.5 dark:bg-zinc-900"
+                    preserveAspectRatio="none"
+                  >
+                    {preview.lumaHistogram.map((v, i) => {
+                      const barH = Math.max(1, (v / 100) * 22);
+                      return (
+                        <rect
+                          key={i}
+                          x={i}
+                          y={24 - barH}
+                          width={0.9}
+                          height={barH}
+                          fill="#6366f1"
+                          opacity={0.85}
+                        />
+                      );
+                    })}
+                  </svg>
+                </div>
+              )}
+              <span>
+                Quality: {settings.lossless ? "Lossless" : `${settings.quality}%`}
+              </span>
+            </div>
           </div>
         )}
       </div>

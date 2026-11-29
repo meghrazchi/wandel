@@ -199,9 +199,11 @@ pub fn tool_definitions() -> Value {
                     "contrast": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
                     "saturation": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
                     "backgroundHex": { "type": "string", "description": "Hex fill color for transparent pixels when encoding to JPG/BMP (default #ffffff)." },
-                    "filter": { "type": "string", "enum": ["none", "sepia", "warm", "cool", "vintage", "bw", "invert"] },
+                    "filter": { "type": "string", "enum": ["none", "clarendon", "juno", "valencia", "gingham", "lark", "ludwig", "lofi", "xpro2", "sierra", "aden", "g6_brew", "smooth_retouch", "cozy", "super8", "s5_tonal", "manga", "time_warp", "sepia", "warm", "cool", "vintage", "bw", "invert"] },
+                    "filterIntensity": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0, "description": "Filter blend strength from 0.0 (original) to 1.0 (full effect)." },
                     "framePaddingPx": { "type": "integer", "minimum": 0, "maximum": 160, "default": 0 },
                     "frameGradient": { "type": "string", "enum": ["none", "indigo", "sunset", "ocean", "emerald", "midnight"] },
+                    "frameStyle": { "type": "string", "enum": ["plain", "browser_light", "browser_dark", "polaroid"], "default": "plain", "description": "Optional mockup window chrome (browser_light/browser_dark) or Polaroid print border." },
                     "dropShadow": { "type": "boolean", "default": false },
                     "watermark": {
                         "type": "object",
@@ -268,6 +270,7 @@ pub fn tool_definitions() -> Value {
                     "tiledWatermark": { "type": "boolean", "default": false, "description": "Tile textWatermark diagonally across the entire image." },
                     "removeBgColor": { "type": "string", "description": "Remove solid background color ('auto' samples 4 corners, or '#RRGGBB')." },
                     "removeBgTolerance": { "type": "integer", "minimum": 0, "maximum": 120, "default": 24 },
+                    "replaceBgImage": { "type": "string", "description": "Optional background photo path to composite behind the subject (Green Screen / BG Replace)." },
                     "alsoFormats": {
                         "type": "array",
                         "description": "Additional image formats to export simultaneously from a single decode (e.g. ['avif', 'jpg']).",
@@ -427,7 +430,8 @@ pub fn tool_definitions() -> Value {
                     "delayMs": { "type": "integer", "minimum": 20, "maximum": 10000, "default": 300, "description": "Frame delay in milliseconds for make_gif." },
                     "maxWidth": { "type": "integer", "minimum": 16, "description": "Optional max width for make_gif." },
                     "direction": { "type": "string", "enum": ["vertical", "horizontal"], "default": "vertical", "description": "Stitch direction for action='stitch'." },
-                    "padding": { "type": "integer", "minimum": 0, "default": 0, "description": "Gap in pixels between stitched images." }
+                    "padding": { "type": "integer", "minimum": 0, "default": 0, "description": "Gap in pixels between stitched images." },
+                    "showLabels": { "type": "boolean", "default": false, "description": "Render filename captions beneath each tile for action='contact_sheet'." }
                 },
                 "required": ["action"],
                 "additionalProperties": false

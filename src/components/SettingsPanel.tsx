@@ -33,9 +33,9 @@ import {
   ConversionSettings,
   CustomPreset,
   FrameGradient,
+  FrameStyle,
   HardwareCapabilities,
   IMAGE_OUTPUT_FORMATS,
-  ImageFilterPreset,
   ImageFormat,
   Preset,
   ResizeMode,
@@ -44,6 +44,7 @@ import {
   VideoFormat,
   VideoPlaybackMode,
 } from "../types";
+import { FilterGallery } from "./FilterGallery";
 import { SectionAccordion } from "./SectionAccordion";
 import { WatermarkControls } from "./WatermarkControls";
 
@@ -55,6 +56,7 @@ interface SettingsPanelProps {
   imageCount: number;
   pdfCount: number;
   videoCount: number;
+  previewImagePath?: string | null;
   disabled: boolean;
   minimizeToTray: boolean;
   onToggleMinimizeToTray: (enabled: boolean) => void;
@@ -68,6 +70,7 @@ interface SettingsPanelProps {
   onResetSettings: () => void;
   onPickOutputDir: () => void;
   onPickWatermark: () => void;
+  onPickReplaceBgImage: () => void;
   onPickVideoWatermark: () => void;
   onPickSubtitle: () => void;
   onPickReplaceAudio: () => void;
@@ -92,6 +95,7 @@ export function SettingsPanel({
   imageCount,
   pdfCount,
   videoCount,
+  previewImagePath,
   disabled,
   minimizeToTray,
   onToggleMinimizeToTray,
@@ -105,6 +109,7 @@ export function SettingsPanel({
   onResetSettings,
   onPickOutputDir,
   onPickWatermark,
+  onPickReplaceBgImage,
   onPickVideoWatermark,
   onPickSubtitle,
   onPickReplaceAudio,
@@ -188,6 +193,7 @@ export function SettingsPanel({
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
     (img.removeBgColor ? 1 : 0) +
+    (img.replaceBgImage ? 1 : 0) +
     (img.duotone ? 1 : 0);
 
   const imgFrameCount =
@@ -252,6 +258,9 @@ export function SettingsPanel({
           ...(img.framePaddingPx > 0
             ? [{ label: `Frame ${img.framePaddingPx}px`, clear: () => updateImage({ framePaddingPx: 0 }) }]
             : []),
+          ...(img.frameStyle && img.frameStyle !== "plain"
+            ? [{ label: `Mockup: ${img.frameStyle.replace("_", " ")}`, clear: () => updateImage({ frameStyle: "plain" }) }]
+            : []),
           ...(img.textWatermark
             ? [{ label: img.textWatermark.tiled ? "Tiled Watermark" : "Text Watermark", clear: () => updateImage({ textWatermark: null }) }]
             : []),
@@ -263,6 +272,9 @@ export function SettingsPanel({
             : []),
           ...(img.removeBgColor
             ? [{ label: `Remove BG (${img.removeBgColor})`, clear: () => updateImage({ removeBgColor: null }) }]
+            : []),
+          ...(img.replaceBgImage
+            ? [{ label: "Green Screen BG", clear: () => updateImage({ replaceBgImage: null }) }]
             : []),
           ...((img.extraFormats?.length ?? 0) > 0
             ? [{ label: `+${img.extraFormats!.length} Extra Format${img.extraFormats!.length === 1 ? "" : "s"}`, clear: () => updateImage({ extraFormats: [] }) }]
@@ -903,6 +915,35 @@ export function SettingsPanel({
                   />
                 </label>
               )}
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-200/70 dark:border-zinc-800/70">
+                <span className="text-[10px] font-medium text-zinc-600 dark:text-zinc-400">
+                  Green Screen BG
+                </span>
+                <div className="flex items-center gap-1 min-w-0">
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={onPickReplaceBgImage}
+                    title={img.replaceBgImage ?? "Pick background replacement photo"}
+                    className="max-w-[140px] truncate rounded border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-700 hover:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 cursor-pointer"
+                  >
+                    {img.replaceBgImage
+                      ? img.replaceBgImage.split(/[\\/]/).pop()
+                      : "Replace BG Photo..."}
+                  </button>
+                  {img.replaceBgImage && (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => updateImage({ replaceBgImage: null })}
+                      title="Clear replacement background"
+                      className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div>
@@ -942,36 +983,16 @@ export function SettingsPanel({
                 })}
               </div>
 
-              <div className="mb-1 text-[10px] font-semibold text-zinc-500">
-                Color Look Preset
-              </div>
-              <div className="grid grid-cols-4 gap-1">
-                {(
-                  [
-                    { id: "none", label: "Off" },
-                    { id: "sepia", label: "Sepia" },
-                    { id: "warm", label: "Warm" },
-                    { id: "cool", label: "Cool" },
-                    { id: "vintage", label: "Vintage" },
-                    { id: "high_contrast_bw", label: "B&W+" },
-                    { id: "invert", label: "Invert" },
-                  ] as { id: ImageFilterPreset; label: string }[]
-                ).map((fp) => (
-                  <button
-                    key={fp.id}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => updateImage({ filterPreset: fp.id })}
-                    className={`rounded-md py-1 text-[10px] font-semibold cursor-pointer ${
-                      img.filterPreset === fp.id
-                        ? "bg-indigo-600 text-white"
-                        : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
-                    }`}
-                  >
-                    {fp.label}
-                  </button>
-                ))}
-              </div>
+              <FilterGallery
+                activeFilter={img.filterPreset}
+                intensity={img.filterIntensity ?? 1}
+                previewImagePath={previewImagePath}
+                disabled={disabled}
+                onSelect={(filterPreset) => updateImage({ filterPreset })}
+                onChangeIntensity={(filterIntensity) =>
+                  updateImage({ filterIntensity })
+                }
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -1042,6 +1063,33 @@ export function SettingsPanel({
             onToggle={() => toggleSection("img_frame")}
             activeCount={imgFrameCount}
           >
+            <div className="space-y-1">
+              <div className="text-[10px] font-medium text-zinc-500">Mockup Frame Style</div>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: "plain", label: "Plain" },
+                    { id: "browser_light", label: "Browser L" },
+                    { id: "browser_dark", label: "Browser D" },
+                    { id: "polaroid", label: "Polaroid" },
+                  ] as { id: FrameStyle; label: string }[]
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => updateImage({ frameStyle: st.id })}
+                    className={`rounded-md py-1 text-[10px] font-semibold cursor-pointer ${
+                      (img.frameStyle ?? "plain") === st.id
+                        ? "bg-indigo-600 text-white"
+                        : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="flex items-center gap-2 text-[10px] text-zinc-500">
               <span className="w-20">Corners</span>
               <input

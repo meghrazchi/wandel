@@ -15,10 +15,10 @@ pub use formats::{AudioFormat, FileMetadata, ImageFormat, MediaKind, VideoFormat
 pub use image_engine::{
     create_animated_gif, create_comparison_image, create_contact_sheet, create_pixel_diff,
     create_sprite_sheet, export_image_data_url, extract_color_palette, extract_gif_frames,
-    find_duplicate_images, generate_icon_pack, generate_image_preview, generate_lqip,
-    generate_qr_svg, generate_responsive_set, generate_social_kit, save_qr_code, split_image_grid,
-    stitch_images, ColorSwatch, ComparisonOptions, DataUrlExport, DuplicateGroup, ImagePreview,
-    PixelDiffResult, ResponsiveSetResult, SpriteSheetResult,
+    find_duplicate_images, generate_filter_previews, generate_icon_pack, generate_image_preview,
+    generate_lqip, generate_qr_svg, generate_responsive_set, generate_social_kit, save_qr_code,
+    split_image_grid, stitch_images, ColorSwatch, ComparisonOptions, DataUrlExport, DuplicateGroup,
+    FilterPreviewThumb, ImagePreview, PixelDiffResult, ResponsiveSetResult, SpriteSheetResult,
 };
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{
@@ -31,10 +31,10 @@ pub use pdf_engine::{
 };
 pub use scheduler::{bundle_files_to_zip, run_batch, JobItem, ProgressEvent};
 pub use settings::{
-    AspectCrop, ContactSheetOptions, ConversionSettings, FrameGradient, ImageFilterPreset,
-    ImageSettings, NormalizedCrop, OutputSettings, PdfPageFit, PdfSettings, Preset, ResizeMode,
-    TextWatermarkSettings, VideoAspectReframe, VideoPlaybackMode, VideoSettings,
-    WatermarkPosition, WatermarkSettings,
+    AspectCrop, ContactSheetOptions, ConversionSettings, FrameGradient, FrameStyle,
+    ImageFilterPreset, ImageSettings, NormalizedCrop, OutputSettings, PdfPageFit, PdfSettings,
+    Preset, ResizeMode, TextWatermarkSettings, VideoAspectReframe, VideoPlaybackMode,
+    VideoSettings, WatermarkPosition, WatermarkSettings,
 };
 pub use video_engine::{
     create_audio_waveform, create_podcast_video, create_slideshow_video, create_video_storyboard,

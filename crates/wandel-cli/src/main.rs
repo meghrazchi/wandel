@@ -322,6 +322,18 @@ enum Commands {
         /// Tile text watermark diagonally across the entire image
         #[arg(long)]
         tiled_watermark: bool,
+
+        /// Mockup frame style (plain, browser_light, browser_dark, polaroid)
+        #[arg(long)]
+        frame_style: Option<String>,
+
+        /// Filter blend strength (0.0..=1.0, default 1.0)
+        #[arg(long, default_value_t = 1.0)]
+        filter_strength: f32,
+
+        /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
+        #[arg(long)]
+        replace_bg: Option<PathBuf>,
     },
 
     /// Display detected CPU cores, FFmpeg status, and GPU hardware encoders
@@ -372,6 +384,9 @@ enum Commands {
         /// Gap between cells in pixels
         #[arg(long, default_value_t = 16)]
         gap: u32,
+        /// Render filename captions beneath every tile
+        #[arg(long)]
+        labels: bool,
     },
 
     /// Concatenate multiple videos into a single MP4
@@ -1008,6 +1023,7 @@ fn run() {
             cols,
             cell_size,
             gap,
+            labels,
         } => {
             let ext = output
                 .extension()
@@ -1018,6 +1034,7 @@ fn run() {
                 columns: cols,
                 cell_size,
                 gap_px: gap,
+                show_labels: labels,
                 ..Default::default()
             };
             let img_settings = ImageSettings {
@@ -2023,6 +2040,9 @@ fn run() {
             watermark_margin,
             watermark_color,
             tiled_watermark,
+            frame_style,
+            filter_strength,
+            replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
                 Some("web" | "web_optimized") => Preset::WebOptimized.to_settings(),
@@ -2072,6 +2092,8 @@ fn run() {
             settings.image.auto_levels = auto_levels;
             settings.image.remove_bg_color = remove_bg;
             settings.image.remove_bg_tolerance = remove_bg_tolerance;
+            settings.image.replace_bg_image = replace_bg;
+            settings.image.filter_intensity = filter_strength.clamp(0.0, 1.0);
             settings.image.caption_text = caption;
             settings.image.grayscale = grayscale;
             settings.image.sharpen = sharpen;
@@ -2105,6 +2127,14 @@ fn run() {
                 "custom" => wandel_core::WatermarkPosition::Custom,
                 _ => wandel_core::WatermarkPosition::BottomRight,
             };
+            if let Some(fs) = frame_style {
+                settings.image.frame_style = match fs.to_ascii_lowercase().as_str() {
+                    "browser_light" => wandel_core::FrameStyle::BrowserLight,
+                    "browser_dark" => wandel_core::FrameStyle::BrowserDark,
+                    "polaroid" => wandel_core::FrameStyle::Polaroid,
+                    _ => wandel_core::FrameStyle::Plain,
+                };
+            }
             if let Some(wm_path) = watermark {
                 let wm = wandel_core::WatermarkSettings {
                     image_path: wm_path,
@@ -2192,17 +2222,12 @@ fn run() {
                 };
             }
             if let Some(flt) = filter {
-                settings.image.filter_preset = match flt.to_ascii_lowercase().as_str() {
-                    "sepia" => ImageFilterPreset::Sepia,
-                    "warm" => ImageFilterPreset::Warm,
-                    "cool" => ImageFilterPreset::Cool,
-                    "vintage" => ImageFilterPreset::Vintage,
-                    "bw" | "high_contrast_bw" => ImageFilterPreset::HighContrastBw,
-                    "invert" => ImageFilterPreset::Invert,
-                    other => {
+                settings.image.filter_preset = match ImageFilterPreset::from_name(&flt) {
+                    Some(p) => p,
+                    None => {
                         eprintln!(
-                            "Unknown filter '{}'. Use sepia, warm, cool, vintage, bw, or invert.",
-                            other
+                            "Unknown filter '{}'. Supported: clarendon, juno, valencia, gingham, lark, ludwig, lofi, xpro2, sierra, aden, g6_brew, smooth_retouch, cozy, super8, s5_tonal, manga, time_warp, sepia, warm, cool, vintage, bw, invert.",
+                            flt
                         );
                         std::process::exit(1);
                     }

@@ -67,6 +67,16 @@ pub enum FrameGradient {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum FrameStyle {
+    #[default]
+    Plain,
+    BrowserLight,
+    BrowserDark,
+    Polaroid,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ImageFilterPreset {
     #[default]
     None,
@@ -76,6 +86,113 @@ pub enum ImageFilterPreset {
     Vintage,
     HighContrastBw,
     Invert,
+    Clarendon,
+    Juno,
+    Valencia,
+    Gingham,
+    Lark,
+    Ludwig,
+    Lofi,
+    Xpro2,
+    Sierra,
+    Aden,
+    G6Brew,
+    SmoothRetouch,
+    Cozy,
+    Super8,
+    S5Tonal,
+    Manga,
+    TimeWarp,
+}
+
+impl ImageFilterPreset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Sepia => "sepia",
+            Self::Warm => "warm",
+            Self::Cool => "cool",
+            Self::Vintage => "vintage",
+            Self::HighContrastBw => "high_contrast_bw",
+            Self::Invert => "invert",
+            Self::Clarendon => "clarendon",
+            Self::Juno => "juno",
+            Self::Valencia => "valencia",
+            Self::Gingham => "gingham",
+            Self::Lark => "lark",
+            Self::Ludwig => "ludwig",
+            Self::Lofi => "lofi",
+            Self::Xpro2 => "xpro2",
+            Self::Sierra => "sierra",
+            Self::Aden => "aden",
+            Self::G6Brew => "g6_brew",
+            Self::SmoothRetouch => "smooth_retouch",
+            Self::Cozy => "cozy",
+            Self::Super8 => "super8",
+            Self::S5Tonal => "s5_tonal",
+            Self::Manga => "manga",
+            Self::TimeWarp => "time_warp",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "none" | "off" => Some(Self::None),
+            "sepia" => Some(Self::Sepia),
+            "warm" => Some(Self::Warm),
+            "cool" => Some(Self::Cool),
+            "vintage" => Some(Self::Vintage),
+            "bw" | "high_contrast_bw" => Some(Self::HighContrastBw),
+            "invert" => Some(Self::Invert),
+            "clarendon" => Some(Self::Clarendon),
+            "juno" => Some(Self::Juno),
+            "valencia" => Some(Self::Valencia),
+            "gingham" => Some(Self::Gingham),
+            "lark" => Some(Self::Lark),
+            "ludwig" => Some(Self::Ludwig),
+            "lofi" | "lo-fi" => Some(Self::Lofi),
+            "xpro2" | "x-pro2" | "x-pro-ii" => Some(Self::Xpro2),
+            "sierra" => Some(Self::Sierra),
+            "aden" => Some(Self::Aden),
+            "g6" | "brew" | "g6_brew" => Some(Self::G6Brew),
+            "smooth_retouch" | "retouch" => Some(Self::SmoothRetouch),
+            "cozy" => Some(Self::Cozy),
+            "super8" | "vintage_film" => Some(Self::Super8),
+            "s5_tonal" | "s5" | "tonal" => Some(Self::S5Tonal),
+            "manga" | "anime" => Some(Self::Manga),
+            "time_warp" | "timewarp" => Some(Self::TimeWarp),
+            _ => None,
+        }
+    }
+
+    pub fn all_presets() -> &'static [Self] {
+        &[
+            Self::None,
+            Self::Clarendon,
+            Self::Juno,
+            Self::Valencia,
+            Self::Gingham,
+            Self::Lark,
+            Self::Ludwig,
+            Self::Lofi,
+            Self::Xpro2,
+            Self::Sierra,
+            Self::Aden,
+            Self::G6Brew,
+            Self::SmoothRetouch,
+            Self::Cozy,
+            Self::Super8,
+            Self::S5Tonal,
+            Self::Manga,
+            Self::TimeWarp,
+            Self::Sepia,
+            Self::Warm,
+            Self::Cool,
+            Self::Vintage,
+            Self::HighContrastBw,
+            Self::Invert,
+        ]
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,6 +308,9 @@ pub struct ContactSheetOptions {
     /// Background hex color
     #[serde(default = "default_sheet_bg")]
     pub background_hex: String,
+    /// Render filename captions beneath every tile
+    #[serde(default)]
+    pub show_labels: bool,
 }
 
 fn default_cell_size() -> u32 {
@@ -212,6 +332,7 @@ impl Default for ContactSheetOptions {
             cell_size: default_cell_size(),
             gap_px: default_gap(),
             background_hex: default_sheet_bg(),
+            show_labels: false,
         }
     }
 }
@@ -284,6 +405,9 @@ pub struct ImageSettings {
     /// Gradient backdrop for screenshot frame
     #[serde(default)]
     pub frame_gradient: FrameGradient,
+    /// Mockup frame style (plain, browser_light, browser_dark, polaroid)
+    #[serde(default)]
+    pub frame_style: FrameStyle,
     /// Soft drop shadow behind image when frame padding > 0
     #[serde(default)]
     pub drop_shadow: bool,
@@ -297,6 +421,9 @@ pub struct ImageSettings {
     /// One-click color grading / filter preset
     #[serde(default)]
     pub filter_preset: ImageFilterPreset,
+    /// Filter strength / blend intensity (0.0..=1.0, default 1.0)
+    #[serde(default = "default_one")]
+    pub filter_intensity: f32,
     /// Gaussian blur sigma (0.0..=20.0)
     #[serde(default)]
     pub blur_sigma: f32,
@@ -331,6 +458,9 @@ pub struct ImageSettings {
     /// Per-channel RGB distance tolerance (0..=120) for solid background removal
     #[serde(default = "default_remove_bg_tolerance")]
     pub remove_bg_tolerance: u8,
+    /// Optional background photo path to composite behind the subject (Green Screen / BG Replace)
+    #[serde(default)]
+    pub replace_bg_image: Option<PathBuf>,
     /// Optional additional image formats to encode simultaneously from a single decode
     #[serde(default)]
     pub extra_formats: Vec<ImageFormat>,
@@ -344,6 +474,10 @@ pub struct ImageSettings {
 
 fn default_remove_bg_tolerance() -> u8 {
     24
+}
+
+fn default_one() -> f32 {
+    1.0
 }
 
 fn default_true() -> bool {
@@ -379,11 +513,13 @@ impl Default for ImageSettings {
             corner_radius_percent: 0.0,
             frame_padding_px: 0,
             frame_gradient: FrameGradient::None,
+            frame_style: FrameStyle::Plain,
             drop_shadow: false,
             grayscale: false,
             sharpen: false,
             auto_levels: false,
             filter_preset: ImageFilterPreset::None,
+            filter_intensity: 1.0,
             blur_sigma: 0.0,
             pixelate_block: 0,
             vignette_strength: 0.0,
@@ -396,6 +532,7 @@ impl Default for ImageSettings {
             blur_regions: Vec::new(),
             remove_bg_color: None,
             remove_bg_tolerance: 24,
+            replace_bg_image: None,
             extra_formats: Vec::new(),
             caption_text: None,
             duotone: None,

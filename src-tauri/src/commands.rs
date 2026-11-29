@@ -1149,3 +1149,20 @@ pub async fn crop_pdf_margins(
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn preview_filter_thumbnails(
+    path: String,
+    max_edge_px: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<wandel_core::FilterPreviewThumb>, String> {
+    let ffmpeg = state.ffmpeg_path.clone();
+    let input = PathBuf::from(path);
+    let edge = max_edge_px.unwrap_or(140);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::generate_filter_previews(&input, edge, ffmpeg.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}

@@ -532,6 +532,9 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "textWatermarkMarginPx",
         "textWatermarkX",
         "textWatermarkY",
+        "frameStyle",
+        "filterIntensity",
+        "replaceBgImage",
     ] {
         assert!(convert_props.get(key).is_some(), "Missing wandel_convert schema key: {}", key);
     }

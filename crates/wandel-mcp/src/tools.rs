@@ -637,16 +637,13 @@ where
         }
     }
     if let Some(flt) = str_arg(args, "filter") {
-        settings.image.filter_preset = match flt {
-            "none" => ImageFilterPreset::None,
-            "sepia" => ImageFilterPreset::Sepia,
-            "warm" => ImageFilterPreset::Warm,
-            "cool" => ImageFilterPreset::Cool,
-            "vintage" => ImageFilterPreset::Vintage,
-            "bw" => ImageFilterPreset::HighContrastBw,
-            "invert" => ImageFilterPreset::Invert,
-            other => return ToolCallOutcome::err(format!("Unknown filter '{}'", other)),
+        settings.image.filter_preset = match ImageFilterPreset::from_name(flt) {
+            Some(p) => p,
+            None => return ToolCallOutcome::err(format!("Unknown filter '{}'", flt)),
         };
+    }
+    if let Some(fi) = args.get("filterIntensity").and_then(|v| v.as_f64()) {
+        settings.image.filter_intensity = (fi as f32).clamp(0.0, 1.0);
     }
     if let Some(pad) = args.get("framePaddingPx").and_then(|v| v.as_u64()) {
         settings.image.frame_padding_px = pad as u32;
@@ -660,6 +657,15 @@ where
             "emerald" => FrameGradient::Emerald,
             "midnight" => FrameGradient::Midnight,
             other => return ToolCallOutcome::err(format!("Unknown frameGradient '{}'", other)),
+        };
+    }
+    if let Some(fs) = str_arg(args, "frameStyle") {
+        settings.image.frame_style = match fs {
+            "plain" => wandel_core::FrameStyle::Plain,
+            "browser_light" => wandel_core::FrameStyle::BrowserLight,
+            "browser_dark" => wandel_core::FrameStyle::BrowserDark,
+            "polaroid" => wandel_core::FrameStyle::Polaroid,
+            other => return ToolCallOutcome::err(format!("Unknown frameStyle '{}'", other)),
         };
     }
     if let Some(v) = args.get("dropShadow").and_then(|v| v.as_bool()) {
@@ -789,6 +795,15 @@ where
     }
     if let Some(tol) = args.get("removeBgTolerance").and_then(|v| v.as_u64()) {
         settings.image.remove_bg_tolerance = tol.min(120) as u8;
+    }
+    if let Some(bg_img) = str_arg(args, "replaceBgImage") {
+        if !bg_img.trim().is_empty() {
+            let p = PathBuf::from(bg_img.trim());
+            if let Err(e) = ctx.validate_path(&p) {
+                return ToolCallOutcome::err(e);
+            }
+            settings.image.replace_bg_image = Some(p);
+        }
     }
     if let Some(cap) = str_arg(args, "caption") {
         if !cap.trim().is_empty() {
@@ -1321,6 +1336,7 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 columns: args.get("cols").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
                 cell_size: args.get("cellSize").and_then(|v| v.as_u64()).unwrap_or(400) as u32,
                 gap_px: args.get("gapPx").and_then(|v| v.as_u64()).unwrap_or(16) as u32,
+                show_labels: args.get("showLabels").and_then(|v| v.as_bool()).unwrap_or(false),
                 ..Default::default()
             };
             create_contact_sheet(&inputs, &out, &opts, &img_settings, ctx.ffmpeg_path.as_deref())

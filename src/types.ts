@@ -53,12 +53,63 @@ export type FrameGradient =
 
 export type ImageFilterPreset =
   | "none"
+  | "clarendon"
+  | "juno"
+  | "valencia"
+  | "gingham"
+  | "lark"
+  | "ludwig"
+  | "lofi"
+  | "xpro2"
+  | "sierra"
+  | "aden"
+  | "g6_brew"
+  | "smooth_retouch"
+  | "cozy"
+  | "super8"
+  | "s5_tonal"
+  | "manga"
+  | "time_warp"
   | "sepia"
   | "warm"
   | "cool"
   | "vintage"
   | "high_contrast_bw"
   | "invert";
+
+export interface FilterCatalogEntry {
+  id: ImageFilterPreset;
+  name: string;
+  category: "classic" | "film" | "creative" | "basic";
+  description: string;
+}
+
+export const FILTER_CATALOG: FilterCatalogEntry[] = [
+  { id: "none", name: "Original", category: "basic", description: "No filter applied." },
+  { id: "clarendon", name: "Clarendon", category: "classic", description: "Cool shadows with boosted contrast and saturation that keep skin tones natural." },
+  { id: "juno", name: "Juno", category: "classic", description: "Brightens highlights and intensifies warm reds, oranges, and yellows." },
+  { id: "valencia", name: "Valencia", category: "classic", description: "Warm nostalgic yellow-amber tint with a gentle exposure lift." },
+  { id: "gingham", name: "Gingham", category: "classic", description: "Softens colors with a hazy, lifted-black vintage fade." },
+  { id: "lark", name: "Lark", category: "classic", description: "Brightens and cools photos while enhancing blues and greens for landscapes." },
+  { id: "ludwig", name: "Ludwig", category: "classic", description: "Brings out warm red tones while subtly muting cool hues for clean polish." },
+  { id: "lofi", name: "Lo-Fi", category: "classic", description: "Cranks saturation and deepens shadows for bold, dramatic punch." },
+  { id: "xpro2", name: "X-Pro II", category: "classic", description: "High contrast, warm golden highlights, cool shadows, and a bold dark vignette." },
+  { id: "sierra", name: "Sierra", category: "classic", description: "Soft dreamy glow with muted contrast and a subtle vignette." },
+  { id: "aden", name: "Aden", category: "classic", description: "Pastel desaturated tones that soften harsh lighting and flatter skin." },
+  { id: "g6_brew", name: "G6 (Brew)", category: "film", description: "Warm retro film color grade with amber highlights and faded cool shadows." },
+  { id: "smooth_retouch", name: "Smooth Retouch", category: "film", description: "Edge-preserving beauty pass that softens skin texture and balances indoor light." },
+  { id: "cozy", name: "Cozy", category: "film", description: "Gentle portrait warmth and soft contrast for talking-head shots and vlogs." },
+  { id: "super8", name: "Super 8 Film", category: "film", description: "Warm retro film grading with procedural grain and a subtle corner light leak." },
+  { id: "s5_tonal", name: "S5 / Tonal", category: "film", description: "Crisp high-contrast monochrome black-and-white for dramatic editorial looks." },
+  { id: "manga", name: "Manga Cel", category: "creative", description: "Pure-Rust Sobel ink outlines with cel-shaded color quantization." },
+  { id: "time_warp", name: "Time Warp", category: "creative", description: "Wave-freeze optical distortion with the signature glowing cyan scan line." },
+  { id: "sepia", name: "Sepia", category: "basic", description: "Classic warm monochrome sepia tone." },
+  { id: "warm", name: "Warm", category: "basic", description: "Subtle golden warmth boost." },
+  { id: "cool", name: "Cool", category: "basic", description: "Crisp cool blue tint." },
+  { id: "vintage", name: "Vintage", category: "basic", description: "Warm faded retro color balance." },
+  { id: "high_contrast_bw", name: "B&W+", category: "basic", description: "High-contrast black and white." },
+  { id: "invert", name: "Invert", category: "basic", description: "Negative RGB color inversion." },
+];
 
 export type VideoPlaybackMode = "normal" | "reverse" | "boomerang";
 
@@ -136,6 +187,8 @@ export interface DuplicateGroup {
   duplicates: string[];
 }
 
+export type FrameStyle = "plain" | "browser_light" | "browser_dark" | "polaroid";
+
 export interface ImageSettings {
   format: ImageFormat;
   quality: number;
@@ -155,11 +208,13 @@ export interface ImageSettings {
   cornerRadiusPercent: number;
   framePaddingPx: number;
   frameGradient: FrameGradient;
+  frameStyle?: FrameStyle;
   dropShadow: boolean;
   grayscale: boolean;
   sharpen: boolean;
   autoLevels: boolean;
   filterPreset: ImageFilterPreset;
+  filterIntensity?: number;
   blurSigma: number;
   pixelateBlock: number;
   vignetteStrength: number;
@@ -172,6 +227,7 @@ export interface ImageSettings {
   blurRegions?: NormalizedCrop[];
   removeBgColor?: string | null;
   removeBgTolerance?: number;
+  replaceBgImage?: string | null;
   extraFormats?: ImageFormat[];
   captionText?: string | null;
   duotone?: [string, string] | null;
@@ -237,6 +293,7 @@ export interface ImagePreview {
   originalHeight: number;
   outputWidth: number;
   outputHeight: number;
+  lumaHistogram?: number[];
 }
 
 export interface CustomPreset {
@@ -438,11 +495,13 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     cornerRadiusPercent: 0,
     framePaddingPx: 0,
     frameGradient: "none",
+    frameStyle: "plain",
     dropShadow: false,
     grayscale: false,
     sharpen: false,
     autoLevels: false,
     filterPreset: "none",
+    filterIntensity: 1.0,
     blurSigma: 0,
     pixelateBlock: 0,
     vignetteStrength: 0,
@@ -455,6 +514,7 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     blurRegions: [],
     removeBgColor: null,
     removeBgTolerance: 24,
+    replaceBgImage: null,
     extraFormats: [],
     captionText: null,
     duotone: null,

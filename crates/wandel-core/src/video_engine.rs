@@ -1517,6 +1517,7 @@ pub fn create_video_storyboard(
         cell_size: 400,
         gap_px: 12,
         background_hex: "#18181b".into(),
+        show_labels: false,
     };
     let img_settings = crate::settings::ImageSettings {
         format: fmt,
