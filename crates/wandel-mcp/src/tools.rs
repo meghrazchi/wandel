@@ -627,6 +627,12 @@ where
     if let Some(sat) = args.get("saturation").and_then(|v| v.as_f64()) {
         settings.image.saturation = (sat as f32).clamp(-100.0, 100.0);
     }
+    if let Some(temp) = args.get("temperature").and_then(|v| v.as_f64()) {
+        settings.image.temperature = (temp as f32).clamp(-100.0, 100.0);
+    }
+    if let Some(tint) = args.get("tint").and_then(|v| v.as_f64()) {
+        settings.image.tint = (tint as f32).clamp(-100.0, 100.0);
+    }
     if let Some(bg) = str_arg(args, "backgroundHex") {
         settings.image.background_hex = Some(bg.to_string());
     }
@@ -703,6 +709,27 @@ where
         }
         settings.video.replace_audio_path = Some(p);
     }
+    if let Some(lut) = str_arg(args, "lutPath") {
+        let p = PathBuf::from(lut);
+        if let Err(e) = ctx.validate_path(&p) {
+            return ToolCallOutcome::err(e);
+        }
+        settings.image.lut_path = Some(p.clone());
+        settings.video.lut_path = Some(p);
+    }
+    if let Some(vf) = str_arg(args, "videoFilter") {
+        settings.video.color_filter = match vf {
+            "none" => wandel_core::VideoColorFilter::None,
+            "cinematic" => wandel_core::VideoColorFilter::Cinematic,
+            "vintage" => wandel_core::VideoColorFilter::Vintage,
+            "vivid" => wandel_core::VideoColorFilter::Vivid,
+            "warm" => wandel_core::VideoColorFilter::Warm,
+            "cool" => wandel_core::VideoColorFilter::Cool,
+            "bw_tonal" | "bw" => wandel_core::VideoColorFilter::BwTonal,
+            "super8" => wandel_core::VideoColorFilter::Super8,
+            other => return ToolCallOutcome::err(format!("Unknown videoFilter '{}'", other)),
+        };
+    }
     settings.video.fade_in_secs = args.get("fadeInSecs").and_then(|v| v.as_f64()).map(|v| v as f32);
     settings.video.fade_out_secs = args.get("fadeOutSecs").and_then(|v| v.as_f64()).map(|v| v as f32);
     if let Some(vwm_val) = args.get("videoWatermark") {
@@ -742,6 +769,12 @@ where
     }
     if let Some(v) = args.get("denoiseAudio").and_then(|v| v.as_bool()) {
         settings.video.denoise_audio = v;
+    }
+    if let Some(v) = args.get("stabilize").and_then(|v| v.as_bool()) {
+        settings.video.stabilize = v;
+    }
+    if let Some(v) = args.get("reframeCrop").and_then(|v| v.as_bool()) {
+        settings.video.reframe_crop = v;
     }
     if let Some(v) = args.get("normalizeAudio").and_then(|v| v.as_bool()) {
         settings.video.normalize_loudness = v;
@@ -1276,6 +1309,32 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::crop_pdf_margins(&input, &output, margin_pt)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "croppedPages": pages, "bytes": bytes, "marginPt": margin_pt })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "booklet" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for booklet");
+            };
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
+            wandel_core::create_booklet_pdf(&input, &output, dpi)
+                .map(|(sheets, bytes)| {
+                    json!({ "output": output_str, "sheets": sheets, "bytes": bytes, "dpi": dpi })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "normalize_size" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for normalize_size");
+            };
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
+            let fit = match str_arg(args, "pageFit").unwrap_or("a4") {
+                "letter" => PdfPageFit::Letter,
+                _ => PdfPageFit::A4,
+            };
+            wandel_core::normalize_pdf_pages(&input, &output, fit, dpi)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes, "dpi": dpi })
                 })
                 .map_err(|e| e.to_string())
         }

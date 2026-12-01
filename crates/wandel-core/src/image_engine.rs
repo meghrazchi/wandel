@@ -27,6 +27,8 @@ pub struct ImagePreview {
     pub output_height: u32,
     /// 64-bin normalized luminance histogram (0..=100) of the converted preview
     pub luma_histogram: Vec<u8>,
+    /// 64-bin normalized per-channel [R, G, B] histograms (0..=100) of the converted preview
+    pub rgb_histogram: [Vec<u8>; 3],
 }
 
 /// Fast inspection of an image file: returns `(width, height, optional_thumbnail_data_url)`.
@@ -705,6 +707,13 @@ pub fn apply_post_decode_pipeline(
     if settings.saturation.abs() > 0.1 {
         processed = adjust_saturation(processed, settings.saturation.clamp(-100.0, 100.0));
     }
+    if settings.temperature.abs() > 0.1 || settings.tint.abs() > 0.1 {
+        processed = apply_temperature_tint(
+            processed,
+            settings.temperature.clamp(-100.0, 100.0),
+            settings.tint.clamp(-100.0, 100.0),
+        );
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -717,6 +726,11 @@ pub fn apply_post_decode_pipeline(
             settings.filter_preset,
             settings.filter_intensity,
         );
+    }
+    if let Some(ref lut_path) = settings.lut_path {
+        if !lut_path.as_os_str().is_empty() && settings.filter_intensity > 0.01 {
+            processed = apply_cube_lut(processed, lut_path, settings.filter_intensity)?;
+        }
     }
     if let Some((ref dark_hex, ref light_hex)) = settings.duotone {
         processed = apply_duotone(processed, dark_hex, light_hex);
@@ -1529,17 +1543,217 @@ fn apply_replace_background(
     Ok(DynamicImage::ImageRgba8(bg))
 }
 
-fn compute_luma_histogram(img: &DynamicImage) -> Vec<u8> {
-    let rgb = img.to_rgb8();
-    let mut bins = [0u64; 64];
-    for px in rgb.pixels() {
-        let luma = (0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32) as usize;
-        bins[(luma >> 2).min(63)] += 1;
+struct CubeLut3D {
+    size: usize,
+    domain_min: [f32; 3],
+    domain_max: [f32; 3],
+    data: Vec<[f32; 3]>,
+}
+
+fn parse_cube_lut(path: &Path) -> Result<CubeLut3D> {
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        WandelError::ImageDecode(format!("Failed to read .cube LUT '{}': {}", path.display(), e))
+    })?;
+    let mut size: usize = 0;
+    let mut domain_min = [0.0f32; 3];
+    let mut domain_max = [1.0f32; 3];
+    let mut data: Vec<[f32; 3]> = Vec::new();
+
+    for raw_line in text.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(first) = parts.next() else {
+            continue;
+        };
+        if first.eq_ignore_ascii_case("TITLE") || first.eq_ignore_ascii_case("LUT_1D_SIZE") {
+            continue;
+        }
+        if first.eq_ignore_ascii_case("LUT_3D_SIZE") {
+            size = parts
+                .next()
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0);
+            if !(2..=129).contains(&size) {
+                return Err(WandelError::ImageDecode(format!(
+                    "Unsupported LUT_3D_SIZE {} (expected 2..=129)",
+                    size
+                )));
+            }
+            data.reserve(size * size * size);
+            continue;
+        }
+        if first.eq_ignore_ascii_case("DOMAIN_MIN") {
+            if let (Some(r), Some(g), Some(b)) = (
+                parts.next().and_then(|v| v.parse::<f32>().ok()),
+                parts.next().and_then(|v| v.parse::<f32>().ok()),
+                parts.next().and_then(|v| v.parse::<f32>().ok()),
+            ) {
+                domain_min = [r, g, b];
+            }
+            continue;
+        }
+        if first.eq_ignore_ascii_case("DOMAIN_MAX") {
+            if let (Some(r), Some(g), Some(b)) = (
+                parts.next().and_then(|v| v.parse::<f32>().ok()),
+                parts.next().and_then(|v| v.parse::<f32>().ok()),
+                parts.next().and_then(|v| v.parse::<f32>().ok()),
+            ) {
+                domain_max = [r, g, b];
+            }
+            continue;
+        }
+        if let (Ok(r), Some(g), Some(b)) = (
+            first.parse::<f32>(),
+            parts.next().and_then(|v| v.parse::<f32>().ok()),
+            parts.next().and_then(|v| v.parse::<f32>().ok()),
+        ) {
+            data.push([r, g, b]);
+        }
     }
-    let max_bin = bins.iter().copied().max().unwrap_or(1).max(1);
-    bins.iter()
-        .map(|&c| ((c * 100) / max_bin).min(100) as u8)
-        .collect()
+
+    let expected = size.saturating_mul(size).saturating_mul(size);
+    if size < 2 || data.len() < expected {
+        return Err(WandelError::ImageDecode(format!(
+            "Invalid .cube 3D LUT '{}': expected {} RGB entries for size {}, found {}",
+            path.display(),
+            expected,
+            size,
+            data.len()
+        )));
+    }
+    data.truncate(expected);
+
+    Ok(CubeLut3D {
+        size,
+        domain_min,
+        domain_max,
+        data,
+    })
+}
+
+/// Applies a standard `.cube` 3D LUT using parallel `rayon` trilinear interpolation,
+/// blended with `intensity` (`0.0..=1.0`).
+pub fn apply_cube_lut(
+    img: DynamicImage,
+    lut_path: &Path,
+    intensity: f32,
+) -> Result<DynamicImage> {
+    use rayon::prelude::*;
+
+    let t = intensity.clamp(0.0, 1.0);
+    if t <= 0.01 {
+        return Ok(img);
+    }
+
+    let lut = parse_cube_lut(lut_path)?;
+    let n = lut.size;
+    let max_idx = (n - 1) as f32;
+    let inv_t = 1.0 - t;
+    let span = [
+        (lut.domain_max[0] - lut.domain_min[0]).max(1e-5),
+        (lut.domain_max[1] - lut.domain_min[1]).max(1e-5),
+        (lut.domain_max[2] - lut.domain_min[2]).max(1e-5),
+    ];
+
+    let sample = |ri: usize, gi: usize, bi: usize| -> [f32; 3] {
+        lut.data[ri + gi * n + bi * n * n]
+    };
+
+    let mut rgba = img.into_rgba8();
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        let r_in = px[0] as f32 / 255.0;
+        let g_in = px[1] as f32 / 255.0;
+        let b_in = px[2] as f32 / 255.0;
+
+        let rf = ((r_in - lut.domain_min[0]) / span[0]).clamp(0.0, 1.0) * max_idx;
+        let gf = ((g_in - lut.domain_min[1]) / span[1]).clamp(0.0, 1.0) * max_idx;
+        let bf = ((b_in - lut.domain_min[2]) / span[2]).clamp(0.0, 1.0) * max_idx;
+
+        let r0 = (rf.floor() as usize).min(n - 1);
+        let g0 = (gf.floor() as usize).min(n - 1);
+        let b0 = (bf.floor() as usize).min(n - 1);
+        let r1 = (r0 + 1).min(n - 1);
+        let g1 = (g0 + 1).min(n - 1);
+        let b1 = (b0 + 1).min(n - 1);
+
+        let dr = rf - r0 as f32;
+        let dg = gf - g0 as f32;
+        let db = bf - b0 as f32;
+
+        let c000 = sample(r0, g0, b0);
+        let c100 = sample(r1, g0, b0);
+        let c010 = sample(r0, g1, b0);
+        let c110 = sample(r1, g1, b0);
+        let c001 = sample(r0, g0, b1);
+        let c101 = sample(r1, g0, b1);
+        let c011 = sample(r0, g1, b1);
+        let c111 = sample(r1, g1, b1);
+
+        let mut out = [0.0f32; 3];
+        for c in 0..3 {
+            let c00 = c000[c] + (c100[c] - c000[c]) * dr;
+            let c10 = c010[c] + (c110[c] - c010[c]) * dr;
+            let c01 = c001[c] + (c101[c] - c001[c]) * dr;
+            let c11 = c011[c] + (c111[c] - c011[c]) * dr;
+            let c0 = c00 + (c10 - c00) * dg;
+            let c1 = c01 + (c11 - c01) * dg;
+            out[c] = (c0 + (c1 - c0) * db).clamp(0.0, 1.0) * 255.0;
+        }
+
+        px[0] = (px[0] as f32 * inv_t + out[0] * t).round().clamp(0.0, 255.0) as u8;
+        px[1] = (px[1] as f32 * inv_t + out[1] * t).round().clamp(0.0, 255.0) as u8;
+        px[2] = (px[2] as f32 * inv_t + out[2] * t).round().clamp(0.0, 255.0) as u8;
+    });
+
+    Ok(DynamicImage::ImageRgba8(rgba))
+}
+
+fn apply_temperature_tint(img: DynamicImage, temperature: f32, tint: f32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    // Temperature: positive warms (+R, -B); negative cools (-R, +B)
+    // Tint: positive shifts toward magenta (+R, -G, +B); negative shifts toward green (-R, +G, -B)
+    let temp_n = temperature.clamp(-100.0, 100.0) / 100.0;
+    let tint_n = tint.clamp(-100.0, 100.0) / 100.0;
+    let r_delta = temp_n * 38.0 + tint_n * 18.0;
+    let g_delta = temp_n * 6.0 - tint_n * 32.0;
+    let b_delta = -temp_n * 38.0 + tint_n * 18.0;
+
+    let mut rgba = img.into_rgba8();
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        px[0] = (px[0] as f32 + r_delta).round().clamp(0.0, 255.0) as u8;
+        px[1] = (px[1] as f32 + g_delta).round().clamp(0.0, 255.0) as u8;
+        px[2] = (px[2] as f32 + b_delta).round().clamp(0.0, 255.0) as u8;
+    });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {
+    let rgb = img.to_rgb8();
+    let mut luma_bins = [0u64; 64];
+    let mut r_bins = [0u64; 64];
+    let mut g_bins = [0u64; 64];
+    let mut b_bins = [0u64; 64];
+    for px in rgb.pixels() {
+        let r = px[0];
+        let g = px[1];
+        let b = px[2];
+        let luma = (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) as usize;
+        luma_bins[(luma >> 2).min(63)] += 1;
+        r_bins[((r as usize) >> 2).min(63)] += 1;
+        g_bins[((g as usize) >> 2).min(63)] += 1;
+        b_bins[((b as usize) >> 2).min(63)] += 1;
+    }
+    let norm = |bins: &[u64; 64]| -> Vec<u8> {
+        let max_bin = bins.iter().copied().max().unwrap_or(1).max(1);
+        bins.iter()
+            .map(|&c| ((c * 100) / max_bin).min(100) as u8)
+            .collect()
+    };
+    (norm(&luma_bins), [norm(&r_bins), norm(&g_bins), norm(&b_bins)])
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2242,7 +2456,7 @@ pub fn generate_image_preview(
         format!("data:image/webp;base64,{}", b64)
     };
 
-    let luma_histogram = compute_luma_histogram(&conv_display);
+    let (luma_histogram, rgb_histogram) = compute_histograms(&conv_display);
 
     Ok(ImagePreview {
         original_data_url: to_webp_data_url(&orig_display),
@@ -2254,6 +2468,7 @@ pub fn generate_image_preview(
         output_width,
         output_height,
         luma_histogram,
+        rgb_histogram,
     })
 }
 

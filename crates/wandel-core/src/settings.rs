@@ -67,6 +67,41 @@ pub enum FrameGradient {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum VideoColorFilter {
+    #[default]
+    None,
+    Cinematic,
+    Vintage,
+    Vivid,
+    Warm,
+    Cool,
+    BwTonal,
+    Super8,
+}
+
+impl VideoColorFilter {
+    pub fn ffmpeg_filter(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Cinematic => Some(
+                "eq=contrast=1.14:saturation=1.08:brightness=-0.02,colorbalance=rs=-0.04:gs=0.01:bs=0.06:rh=0.06:gh=0.02:bh=-0.05",
+            ),
+            Self::Vintage => Some(
+                "eq=contrast=0.92:saturation=0.78:brightness=0.03,colorbalance=rs=0.05:gs=0.02:bs=-0.05:rm=0.04:gm=0.01:bm=-0.04,vignette=PI/5",
+            ),
+            Self::Vivid => Some("eq=contrast=1.12:saturation=1.35:brightness=0.02"),
+            Self::Warm => Some("eq=saturation=1.08,colorbalance=rs=0.06:gs=0.02:bs=-0.06:rh=0.08:gh=0.03:bh=-0.07"),
+            Self::Cool => Some("eq=saturation=1.05,colorbalance=rs=-0.05:gs=0.01:bs=0.08:rh=-0.06:gh=0.01:bh=0.07"),
+            Self::BwTonal => Some("hue=s=0,eq=contrast=1.22:brightness=-0.02"),
+            Self::Super8 => Some(
+                "eq=contrast=1.06:saturation=0.88:brightness=0.02,colorbalance=rs=0.08:gs=0.02:bs=-0.08,noise=alls=8:allf=t+u,vignette=PI/4",
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FrameStyle {
     #[default]
     Plain,
@@ -424,6 +459,9 @@ pub struct ImageSettings {
     /// Filter strength / blend intensity (0.0..=1.0, default 1.0)
     #[serde(default = "default_one")]
     pub filter_intensity: f32,
+    /// Optional custom Adobe/DaVinci `.cube` 3D LUT file path for color grading
+    #[serde(default)]
+    pub lut_path: Option<PathBuf>,
     /// Gaussian blur sigma (0.0..=20.0)
     #[serde(default)]
     pub blur_sigma: f32,
@@ -442,6 +480,12 @@ pub struct ImageSettings {
     /// -100.0..=100.0
     #[serde(default)]
     pub saturation: f32,
+    /// White balance color temperature (-100.0 cool blue .. +100.0 warm amber)
+    #[serde(default)]
+    pub temperature: f32,
+    /// White balance tint (-100.0 green .. +100.0 magenta)
+    #[serde(default)]
+    pub tint: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -520,12 +564,15 @@ impl Default for ImageSettings {
             auto_levels: false,
             filter_preset: ImageFilterPreset::None,
             filter_intensity: 1.0,
+            lut_path: None,
             blur_sigma: 0.0,
             pixelate_block: 0,
             vignette_strength: 0.0,
             brightness: 0,
             contrast: 0.0,
             saturation: 0.0,
+            temperature: 0.0,
+            tint: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -620,6 +667,18 @@ pub struct VideoSettings {
     /// Audio volume gain adjustment in dB (-20.0..=20.0, 0.0 = off)
     #[serde(default)]
     pub audio_gain_db: f32,
+    /// Optional FFmpeg-native video color grading preset
+    #[serde(default)]
+    pub color_filter: VideoColorFilter,
+    /// Optional custom `.cube` 3D LUT file path (applied via FFmpeg `lut3d`)
+    #[serde(default)]
+    pub lut_path: Option<PathBuf>,
+    /// Single-pass handheld video stabilization (FFmpeg `deshake`)
+    #[serde(default)]
+    pub stabilize: bool,
+    /// When `aspect_reframe` is active, center-crop edge-to-edge instead of blur-padding
+    #[serde(default)]
+    pub reframe_crop: bool,
 }
 
 fn default_speed() -> f32 {
@@ -661,6 +720,10 @@ impl Default for VideoSettings {
             deinterlace: false,
             video_sharpen: false,
             audio_gain_db: 0.0,
+            color_filter: VideoColorFilter::None,
+            lut_path: None,
+            stabilize: false,
+            reframe_crop: false,
         }
     }
 }

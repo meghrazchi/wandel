@@ -614,6 +614,59 @@ export default function App() {
     }
   }, []);
 
+  const handleBookletPdf = useCallback(async (item: QueueItem) => {
+    const dest = await save({
+      title: "Save Saddle-Stitch Booklet PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_booklet.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Imposing saddle-stitch booklet PDF...");
+    try {
+      const [sheets, bytes] = await invoke<[number, number]>("create_booklet_pdf", {
+        path: item.path,
+        outputPath: dest,
+        dpi: 150,
+      });
+      setBatchSummary(
+        `Saved Booklet PDF (${sheets} 2-up sheet${sheets === 1 ? "" : "s"}, ${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Booklet PDF failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleNormalizePdf = useCallback(async (item: QueueItem) => {
+    const useLetter = window.confirm(
+      "Normalize all pages to US Letter? Click OK for US Letter, or Cancel for ISO A4."
+    );
+    const pageFit = useLetter ? "letter" : "a4";
+    const dest = await save({
+      title: `Save Normalized ${useLetter ? "US Letter" : "A4"} PDF`,
+      defaultPath: item.fileName.replace(/\.pdf$/i, `_${pageFit}.pdf`),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary(`Normalizing PDF pages to ${useLetter ? "US Letter" : "A4"}...`);
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("normalize_pdf_pages", {
+        path: item.path,
+        outputPath: dest,
+        pageFit,
+        dpi: 150,
+      });
+      setBatchSummary(
+        `Normalized ${pages} page${pages === 1 ? "" : "s"} to ${useLetter ? "Letter" : "A4"} (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF normalize failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -1604,6 +1657,38 @@ export default function App() {
     }
   }, []);
 
+  const handlePickImageLut = useCallback(async () => {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      title: "Select Adobe/DaVinci .cube 3D LUT file",
+      filters: [{ name: "3D LUT (.cube)", extensions: ["cube"] }],
+    });
+    if (typeof selected === "string") {
+      setSettings((prev) => ({
+        ...prev,
+        image: { ...prev.image, lutPath: selected },
+      }));
+      setActivePreset(null);
+    }
+  }, []);
+
+  const handlePickVideoLut = useCallback(async () => {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      title: "Select .cube 3D LUT file for video grading",
+      filters: [{ name: "3D LUT (.cube)", extensions: ["cube"] }],
+    });
+    if (typeof selected === "string") {
+      setSettings((prev) => ({
+        ...prev,
+        video: { ...prev.video, lutPath: selected },
+      }));
+      setActivePreset(null);
+    }
+  }, []);
+
   const handleGenerateIconPack = useCallback(async (item: QueueItem) => {
     const dir = await open({
       multiple: false,
@@ -2413,6 +2498,8 @@ export default function App() {
               onExtractPdfText={handleExtractPdfText}
               onExportPdfMarkdown={handleExportPdfMarkdown}
               onTwoUpPdf={handleTwoUpPdf}
+              onBookletPdf={handleBookletPdf}
+              onNormalizePdf={handleNormalizePdf}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}
@@ -2470,6 +2557,8 @@ export default function App() {
             onPickOutputDir={handlePickOutputDir}
             onPickWatermark={handlePickWatermark}
             onPickReplaceBgImage={handlePickReplaceBgImage}
+            onPickImageLut={handlePickImageLut}
+            onPickVideoLut={handlePickVideoLut}
             onPickVideoWatermark={handlePickVideoWatermark}
             onPickSubtitle={handlePickSubtitle}
             onPickReplaceAudio={handlePickReplaceAudio}

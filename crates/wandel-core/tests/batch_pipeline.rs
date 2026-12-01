@@ -2904,3 +2904,183 @@ fn v40_filter_intensity_green_screen_and_histogram() {
     assert_eq!(preview.luma_histogram.len(), 64);
     assert!(preview.luma_histogram.contains(&100));
 }
+
+#[test]
+fn v41_cube_lut_video_grading_and_pdf_booklet() {
+    use image::Rgb;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{inspect_pdf, merge_images_to_pdf, PdfPageFit};
+
+    let dir = tempdir().unwrap();
+
+    // 1. Write a synthetic 2x2x2 .cube 3D LUT that swaps R and B channels (R' = B, G' = G, B' = R)
+    let lut_path = dir.path().join("swap_rb.cube");
+    let cube_text = "\
+# Synthetic test LUT
+TITLE \"Swap RB\"
+LUT_3D_SIZE 2
+DOMAIN_MIN 0.0 0.0 0.0
+DOMAIN_MAX 1.0 1.0 1.0
+0.0 0.0 0.0
+0.0 0.0 1.0
+0.0 1.0 0.0
+0.0 1.0 1.0
+1.0 0.0 0.0
+1.0 0.0 1.0
+1.0 1.0 0.0
+1.0 1.0 1.0
+";
+    std::fs::write(&lut_path, cube_text).unwrap();
+
+    // Create a pure red 32x32 image
+    let red_src = dir.path().join("red.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(32, 32, Rgba([240, 20, 10, 255])))
+        .save(&red_src)
+        .unwrap();
+
+    // Full LUT strength (1.0): red (240, 20, 10) -> blue (10, 20, 240)
+    let graded_full = dir.path().join("graded_full.png");
+    convert_image(
+        &red_src,
+        &graded_full,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            lut_path: Some(lut_path.clone()),
+            filter_intensity: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let px_full = image::open(&graded_full).unwrap().to_rgba8().get_pixel(16, 16).0;
+    assert!((px_full[0] as i32 - 10).abs() <= 2 && (px_full[2] as i32 - 240).abs() <= 2, "Expected swapped R/B, got {:?}", px_full);
+
+    // Half LUT strength (0.5): blends (240,20,10) with (10,20,240) -> (~125, 20, ~125)
+    let graded_half = dir.path().join("graded_half.png");
+    convert_image(
+        &red_src,
+        &graded_half,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            lut_path: Some(lut_path.clone()),
+            filter_intensity: 0.5,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let px_half = image::open(&graded_half).unwrap().to_rgba8().get_pixel(16, 16).0;
+    assert!((px_half[0] as i32 - 125).abs() <= 2 && (px_half[2] as i32 - 125).abs() <= 2, "Expected 50% blend, got {:?}", px_half);
+
+    // 2. Verify VideoColorFilter FFmpeg filter strings
+    assert!(wandel_core::VideoColorFilter::None.ffmpeg_filter().is_none());
+    assert!(wandel_core::VideoColorFilter::Cinematic.ffmpeg_filter().is_some());
+    assert!(wandel_core::VideoColorFilter::Super8.ffmpeg_filter().is_some());
+
+    // 3. Pure-Rust PDF Booklet imposition: 5-page PDF -> padded to 8 logical pages -> 4 landscape 2-up sheets
+    let mut page_imgs = Vec::new();
+    for i in 0..5u8 {
+        let p = dir.path().join(format!("p{}.png", i));
+        DynamicImage::ImageRgb8(ImageBuffer::from_pixel(
+            120,
+            160,
+            Rgb([40 + i * 35, 100, 200 - i * 30]),
+        ))
+        .save(&p)
+        .unwrap();
+        page_imgs.push(p);
+    }
+    let src_pdf = dir.path().join("zine_5p.pdf");
+    merge_images_to_pdf(&page_imgs, &src_pdf, &ImageSettings::default(), PdfPageFit::FitToImage, None)
+        .unwrap();
+
+    let booklet_pdf = dir.path().join("zine_booklet.pdf");
+    let (sheets, bytes) = wandel_core::create_booklet_pdf(&src_pdf, &booklet_pdf, 96).unwrap();
+    assert_eq!(sheets, 4, "5-page PDF should pad to 8 pages = 4 2-up booklet sheets");
+    assert!(bytes > 0);
+    let (page_count, _, _, _) = inspect_pdf(&booklet_pdf);
+    assert_eq!(page_count, Some(4));
+}
+
+#[test]
+fn v42_white_balance_rgb_histogram_video_crop_and_pdf_normalize() {
+    use image::Rgb;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        generate_image_preview, inspect_pdf, merge_images_to_pdf, normalize_pdf_pages, PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Neutral gray 32x32 image -> warm temperature (+60) raises R and lowers B
+    let gray_src = dir.path().join("gray.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(32, 32, Rgba([128, 128, 128, 255])))
+        .save(&gray_src)
+        .unwrap();
+
+    let warm_out = dir.path().join("warm.png");
+    convert_image(
+        &gray_src,
+        &warm_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            temperature: 60.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let warm_px = image::open(&warm_out).unwrap().to_rgba8().get_pixel(16, 16).0;
+    assert!(warm_px[0] > 140 && warm_px[2] < 115, "Expected warm shift, got {:?}", warm_px);
+
+    // Positive tint (+60) shifts toward magenta (+R, -G, +B)
+    let tint_out = dir.path().join("tint.png");
+    convert_image(
+        &gray_src,
+        &tint_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            tint: 60.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let tint_px = image::open(&tint_out).unwrap().to_rgba8().get_pixel(16, 16).0;
+    assert!(
+        tint_px[0] > tint_px[1] + 15 && tint_px[2] > tint_px[1] + 15,
+        "Expected magenta tint shift, got {:?}",
+        tint_px
+    );
+
+    // 2. Live 64-bin RGB channel histograms on ImagePreview
+    let preview = generate_image_preview(&warm_out, &ImageSettings::default(), None).unwrap();
+    assert_eq!(preview.luma_histogram.len(), 64);
+    for ch in 0..3 {
+        assert_eq!(preview.rgb_histogram[ch].len(), 64);
+        assert!(preview.rgb_histogram[ch].contains(&100));
+    }
+
+    // 3. Pure-Rust PDF Page Size Normalizer: mixed-size pages -> uniform A4 (595 x 842 pt)
+    let p1 = dir.path().join("wide.png");
+    let p2 = dir.path().join("tall.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(300, 100, Rgb([200, 80, 60])))
+        .save(&p1)
+        .unwrap();
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(100, 300, Rgb([60, 120, 220])))
+        .save(&p2)
+        .unwrap();
+
+    let mixed_pdf = dir.path().join("mixed.pdf");
+    merge_images_to_pdf(&[p1, p2], &mixed_pdf, &ImageSettings::default(), PdfPageFit::FitToImage, None)
+        .unwrap();
+
+    let a4_pdf = dir.path().join("normalized_a4.pdf");
+    let (pages, bytes) = normalize_pdf_pages(&mixed_pdf, &a4_pdf, PdfPageFit::A4, 96).unwrap();
+    assert_eq!(pages, 2);
+    assert!(bytes > 0);
+    let (norm_count, w_pt, h_pt, _) = inspect_pdf(&a4_pdf);
+    assert_eq!(norm_count, Some(2));
+    assert_eq!(w_pt, Some(595));
+    assert_eq!(h_pt, Some(842));
+}

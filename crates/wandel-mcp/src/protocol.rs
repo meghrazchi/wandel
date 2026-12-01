@@ -198,9 +198,13 @@ pub fn tool_definitions() -> Value {
                     "brightness": { "type": "integer", "minimum": -100, "maximum": 100, "default": 0 },
                     "contrast": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
                     "saturation": { "type": "number", "minimum": -100, "maximum": 100, "default": 0 },
+                    "temperature": { "type": "number", "minimum": -100, "maximum": 100, "default": 0, "description": "White balance color temperature (-100 cool blue to +100 warm amber)." },
+                    "tint": { "type": "number", "minimum": -100, "maximum": 100, "default": 0, "description": "White balance tint (-100 green to +100 magenta)." },
                     "backgroundHex": { "type": "string", "description": "Hex fill color for transparent pixels when encoding to JPG/BMP (default #ffffff)." },
                     "filter": { "type": "string", "enum": ["none", "clarendon", "juno", "valencia", "gingham", "lark", "ludwig", "lofi", "xpro2", "sierra", "aden", "g6_brew", "smooth_retouch", "cozy", "super8", "s5_tonal", "manga", "time_warp", "sepia", "warm", "cool", "vintage", "bw", "invert"] },
                     "filterIntensity": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0, "description": "Filter blend strength from 0.0 (original) to 1.0 (full effect)." },
+                    "lutPath": { "type": "string", "description": "Optional path to a standard Adobe/DaVinci .cube 3D LUT file for image and video color grading." },
+                    "videoFilter": { "type": "string", "enum": ["none", "cinematic", "vintage", "vivid", "warm", "cool", "bw_tonal", "super8"], "default": "none", "description": "Optional FFmpeg-native video color look." },
                     "framePaddingPx": { "type": "integer", "minimum": 0, "maximum": 160, "default": 0 },
                     "frameGradient": { "type": "string", "enum": ["none", "indigo", "sunset", "ocean", "emerald", "midnight"] },
                     "frameStyle": { "type": "string", "enum": ["plain", "browser_light", "browser_dark", "polaroid"], "default": "plain", "description": "Optional mockup window chrome (browser_light/browser_dark) or Polaroid print border." },
@@ -255,6 +259,8 @@ pub fn tool_definitions() -> Value {
                     "trimSilence": { "type": "boolean", "default": false, "description": "Trim leading and trailing silence on audio exports." },
                     "deinterlace": { "type": "boolean", "default": false },
                     "videoSharpen": { "type": "boolean", "default": false },
+                    "stabilize": { "type": "boolean", "default": false, "description": "Single-pass handheld video stabilization (FFmpeg deshake)." },
+                    "reframeCrop": { "type": "boolean", "default": false, "description": "Center-crop video edge-to-edge instead of blur-padding when videoReframe is set." },
                     "pdfDpi": { "type": "integer", "minimum": 72, "maximum": 300, "default": 150, "description": "Rasterization DPI when converting PDF pages to images." },
                     "pdfPageRange": { "type": "string", "description": "1-based page range when converting PDF pages to images (e.g. '1-3,5')." },
                     "bundleZip": { "type": "boolean", "default": false },
@@ -338,7 +344,9 @@ pub fn tool_definitions() -> Value {
                             "search",
                             "interleave",
                             "organize",
-                            "crop_margins"
+                            "crop_margins",
+                            "booklet",
+                            "normalize_size"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },

@@ -41,6 +41,7 @@ import {
   ResizeMode,
   VIDEO_OUTPUT_FORMATS,
   VideoAspectReframe,
+  VideoColorFilter,
   VideoFormat,
   VideoPlaybackMode,
 } from "../types";
@@ -71,6 +72,8 @@ interface SettingsPanelProps {
   onPickOutputDir: () => void;
   onPickWatermark: () => void;
   onPickReplaceBgImage: () => void;
+  onPickImageLut: () => void;
+  onPickVideoLut: () => void;
   onPickVideoWatermark: () => void;
   onPickSubtitle: () => void;
   onPickReplaceAudio: () => void;
@@ -110,6 +113,8 @@ export function SettingsPanel({
   onPickOutputDir,
   onPickWatermark,
   onPickReplaceBgImage,
+  onPickImageLut,
+  onPickVideoLut,
   onPickVideoWatermark,
   onPickSubtitle,
   onPickReplaceAudio,
@@ -189,11 +194,14 @@ export function SettingsPanel({
     (img.brightness !== 0 ? 1 : 0) +
     (img.contrast !== 0 ? 1 : 0) +
     (img.saturation !== 0 ? 1 : 0) +
+    ((img.temperature ?? 0) !== 0 ? 1 : 0) +
+    ((img.tint ?? 0) !== 0 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
     (img.removeBgColor ? 1 : 0) +
     (img.replaceBgImage ? 1 : 0) +
+    (img.lutPath ? 1 : 0) +
     (img.duotone ? 1 : 0);
 
   const imgFrameCount =
@@ -216,7 +224,10 @@ export function SettingsPanel({
     (vid.rotate > 0 ? 1 : 0) +
     (vid.flipHorizontal ? 1 : 0) +
     (vid.deinterlace ? 1 : 0) +
-    (vid.videoSharpen ? 1 : 0);
+    (vid.videoSharpen ? 1 : 0) +
+    (vid.stabilize ? 1 : 0) +
+    (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
+    (vid.lutPath ? 1 : 0);
 
   const vidAudioCount =
     (vid.muteAudio ? 1 : 0) +
@@ -275,6 +286,9 @@ export function SettingsPanel({
             : []),
           ...(img.replaceBgImage
             ? [{ label: "Green Screen BG", clear: () => updateImage({ replaceBgImage: null }) }]
+            : []),
+          ...(img.lutPath
+            ? [{ label: `LUT: ${img.lutPath.split(/[\\/]/).pop()}`, clear: () => updateImage({ lutPath: null }) }]
             : []),
           ...((img.extraFormats?.length ?? 0) > 0
             ? [{ label: `+${img.extraFormats!.length} Extra Format${img.extraFormats!.length === 1 ? "" : "s"}`, clear: () => updateImage({ extraFormats: [] }) }]
@@ -986,12 +1000,15 @@ export function SettingsPanel({
               <FilterGallery
                 activeFilter={img.filterPreset}
                 intensity={img.filterIntensity ?? 1}
+                lutPath={img.lutPath}
                 previewImagePath={previewImagePath}
                 disabled={disabled}
                 onSelect={(filterPreset) => updateImage({ filterPreset })}
                 onChangeIntensity={(filterIntensity) =>
                   updateImage({ filterIntensity })
                 }
+                onPickLut={onPickImageLut}
+                onClearLut={() => updateImage({ lutPath: null })}
               />
             </div>
 
@@ -1000,6 +1017,8 @@ export function SettingsPanel({
                 { label: "Brightness", min: -50, max: 50, step: 1, val: img.brightness, set: (v: number) => updateImage({ brightness: v }), disp: `${img.brightness}` },
                 { label: "Contrast", min: -50, max: 50, step: 1, val: img.contrast, set: (v: number) => updateImage({ contrast: v }), disp: `${img.contrast}` },
                 { label: "Saturation", min: -100, max: 100, step: 1, val: img.saturation, set: (v: number) => updateImage({ saturation: v }), disp: `${img.saturation}` },
+                { label: "Temp", min: -100, max: 100, step: 1, val: img.temperature ?? 0, set: (v: number) => updateImage({ temperature: v }), disp: `${img.temperature ?? 0}` },
+                { label: "Tint", min: -100, max: 100, step: 1, val: img.tint ?? 0, set: (v: number) => updateImage({ tint: v }), disp: `${img.tint ?? 0}` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1611,6 +1630,34 @@ export function SettingsPanel({
                       </button>
                     ))}
                   </div>
+                  {vid.aspectReframe !== "none" && (
+                    <div className="mt-1.5 grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => updateVideo({ reframeCrop: false })}
+                        className={`rounded-md py-1 text-[10px] font-semibold cursor-pointer ${
+                          !vid.reframeCrop
+                            ? "bg-indigo-600 text-white"
+                            : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                        }`}
+                      >
+                        Blur-Pad Fit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => updateVideo({ reframeCrop: true })}
+                        className={`rounded-md py-1 text-[10px] font-semibold cursor-pointer ${
+                          vid.reframeCrop
+                            ? "bg-indigo-600 text-white"
+                            : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                        }`}
+                      >
+                        Center-Crop Fill
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5">
@@ -1672,6 +1719,82 @@ export function SettingsPanel({
                   >
                     Sharpen
                   </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => updateVideo({ stabilize: !vid.stabilize })}
+                    className={`col-span-2 rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer ${
+                      vid.stabilize
+                        ? "border-indigo-500 bg-indigo-600 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                    }`}
+                  >
+                    Stabilize Shaky Footage (Deshake)
+                  </button>
+                </div>
+
+                {/* Video Color Look & .cube 3D LUT */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[10px] font-semibold text-zinc-500">
+                    Video Color Look
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: "none", label: "Off" },
+                        { id: "cinematic", label: "Cinematic" },
+                        { id: "vintage", label: "Vintage" },
+                        { id: "vivid", label: "Vivid" },
+                        { id: "warm", label: "Warm" },
+                        { id: "cool", label: "Cool" },
+                        { id: "bw_tonal", label: "B&W" },
+                        { id: "super8", label: "Super 8" },
+                      ] as { id: VideoColorFilter; label: string }[]
+                    ).map((cf) => (
+                      <button
+                        key={cf.id}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => updateVideo({ colorFilter: cf.id })}
+                        className={`rounded-md py-1 text-[10px] font-semibold cursor-pointer ${
+                          (vid.colorFilter ?? "none") === cf.id
+                            ? "bg-indigo-600 text-white"
+                            : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                        }`}
+                      >
+                        {cf.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50 px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-900/60">
+                    <span className="text-[10px] font-medium text-zinc-600 dark:text-zinc-400">
+                      Video 3D LUT
+                    </span>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={onPickVideoLut}
+                        title={vid.lutPath ?? "Import .cube 3D LUT for video grading"}
+                        className="max-w-[140px] truncate rounded border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-700 hover:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 cursor-pointer"
+                      >
+                        {vid.lutPath
+                          ? vid.lutPath.split(/[\\/]/).pop()
+                          : "Import .cube LUT..."}
+                      </button>
+                      {vid.lutPath && (
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => updateVideo({ lutPath: null })}
+                          title="Clear video .cube LUT"
+                          className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </SectionAccordion>
             )}

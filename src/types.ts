@@ -189,6 +189,16 @@ export interface DuplicateGroup {
 
 export type FrameStyle = "plain" | "browser_light" | "browser_dark" | "polaroid";
 
+export type VideoColorFilter =
+  | "none"
+  | "cinematic"
+  | "vintage"
+  | "vivid"
+  | "warm"
+  | "cool"
+  | "bw_tonal"
+  | "super8";
+
 export interface ImageSettings {
   format: ImageFormat;
   quality: number;
@@ -215,12 +225,15 @@ export interface ImageSettings {
   autoLevels: boolean;
   filterPreset: ImageFilterPreset;
   filterIntensity?: number;
+  lutPath?: string | null;
   blurSigma: number;
   pixelateBlock: number;
   vignetteStrength: number;
   brightness: number;
   contrast: number;
   saturation: number;
+  temperature?: number;
+  tint?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -266,6 +279,10 @@ export interface VideoSettings {
   deinterlace: boolean;
   videoSharpen: boolean;
   audioGainDb: number;
+  colorFilter?: VideoColorFilter;
+  lutPath?: string | null;
+  stabilize?: boolean;
+  reframeCrop?: boolean;
 }
 
 export interface DataUrlExport {
@@ -294,6 +311,7 @@ export interface ImagePreview {
   outputWidth: number;
   outputHeight: number;
   lumaHistogram?: number[];
+  rgbHistogram?: [number[], number[], number[]];
 }
 
 export interface CustomPreset {
@@ -502,12 +520,15 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     autoLevels: false,
     filterPreset: "none",
     filterIntensity: 1.0,
+    lutPath: null,
     blurSigma: 0,
     pixelateBlock: 0,
     vignetteStrength: 0,
     brightness: 0,
     contrast: 0,
     saturation: 0,
+    temperature: 0,
+    tint: 0,
     backgroundHex: "#ffffff",
     watermark: null,
     textWatermark: null,
@@ -552,6 +573,10 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     deinterlace: false,
     videoSharpen: false,
     audioGainDb: 0,
+    colorFilter: "none",
+    lutPath: null,
+    stabilize: false,
+    reframeCrop: false,
   },
   pdf: {
     dpi: 150,

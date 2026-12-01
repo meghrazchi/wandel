@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, Sparkles, X } from "lucide-react";
 import { FILTER_CATALOG, ImageFilterPreset } from "../types";
 
 interface FilterPreviewThumb {
@@ -11,19 +11,25 @@ interface FilterPreviewThumb {
 interface FilterGalleryProps {
   activeFilter: ImageFilterPreset;
   intensity?: number;
+  lutPath?: string | null;
   previewImagePath?: string | null;
   disabled?: boolean;
   onSelect: (filter: ImageFilterPreset) => void;
   onChangeIntensity?: (intensity: number) => void;
+  onPickLut?: () => void;
+  onClearLut?: () => void;
 }
 
 export function FilterGallery({
   activeFilter,
   intensity = 1,
+  lutPath,
   previewImagePath,
   disabled,
   onSelect,
   onChangeIntensity,
+  onPickLut,
+  onClearLut,
 }: FilterGalleryProps) {
   const [category, setCategory] = useState<"all" | "classic" | "film" | "creative">("all");
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
@@ -149,11 +155,18 @@ export function FilterGallery({
       </div>
 
       {/* Active Filter Description & Strength Slider */}
-      {activeEntry && activeEntry.id !== "none" && (
+      {((activeEntry && activeEntry.id !== "none") || lutPath) && (
         <div className="space-y-1.5 rounded-lg bg-indigo-500/10 px-2.5 py-2 text-[10px] leading-relaxed text-indigo-700 dark:text-indigo-300">
-          <div>
-            <strong>{activeEntry.name}:</strong> {activeEntry.description}
-          </div>
+          {activeEntry && activeEntry.id !== "none" && (
+            <div>
+              <strong>{activeEntry.name}:</strong> {activeEntry.description}
+            </div>
+          )}
+          {lutPath && (
+            <div className="truncate">
+              <strong>3D LUT:</strong> {lutPath.split(/[\\/]/).pop()}
+            </div>
+          )}
           {onChangeIntensity && (
             <label className="flex items-center justify-between gap-2 pt-0.5 font-semibold">
               <span>Strength ({Math.round(intensity * 100)}%)</span>
@@ -168,6 +181,37 @@ export function FilterGallery({
               />
             </label>
           )}
+        </div>
+      )}
+
+      {/* Custom .cube 3D LUT Picker */}
+      {onPickLut && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50 px-2.5 py-1.5 dark:border-zinc-800 dark:bg-zinc-900/60">
+          <span className="text-[10px] font-medium text-zinc-600 dark:text-zinc-400">
+            Custom 3D LUT
+          </span>
+          <div className="flex items-center gap-1 min-w-0">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onPickLut}
+              title={lutPath ?? "Import Adobe/DaVinci .cube 3D LUT"}
+              className="max-w-[140px] truncate rounded border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-700 hover:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 cursor-pointer"
+            >
+              {lutPath ? lutPath.split(/[\\/]/).pop() : "Import .cube LUT..."}
+            </button>
+            {lutPath && onClearLut && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onClearLut}
+                title="Clear custom .cube LUT"
+                className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

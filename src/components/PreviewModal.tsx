@@ -34,6 +34,7 @@ export function PreviewModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [splitPercent, setSplitPercent] = useState(50);
+  const [histMode, setHistMode] = useState<"luma" | "rgb">("luma");
   const [mode, setMode] = useState<"compare" | "crop" | "redact" | "watermark">("compare");
   const [crop, setCrop] = useState<NormalizedCrop>(
     settings.customCrop ?? { x: 0.1, y: 0.1, width: 0.8, height: 0.8 }
@@ -549,30 +550,53 @@ export function PreviewModal({
               {preview?.lumaHistogram && preview.lumaHistogram.length > 0 && (
                 <div
                   className="flex items-center gap-1.5"
-                  title="Live luminance histogram (shadows left, highlights right)"
+                  title="Live tonal histogram (click Luma/RGB to switch channel mode)"
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
-                    Luma
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHistMode((m) => (m === "luma" ? "rgb" : "luma"))}
+                    className="rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 hover:border-indigo-400 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 cursor-pointer"
+                  >
+                    {histMode === "luma" ? "Luma" : "RGB"}
+                  </button>
                   <svg
                     viewBox="0 0 64 24"
                     className="h-6 w-24 rounded bg-zinc-100 p-0.5 dark:bg-zinc-900"
                     preserveAspectRatio="none"
                   >
-                    {preview.lumaHistogram.map((v, i) => {
-                      const barH = Math.max(1, (v / 100) * 22);
-                      return (
-                        <rect
-                          key={i}
-                          x={i}
-                          y={24 - barH}
-                          width={0.9}
-                          height={barH}
-                          fill="#6366f1"
-                          opacity={0.85}
-                        />
-                      );
-                    })}
+                    {histMode === "rgb" && preview.rgbHistogram ? (
+                      (["#ef4444", "#22c55e", "#3b82f6"] as const).map((col, ch) => {
+                        const bins = preview.rgbHistogram![ch] ?? [];
+                        const pts = bins
+                          .map((v, i) => `${i},${(24 - Math.max(1, (v / 100) * 22)).toFixed(1)}`)
+                          .join(" ");
+                        return (
+                          <polyline
+                            key={col}
+                            fill="none"
+                            stroke={col}
+                            strokeWidth="1.2"
+                            opacity={0.78}
+                            points={pts}
+                          />
+                        );
+                      })
+                    ) : (
+                      preview.lumaHistogram.map((v, i) => {
+                        const barH = Math.max(1, (v / 100) * 22);
+                        return (
+                          <rect
+                            key={i}
+                            x={i}
+                            y={24 - barH}
+                            width={0.9}
+                            height={barH}
+                            fill="#6366f1"
+                            opacity={0.85}
+                          />
+                        );
+                      })
+                    )}
                   </svg>
                 </div>
               )}

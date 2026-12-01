@@ -1031,6 +1031,39 @@ pub async fn convert_pdf_two_up(
 }
 
 #[tauri::command]
+pub async fn create_booklet_pdf(
+    path: String,
+    output_path: String,
+    dpi: Option<u16>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    let d = dpi.unwrap_or(150);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::create_booklet_pdf(&input, &out, d))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn normalize_pdf_pages(
+    path: String,
+    output_path: String,
+    page_fit: wandel_core::PdfPageFit,
+    dpi: Option<u16>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    let d = dpi.unwrap_or(150);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::normalize_pdf_pages(&input, &out, page_fit, d)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v4.0](#whats-new-in-wandel-v40)
+- [What's New in Wandel v4.2](#whats-new-in-wandel-v42)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,14 +57,12 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v4.0
+## What's New in Wandel v4.2
 
-- **22 Parallel Pure-Rust Photo Filters + Live Gallery + Strength Slider (`0%` to `100%`):** Instant thumbnail previews on your selected photo for *Clarendon, Juno, Valencia, Gingham, Lark, Ludwig, Lo-Fi, X-Pro II, Sierra, Aden, G6 Brew, Smooth Retouch, Cozy, Super 8 Vintage Film, S5 Tonal B&W, Manga/Anime, Time Warp Scan*, and more.
-- **Green Screen / Background Photo Replacement:** Automatically knock out solid backgrounds and composite your subject onto any replacement photo directly in the Desktop UI, CLI (`--replace-bg`), or MCP (`replaceBgImage`).
-- **Live 64-Bin Luminance Histogram:** Inspect exposure, shadows, midtones, and highlights in real time inside the Before/After Compare modal.
-- **Browser Window & Polaroid Mockup Frames:** Wrap screenshots in macOS Light/Dark browser chrome or classic Polaroid frames with one click.
-- **Interactive Drag-to-Place Watermarks:** Position logo or text watermarks on a 9-point anchor grid or drag them directly on the live preview canvas.
-- **Lossless PDF Auto-Crop & One-Click Reverse/Odd/Even Reorder:** Trim excess whitespace margins from PDFs losslessly and reverse or split duplex scans effortlessly.
+- **White Balance (Temperature & Tint) + Live RGB Channel Histogram:** Fine-tune cool/warm color temperature and green/magenta tint in pure Rust (`--temperature`, `--tint`), and switch the Before/After Compare histogram between **Luma** and **RGB** channels.
+- **Handheld Video Stabilization & Center-Crop Social Reframing:** Smooth shaky footage with one-click FFmpeg `deshake` (`--stabilize`) and choose between **Blur-Pad Fit** or edge-to-edge **Center-Crop Fill** (`--reframe-crop`) for `9:16`, `4:5`, `1:1`, and `16:9` exports.
+- **Pure-Rust PDF Page Size Normalizer (A4 / US Letter):** Unify mixed-size PDFs onto crisp, uniform A4 or US Letter pages (`wandel pdf-normalize` / MCP `normalize_size` / UI) alongside Saddle-Stitch **Booklet Imposition** (`wandel pdf-booklet`).
+- **Custom `.cube` 3D LUT Color Grading & Video Color Looks:** Import Adobe/DaVinci `.cube` 3D LUTs for both photos and videos (`--lut`) or apply 7 FFmpeg-native video color looks (`--video-filter`) and 22 parallel pure-Rust photo filters with a live strength slider.
 
 ---
 
@@ -235,7 +233,7 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 7-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.0.0`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.2.0`.
 
 ---
 

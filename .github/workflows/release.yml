@@ -185,7 +185,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: "Wandel v__VERSION__"
           releaseBody: "Download Wandel Desktop installers or standalone headless CLI/MCP binaries below for macOS (Apple Silicon & Intel), Linux (x64), and Windows (x64)."
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
 

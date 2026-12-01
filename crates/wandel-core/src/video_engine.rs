@@ -672,6 +672,9 @@ fn build_ffmpeg_args(
             if settings.deinterlace {
                 vfilters.push("yadif=mode=0:parity=-1:deint=1".into());
             }
+            if settings.stabilize {
+                vfilters.push("deshake".into());
+            }
             let speed = settings.speed.clamp(0.25, 4.0);
             if (speed - 1.0).abs() > 0.01 {
                 vfilters.push(format!("setpts={:.4}*PTS", 1.0 / speed));
@@ -695,6 +698,17 @@ fn build_ffmpeg_args(
             }
             if settings.video_sharpen {
                 vfilters.push("unsharp=5:5:0.8:5:5:0.0".into());
+            }
+            if let Some(color_vf) = settings.color_filter.ffmpeg_filter() {
+                vfilters.push(color_vf.to_string());
+            }
+            if let Some(lut_path) = settings.lut_path.as_ref().filter(|p| p.is_file()) {
+                let escaped = lut_path
+                    .to_string_lossy()
+                    .replace('\\', "\\\\")
+                    .replace(':', "\\:")
+                    .replace('\'', "\\'");
+                vfilters.push(format!("lut3d=file='{}'", escaped));
             }
             if let Some(sub_path) = settings.subtitle_path.as_ref().filter(|p| p.is_file()) {
                 // Escape colons and backslashes for FFmpeg filtergraph syntax
@@ -735,9 +749,15 @@ fn build_ffmpeg_args(
                             rh = (((f64::from(rh) * scale) / 2.0).round() as u32 * 2).max(2);
                         }
                     }
-                    stages.push(format!(
-                        "{cur}split[rf_bg][rf_fg];[rf_bg]scale={rw}:{rh}:force_original_aspect_ratio=increase,crop={rw}:{rh},gblur=sigma=24[rf_bg];[rf_fg]scale={rw}:{rh}:force_original_aspect_ratio=decrease[rf_fg];[rf_bg][rf_fg]overlay=(W-w)/2:(H-h)/2,setsar=1[vrf]"
-                    ));
+                    if settings.reframe_crop {
+                        stages.push(format!(
+                            "{cur}scale={rw}:{rh}:force_original_aspect_ratio=increase,crop={rw}:{rh},setsar=1[vrf]"
+                        ));
+                    } else {
+                        stages.push(format!(
+                            "{cur}split[rf_bg][rf_fg];[rf_bg]scale={rw}:{rh}:force_original_aspect_ratio=increase,crop={rw}:{rh},gblur=sigma=24[rf_bg];[rf_fg]scale={rw}:{rh}:force_original_aspect_ratio=decrease[rf_fg];[rf_bg][rf_fg]overlay=(W-w)/2:(H-h)/2,setsar=1[vrf]"
+                        ));
+                    }
                     cur = "[vrf]".to_string();
                 }
 

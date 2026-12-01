@@ -102,6 +102,8 @@ interface FileQueueProps {
   onExtractPdfText: (item: QueueItem) => void;
   onExportPdfMarkdown: (item: QueueItem) => void;
   onTwoUpPdf: (item: QueueItem) => void;
+  onBookletPdf: (item: QueueItem) => void;
+  onNormalizePdf: (item: QueueItem) => void;
   onEditPdfMeta: (item: QueueItem) => void;
   onDeblankPdf: (item: QueueItem) => void;
   onCropPdfMargins: (item: QueueItem) => void;
@@ -166,6 +168,8 @@ export function FileQueue({
   onExtractPdfText,
   onExportPdfMarkdown,
   onTwoUpPdf,
+  onBookletPdf,
+  onNormalizePdf,
   onEditPdfMeta,
   onDeblankPdf,
   onCropPdfMargins,
@@ -740,6 +744,8 @@ export function FileQueue({
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Extract Text (.txt)" onClick={() => { setOpenRowMenuId(null); onExtractPdfText(item); }} />
                               <MenuRow icon={<Code2 className="h-3.5 w-3.5 text-sky-500" />} label="Export as Markdown (.md)" onClick={() => { setOpenRowMenuId(null); onExportPdfMarkdown(item); }} />
                               <MenuRow icon={<Columns2 className="h-3.5 w-3.5 text-cyan-500" />} label="2-Up Side-by-Side PDF" onClick={() => { setOpenRowMenuId(null); onTwoUpPdf(item); }} />
+                              <MenuRow icon={<Columns2 className="h-3.5 w-3.5 text-indigo-500" />} label="Booklet Imposition (Foldable)" onClick={() => { setOpenRowMenuId(null); onBookletPdf(item); }} />
+                              <MenuRow icon={<FileText className="h-3.5 w-3.5 text-emerald-500" />} label="Normalize Pages to A4 / Letter" onClick={() => { setOpenRowMenuId(null); onNormalizePdf(item); }} />
                               <MenuRow icon={<Info className="h-3.5 w-3.5 text-amber-500" />} label="Edit PDF Metadata" onClick={() => { setOpenRowMenuId(null); onEditPdfMeta(item); }} />
                               <MenuRow icon={<Trash2 className="h-3.5 w-3.5 text-indigo-500" />} label="Remove Blank Pages" onClick={() => { setOpenRowMenuId(null); onDeblankPdf(item); }} />
                               <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-indigo-500" />} label="Auto-Crop White Margins" onClick={() => { setOpenRowMenuId(null); onCropPdfMargins(item); }} />

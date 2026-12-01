@@ -1712,6 +1712,324 @@ pub fn convert_pdf_two_up(input: &Path, output: &Path, dpi: u16) -> Result<(usiz
     Ok((sheet_count, final_bytes.len() as u64))
 }
 
+/// Composes a PDF into printer-ready saddle-stitch booklet spreads (2-up landscape sheets):
+/// pads page count to a multiple of 4 with blank white pages, then pairs pages in
+/// saddle-stitch order (`[N, 1]`, `[2, N-1]`, `[N-2, 3]`, `[4, N-3]`, ...) in parallel.
+/// Returns `(sheet_count, output_bytes)`.
+pub fn create_booklet_pdf(input: &Path, output: &Path, dpi: u16) -> Result<(usize, u64)> {
+    use hayro::hayro_interpret::InterpreterSettings;
+    use hayro::hayro_syntax::Pdf as HayroPdf;
+    use hayro::vello_cpu::color::palette::css::WHITE;
+    use hayro::{PixmapSettings, RenderCache, RenderSettings};
+    use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref};
+    use rayon::prelude::*;
+
+    let bytes = Arc::new(std::fs::read(input)?);
+    let pdf = HayroPdf::new(Arc::clone(&bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let total_pages = pdf.pages().len();
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("PDF contains no pages".into()));
+    }
+
+    let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
+
+    let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
+                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+            let page = thread_pdf
+                .pages()
+                .get(idx)
+                .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            );
+            Ok(pixmap_to_dynamic_image(pixmap)?.to_rgb8())
+        })
+        .collect();
+    let rendered = rendered?;
+
+    // Pad logical page count up to a multiple of 4 for saddle-stitch folding
+    let padded_count = total_pages.div_ceil(4) * 4;
+    let num_sheets = padded_count / 2;
+    let default_w = rendered[0].width();
+    let default_h = rendered[0].height();
+    let gutter = (12.0 * scale).round().max(6.0) as u32;
+    let margin = (18.0 * scale).round().max(10.0) as u32;
+
+    // Build saddle-stitch spread pairs:
+    // Sheet 0 (front): [N-1, 0], Sheet 1 (back): [1, N-2], Sheet 2: [N-3, 2], Sheet 3: [3, N-4], ...
+    let pairs: Vec<(usize, usize)> = (0..num_sheets)
+        .map(|s| {
+            if s % 2 == 0 {
+                (padded_count - 1 - s, s)
+            } else {
+                (s, padded_count - 1 - s)
+            }
+        })
+        .collect();
+
+    let sheets: Result<Vec<PreparedPdfPage>> = pairs
+        .into_par_iter()
+        .map(|(left_idx, right_idx)| {
+            let left = rendered.get(left_idx);
+            let right = rendered.get(right_idx);
+            let slot_w = left
+                .map(|i| i.width())
+                .unwrap_or(default_w)
+                .max(right.map(|i| i.width()).unwrap_or(default_w));
+            let slot_h = left
+                .map(|i| i.height())
+                .unwrap_or(default_h)
+                .max(right.map(|i| i.height()).unwrap_or(default_h));
+            let sheet_w = margin * 2 + slot_w * 2 + gutter;
+            let sheet_h = margin * 2 + slot_h;
+
+            let mut canvas =
+                image::RgbImage::from_pixel(sheet_w, sheet_h, image::Rgb([255, 255, 255]));
+            if let Some(l) = left {
+                image::imageops::overlay(&mut canvas, l, i64::from(margin), i64::from(margin));
+            }
+            if let Some(r) = right {
+                image::imageops::overlay(
+                    &mut canvas,
+                    r,
+                    i64::from(margin + slot_w + gutter),
+                    i64::from(margin),
+                );
+            }
+
+            let mut jpeg_bytes = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, 84);
+            enc.set_progressive(false);
+            enc.encode(
+                canvas.as_raw(),
+                sheet_w as u16,
+                sheet_h as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .map_err(|e| WandelError::ImageEncode(format!("Booklet PDF JPEG error: {}", e)))?;
+
+            Ok(PreparedPdfPage {
+                jpeg_bytes,
+                width_px: sheet_w,
+                height_px: sheet_h,
+            })
+        })
+        .collect();
+    let sheets = sheets?;
+    let sheet_count = sheets.len();
+
+    let mut out_pdf = Pdf::new();
+    let catalog_id = Ref::new(1);
+    let page_tree_id = Ref::new(2);
+    let mut next_id = 3i32;
+    let mut page_ids = Vec::with_capacity(sheet_count);
+    let mut page_triples = Vec::with_capacity(sheet_count);
+
+    for _ in &sheets {
+        let p_id = Ref::new(next_id);
+        let img_id = Ref::new(next_id + 1);
+        let content_id = Ref::new(next_id + 2);
+        next_id += 3;
+        page_ids.push(p_id);
+        page_triples.push((p_id, img_id, content_id));
+    }
+
+    out_pdf.catalog(catalog_id).pages(page_tree_id);
+    out_pdf
+        .pages(page_tree_id)
+        .kids(page_ids.iter().copied())
+        .count(page_ids.len() as i32);
+
+    for (sheet, (page_id, img_id, content_id)) in sheets.iter().zip(page_triples) {
+        let w = (sheet.width_px as f32) / scale;
+        let h = (sheet.height_px as f32) / scale;
+        let mut page = out_pdf.page(page_id);
+        page.media_box(Rect::new(0.0, 0.0, w, h));
+        page.parent(page_tree_id);
+        page.contents(content_id);
+        page.resources().x_objects().pair(Name(b"Im0"), img_id);
+        page.finish();
+
+        let mut img_xobj = out_pdf.image_xobject(img_id, &sheet.jpeg_bytes);
+        img_xobj.filter(Filter::DctDecode);
+        img_xobj.width(sheet.width_px as i32);
+        img_xobj.height(sheet.height_px as i32);
+        img_xobj.color_space().device_rgb();
+        img_xobj.bits_per_component(8);
+        img_xobj.finish();
+
+        let mut content = Content::new();
+        content.save_state();
+        content.transform([w, 0.0, 0.0, h, 0.0, 0.0]);
+        content.x_object(Name(b"Im0"));
+        content.restore_state();
+        out_pdf.stream(content_id, &content.finish());
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let final_bytes = out_pdf.finish();
+    std::fs::write(output, &final_bytes)?;
+    Ok((sheet_count, final_bytes.len() as u64))
+}
+
+/// Normalizes every page of a mixed-size PDF onto uniform A4 (`595 x 842 pt`) or
+/// US Letter (`612 x 792 pt`) sheets in parallel, preserving aspect ratio and centering cleanly.
+/// Returns `(page_count, output_bytes)`.
+pub fn normalize_pdf_pages(
+    input: &Path,
+    output: &Path,
+    page_fit: PdfPageFit,
+    dpi: u16,
+) -> Result<(usize, u64)> {
+    use hayro::hayro_interpret::InterpreterSettings;
+    use hayro::hayro_syntax::Pdf as HayroPdf;
+    use hayro::vello_cpu::color::palette::css::WHITE;
+    use hayro::{PixmapSettings, RenderCache, RenderSettings};
+    use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref};
+    use rayon::prelude::*;
+
+    let (page_w_pt, page_h_pt) = match page_fit {
+        PdfPageFit::Letter => (612.0f32, 792.0f32),
+        PdfPageFit::A4 | PdfPageFit::FitToImage => (595.0f32, 842.0f32),
+    };
+
+    let bytes = Arc::new(std::fs::read(input)?);
+    let pdf = HayroPdf::new(Arc::clone(&bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let total_pages = pdf.pages().len();
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("PDF contains no pages".into()));
+    }
+
+    let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
+
+    let pages: Result<Vec<PreparedPdfPage>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
+                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+            let page = thread_pdf
+                .pages()
+                .get(idx)
+                .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            );
+            let rgb = pixmap_to_dynamic_image(pixmap)?.to_rgb8();
+            let (w, h) = rgb.dimensions();
+
+            let mut jpeg_bytes = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, 86);
+            enc.set_progressive(false);
+            enc.encode(
+                rgb.as_raw(),
+                w as u16,
+                h as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .map_err(|e| WandelError::ImageEncode(format!("Normalize PDF JPEG error: {}", e)))?;
+
+            Ok(PreparedPdfPage {
+                jpeg_bytes,
+                width_px: w,
+                height_px: h,
+            })
+        })
+        .collect();
+    let pages = pages?;
+    let count = pages.len();
+
+    let mut out_pdf = Pdf::new();
+    let catalog_id = Ref::new(1);
+    let page_tree_id = Ref::new(2);
+    let mut next_id = 3i32;
+    let mut page_ids = Vec::with_capacity(count);
+    let mut page_triples = Vec::with_capacity(count);
+
+    for _ in &pages {
+        let p_id = Ref::new(next_id);
+        let img_id = Ref::new(next_id + 1);
+        let content_id = Ref::new(next_id + 2);
+        next_id += 3;
+        page_ids.push(p_id);
+        page_triples.push((p_id, img_id, content_id));
+    }
+
+    out_pdf.catalog(catalog_id).pages(page_tree_id);
+    out_pdf
+        .pages(page_tree_id)
+        .kids(page_ids.iter().copied())
+        .count(page_ids.len() as i32);
+
+    let margin_pt = 18.0f32;
+    let avail_w = (page_w_pt - margin_pt * 2.0).max(72.0);
+    let avail_h = (page_h_pt - margin_pt * 2.0).max(72.0);
+
+    for (pg, (page_id, img_id, content_id)) in pages.iter().zip(page_triples) {
+        let mut page = out_pdf.page(page_id);
+        page.media_box(Rect::new(0.0, 0.0, page_w_pt, page_h_pt));
+        page.parent(page_tree_id);
+        page.contents(content_id);
+        page.resources().x_objects().pair(Name(b"Im0"), img_id);
+        page.finish();
+
+        let mut img_xobj = out_pdf.image_xobject(img_id, &pg.jpeg_bytes);
+        img_xobj.filter(Filter::DctDecode);
+        img_xobj.width(pg.width_px as i32);
+        img_xobj.height(pg.height_px as i32);
+        img_xobj.color_space().device_rgb();
+        img_xobj.bits_per_component(8);
+        img_xobj.finish();
+
+        let aspect = (pg.width_px.max(1) as f32) / (pg.height_px.max(1) as f32);
+        let (draw_w, draw_h) = if avail_w / avail_h > aspect {
+            (avail_h * aspect, avail_h)
+        } else {
+            (avail_w, avail_w / aspect)
+        };
+        let tx = (page_w_pt - draw_w) / 2.0;
+        let ty = (page_h_pt - draw_h) / 2.0;
+
+        let mut content = Content::new();
+        content.save_state();
+        content.transform([draw_w, 0.0, 0.0, draw_h, tx, ty]);
+        content.x_object(Name(b"Im0"));
+        content.restore_state();
+        out_pdf.stream(content_id, &content.finish());
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let final_bytes = out_pdf.finish();
+    std::fs::write(output, &final_bytes)?;
+    Ok((count, final_bytes.len() as u64))
+}
+
 /// Losslessly sets document properties (`/Title`, `/Author`, `/Subject`, `/Keywords`) in a PDF's
 /// `/Info` dictionary without altering or re-encoding any page content.
 pub fn set_pdf_metadata(

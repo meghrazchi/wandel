@@ -232,6 +232,8 @@ pub fn run() {
             commands::extract_gif_frames,
             commands::export_pdf_markdown_file,
             commands::convert_pdf_two_up,
+            commands::create_booklet_pdf,
+            commands::normalize_pdf_pages,
             commands::stitch_images,
             commands::set_pdf_metadata,
             commands::remove_blank_pdf_pages,

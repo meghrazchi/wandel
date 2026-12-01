@@ -331,6 +331,30 @@ enum Commands {
         #[arg(long, default_value_t = 1.0)]
         filter_strength: f32,
 
+        /// Optional custom .cube 3D LUT file path for image and video color grading
+        #[arg(long)]
+        lut: Option<PathBuf>,
+
+        /// Optional FFmpeg-native video color look (cinematic, vintage, vivid, warm, cool, bw_tonal, super8)
+        #[arg(long)]
+        video_filter: Option<String>,
+
+        /// White balance color temperature for images (-100.0 cool .. +100.0 warm)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        temperature: f32,
+
+        /// White balance tint for images (-100.0 green .. +100.0 magenta)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        tint: f32,
+
+        /// Single-pass handheld video stabilization (FFmpeg deshake)
+        #[arg(long)]
+        stabilize: bool,
+
+        /// Center-crop video edge-to-edge instead of blur-padding when --video-reframe is set
+        #[arg(long)]
+        reframe_crop: bool,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -803,6 +827,29 @@ enum Commands {
         /// Padding to preserve around detected content in PDF points (default 18.0 = 0.25 in)
         #[arg(long, default_value_t = 18.0)]
         margin_pt: f32,
+    },
+
+    /// Impose a PDF into printer-ready saddle-stitch 2-up booklet spreads
+    PdfBooklet {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Rasterization DPI (72..=240, default 150)
+        #[arg(long, default_value_t = 150)]
+        dpi: u16,
+    },
+
+    /// Normalize mixed-size PDF pages onto uniform A4 or US Letter sheets
+    PdfNormalize {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Target page size: a4 or letter (default a4)
+        #[arg(long, default_value = "a4")]
+        size: String,
+        /// Rasterization DPI (72..=240, default 150)
+        #[arg(long, default_value_t = 150)]
+        dpi: u16,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -1921,6 +1968,45 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::PdfBooklet { input, output, dpi } => {
+            match wandel_core::create_booklet_pdf(&input, &output, dpi) {
+                Ok((sheets, bytes)) => println!(
+                    "Created booklet ({} 2-up sheets) -> {} ({:.1} KB)",
+                    sheets,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF booklet imposition failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfNormalize {
+            input,
+            output,
+            size,
+            dpi,
+        } => {
+            let fit = if size.eq_ignore_ascii_case("letter") {
+                PdfPageFit::Letter
+            } else {
+                PdfPageFit::A4
+            };
+            match wandel_core::normalize_pdf_pages(&input, &output, fit, dpi) {
+                Ok((pages, bytes)) => println!(
+                    "Normalized {} PDF page(s) to {} -> {} ({:.1} KB)",
+                    pages,
+                    size.to_ascii_uppercase(),
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF page normalization failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2042,6 +2128,12 @@ fn run() {
             tiled_watermark,
             frame_style,
             filter_strength,
+            lut,
+            video_filter,
+            temperature,
+            tint,
+            stabilize,
+            reframe_crop,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2094,6 +2186,27 @@ fn run() {
             settings.image.remove_bg_tolerance = remove_bg_tolerance;
             settings.image.replace_bg_image = replace_bg;
             settings.image.filter_intensity = filter_strength.clamp(0.0, 1.0);
+            settings.image.lut_path = lut.clone();
+            settings.video.lut_path = lut;
+            if let Some(vf) = video_filter.as_deref() {
+                settings.video.color_filter = match vf.to_ascii_lowercase().as_str() {
+                    "none" => wandel_core::VideoColorFilter::None,
+                    "cinematic" => wandel_core::VideoColorFilter::Cinematic,
+                    "vintage" => wandel_core::VideoColorFilter::Vintage,
+                    "vivid" => wandel_core::VideoColorFilter::Vivid,
+                    "warm" => wandel_core::VideoColorFilter::Warm,
+                    "cool" => wandel_core::VideoColorFilter::Cool,
+                    "bw_tonal" | "bw" => wandel_core::VideoColorFilter::BwTonal,
+                    "super8" => wandel_core::VideoColorFilter::Super8,
+                    other => {
+                        eprintln!(
+                            "Unknown --video-filter '{}'. Use: cinematic, vintage, vivid, warm, cool, bw_tonal, or super8.",
+                            other
+                        );
+                        std::process::exit(1);
+                    }
+                };
+            }
             settings.image.caption_text = caption;
             settings.image.grayscale = grayscale;
             settings.image.sharpen = sharpen;
@@ -2103,6 +2216,10 @@ fn run() {
             settings.image.brightness = brightness.clamp(-100, 100);
             settings.image.contrast = contrast.clamp(-100.0, 100.0);
             settings.image.saturation = saturation.clamp(-100.0, 100.0);
+            settings.image.temperature = temperature.clamp(-100.0, 100.0);
+            settings.image.tint = tint.clamp(-100.0, 100.0);
+            settings.video.stabilize = stabilize;
+            settings.video.reframe_crop = reframe_crop;
             settings.image.corner_radius_percent = corner_radius.clamp(0.0, 50.0);
             if let Some(bg) = bg_hex {
                 settings.image.background_hex = Some(bg);

@@ -534,6 +534,12 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "textWatermarkY",
         "frameStyle",
         "filterIntensity",
+        "lutPath",
+        "videoFilter",
+        "temperature",
+        "tint",
+        "stabilize",
+        "reframeCrop",
         "replaceBgImage",
     ] {
         assert!(convert_props.get(key).is_some(), "Missing wandel_convert schema key: {}", key);
@@ -543,6 +549,15 @@ fn v35_mcp_full_engine_parity_and_schema() {
         .iter()
         .find(|t| t["name"] == "wandel_pdf_ops")
         .unwrap()["inputSchema"]["properties"];
+    let pdf_actions = pdf_props["action"]["enum"].as_array().unwrap();
+    assert!(
+        pdf_actions.iter().any(|v| v == "booklet"),
+        "Missing 'booklet' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "normalize_size"),
+        "Missing 'normalize_size' action in wandel_pdf_ops"
+    );
     for key in ["plan", "title", "author", "subject", "keywords", "threshold", "marginPt"] {
         assert!(pdf_props.get(key).is_some(), "Missing wandel_pdf_ops schema key: {}", key);
     }
