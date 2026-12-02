@@ -714,6 +714,23 @@ pub fn apply_post_decode_pipeline(
             settings.tint.clamp(-100.0, 100.0),
         );
     }
+    if settings.exposure.abs() > 0.01
+        || settings.shadows.abs() > 0.1
+        || settings.highlights.abs() > 0.1
+    {
+        processed = apply_tone_recovery(
+            processed,
+            settings.exposure.clamp(-2.0, 2.0),
+            settings.shadows.clamp(-100.0, 100.0),
+            settings.highlights.clamp(-100.0, 100.0),
+        );
+    }
+    if settings.clarity.abs() > 0.5 {
+        processed = apply_clarity(processed, settings.clarity.clamp(-100.0, 100.0));
+    }
+    if settings.grain_strength > 0.01 {
+        processed = apply_film_grain(processed, settings.grain_strength.clamp(0.0, 1.0));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -1728,6 +1745,97 @@ fn apply_temperature_tint(img: DynamicImage, temperature: f32, tint: f32) -> Dyn
         px[1] = (px[1] as f32 + g_delta).round().clamp(0.0, 255.0) as u8;
         px[2] = (px[2] as f32 + b_delta).round().clamp(0.0, 255.0) as u8;
     });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+fn apply_tone_recovery(
+    img: DynamicImage,
+    exposure_ev: f32,
+    shadows: f32,
+    highlights: f32,
+) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let gain = 2.0_f32.powf(exposure_ev.clamp(-2.0, 2.0));
+    let sh_n = shadows.clamp(-100.0, 100.0) / 100.0;
+    let hi_n = highlights.clamp(-100.0, 100.0) / 100.0;
+
+    let mut rgba = img.into_rgba8();
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        let mut r = (px[0] as f32 / 255.0) * gain;
+        let mut g = (px[1] as f32 / 255.0) * gain;
+        let mut b = (px[2] as f32 / 255.0) * gain;
+
+        let luma = (0.299 * r + 0.587 * g + 0.114 * b).clamp(0.0, 1.0);
+        // Smooth luminance-weighted masks: shadows affect darks, highlights affect brights
+        let shadow_w = (1.0 - luma) * (1.0 - luma);
+        let highlight_w = luma * luma;
+        let delta = sh_n * 0.42 * shadow_w + hi_n * 0.42 * highlight_w;
+
+        r = (r + delta).clamp(0.0, 1.0);
+        g = (g + delta).clamp(0.0, 1.0);
+        b = (b + delta).clamp(0.0, 1.0);
+
+        px[0] = (r * 255.0).round() as u8;
+        px[1] = (g * 255.0).round() as u8;
+        px[2] = (b * 255.0).round() as u8;
+    });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+/// Applies midtone local contrast (clarity) by blending a high-pass detail layer
+/// weighted toward midtones (`4 * luma * (1 - luma)`).
+fn apply_clarity(img: DynamicImage, clarity: f32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let blurred = img.blur(2.0).into_rgba8();
+    let mut rgba = img.into_rgba8();
+    let blur_raw = blurred.as_raw();
+    let amount = (clarity.clamp(-100.0, 100.0) / 100.0) * 1.15;
+
+    rgba.as_mut()
+        .par_chunks_exact_mut(4)
+        .enumerate()
+        .for_each(|(i, px)| {
+            let off = i * 4;
+            let luma = (0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32) / 255.0;
+            let mid_weight = (4.0 * luma * (1.0 - luma)).clamp(0.15, 1.0);
+            let k = amount * mid_weight;
+            for c in 0..3 {
+                let orig = px[c] as f32;
+                let low = blur_raw[off + c] as f32;
+                px[c] = (orig + (orig - low) * k).round().clamp(0.0, 255.0) as u8;
+            }
+        });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+/// Applies deterministic fine monochrome analog film grain in parallel across pixels.
+fn apply_film_grain(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let mut rgba = img.into_rgba8();
+    let (w, _) = rgba.dimensions();
+    let amp = strength.clamp(0.0, 1.0) * 42.0;
+
+    rgba.as_mut()
+        .par_chunks_exact_mut(4)
+        .enumerate()
+        .for_each(|(idx, px)| {
+            let x = (idx as u32) % w.max(1);
+            let y = (idx as u32) / w.max(1);
+            // Fast deterministic Wang/PCG-style pixel hash in [-1.0, 1.0]
+            let mut h = x.wrapping_mul(374_761_393).wrapping_add(y.wrapping_mul(668_265_263));
+            h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+            h ^= h >> 16;
+            let n1 = (h & 0xffff) as f32 / 32767.5 - 1.0;
+            let n2 = ((h >> 16) & 0xffff) as f32 / 32767.5 - 1.0;
+            // Triangular distribution for organic film grain
+            let noise = (n1 + n2) * 0.5 * amp;
+            px[0] = (px[0] as f32 + noise).round().clamp(0.0, 255.0) as u8;
+            px[1] = (px[1] as f32 + noise).round().clamp(0.0, 255.0) as u8;
+            px[2] = (px[2] as f32 + noise).round().clamp(0.0, 255.0) as u8;
+        });
     DynamicImage::ImageRgba8(rgba)
 }
 

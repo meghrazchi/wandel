@@ -633,6 +633,21 @@ where
     if let Some(tint) = args.get("tint").and_then(|v| v.as_f64()) {
         settings.image.tint = (tint as f32).clamp(-100.0, 100.0);
     }
+    if let Some(ev) = args.get("exposure").and_then(|v| v.as_f64()) {
+        settings.image.exposure = (ev as f32).clamp(-2.0, 2.0);
+    }
+    if let Some(sh) = args.get("shadows").and_then(|v| v.as_f64()) {
+        settings.image.shadows = (sh as f32).clamp(-100.0, 100.0);
+    }
+    if let Some(hi) = args.get("highlights").and_then(|v| v.as_f64()) {
+        settings.image.highlights = (hi as f32).clamp(-100.0, 100.0);
+    }
+    if let Some(cl) = args.get("clarity").and_then(|v| v.as_f64()) {
+        settings.image.clarity = (cl as f32).clamp(-100.0, 100.0);
+    }
+    if let Some(gr) = args.get("grainStrength").and_then(|v| v.as_f64()) {
+        settings.image.grain_strength = (gr as f32).clamp(0.0, 1.0);
+    }
     if let Some(bg) = str_arg(args, "backgroundHex") {
         settings.image.background_hex = Some(bg.to_string());
     }
@@ -775,6 +790,18 @@ where
     }
     if let Some(v) = args.get("reframeCrop").and_then(|v| v.as_bool()) {
         settings.video.reframe_crop = v;
+    }
+    if let Some(v) = args.get("videoFade").and_then(|v| v.as_bool()) {
+        settings.video.video_fade = v;
+    }
+    if let Some(v) = args.get("autoCropBlack").and_then(|v| v.as_bool()) {
+        settings.video.auto_crop_black = v;
+    }
+    if let Some(st) = args.get("audioPitchSemitones").and_then(|v| v.as_f64()) {
+        settings.video.audio_pitch_semitones = (st as f32).clamp(-12.0, 12.0);
+    }
+    if let Some(v) = args.get("videoVignette").and_then(|v| v.as_bool()) {
+        settings.video.video_vignette = v;
     }
     if let Some(v) = args.get("normalizeAudio").and_then(|v| v.as_bool()) {
         settings.video.normalize_loudness = v;
@@ -1335,6 +1362,31 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::normalize_pdf_pages(&input, &output, fit, dpi)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes, "dpi": dpi })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "poster_tile" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for poster_tile");
+            };
+            let cols = args.get("cols").and_then(|v| v.as_u64()).unwrap_or(2) as u32;
+            let rows = args.get("rows").and_then(|v| v.as_u64()).unwrap_or(2) as u32;
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
+            wandel_core::tile_pdf_poster(&input, &output, cols, rows, dpi)
+                .map(|(tiles, bytes)| {
+                    json!({ "output": output_str, "tiles": tiles, "cols": cols, "rows": rows, "bytes": bytes, "dpi": dpi })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "header_footer" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for header_footer");
+            };
+            let header = str_arg(args, "header");
+            let footer = str_arg(args, "footer");
+            wandel_core::stamp_pdf_header_footer(&input, &output, header, footer)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes })
                 })
                 .map_err(|e| e.to_string())
         }

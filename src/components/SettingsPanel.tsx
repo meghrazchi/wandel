@@ -196,6 +196,11 @@ export function SettingsPanel({
     (img.saturation !== 0 ? 1 : 0) +
     ((img.temperature ?? 0) !== 0 ? 1 : 0) +
     ((img.tint ?? 0) !== 0 ? 1 : 0) +
+    ((img.exposure ?? 0) !== 0 ? 1 : 0) +
+    ((img.shadows ?? 0) !== 0 ? 1 : 0) +
+    ((img.highlights ?? 0) !== 0 ? 1 : 0) +
+    ((img.clarity ?? 0) !== 0 ? 1 : 0) +
+    ((img.grainStrength ?? 0) > 0 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -226,6 +231,9 @@ export function SettingsPanel({
     (vid.deinterlace ? 1 : 0) +
     (vid.videoSharpen ? 1 : 0) +
     (vid.stabilize ? 1 : 0) +
+    (vid.autoCropBlack ? 1 : 0) +
+    (vid.videoFade ? 1 : 0) +
+    (vid.videoVignette ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
@@ -235,6 +243,7 @@ export function SettingsPanel({
     (vid.normalizeLoudness ? 1 : 0) +
     (vid.trimSilence ? 1 : 0) +
     (vid.audioGainDb !== 0 ? 1 : 0) +
+    ((vid.audioPitchSemitones ?? 0) !== 0 ? 1 : 0) +
     (vid.fadeInSecs != null ? 1 : 0) +
     (vid.fadeOutSecs != null ? 1 : 0) +
     (vid.subtitlePath ? 1 : 0) +
@@ -1019,6 +1028,11 @@ export function SettingsPanel({
                 { label: "Saturation", min: -100, max: 100, step: 1, val: img.saturation, set: (v: number) => updateImage({ saturation: v }), disp: `${img.saturation}` },
                 { label: "Temp", min: -100, max: 100, step: 1, val: img.temperature ?? 0, set: (v: number) => updateImage({ temperature: v }), disp: `${img.temperature ?? 0}` },
                 { label: "Tint", min: -100, max: 100, step: 1, val: img.tint ?? 0, set: (v: number) => updateImage({ tint: v }), disp: `${img.tint ?? 0}` },
+                { label: "Exposure", min: -2, max: 2, step: 0.1, val: img.exposure ?? 0, set: (v: number) => updateImage({ exposure: v }), disp: `${(img.exposure ?? 0) > 0 ? "+" : ""}${(img.exposure ?? 0).toFixed(1)}` },
+                { label: "Shadows", min: -100, max: 100, step: 1, val: img.shadows ?? 0, set: (v: number) => updateImage({ shadows: v }), disp: `${img.shadows ?? 0}` },
+                { label: "Highlights", min: -100, max: 100, step: 1, val: img.highlights ?? 0, set: (v: number) => updateImage({ highlights: v }), disp: `${img.highlights ?? 0}` },
+                { label: "Clarity", min: -100, max: 100, step: 1, val: img.clarity ?? 0, set: (v: number) => updateImage({ clarity: v }), disp: `${img.clarity ?? 0}` },
+                { label: "Film Grain", min: 0, max: 100, step: 1, val: Math.round((img.grainStrength ?? 0) * 100), set: (v: number) => updateImage({ grainStrength: v / 100 }), disp: `${Math.round((img.grainStrength ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1723,13 +1737,59 @@ export function SettingsPanel({
                     type="button"
                     disabled={disabled}
                     onClick={() => updateVideo({ stabilize: !vid.stabilize })}
-                    className={`col-span-2 rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer ${
+                    className={`rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer ${
                       vid.stabilize
                         ? "border-indigo-500 bg-indigo-600 text-white"
                         : "border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
                     }`}
                   >
-                    Stabilize Shaky Footage (Deshake)
+                    Stabilize
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() =>
+                      updateVideo({ autoCropBlack: !vid.autoCropBlack })
+                    }
+                    className={`rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer ${
+                      vid.autoCropBlack
+                        ? "border-indigo-500 bg-indigo-600 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                    }`}
+                  >
+                    Auto-Crop Bars
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() =>
+                      updateVideo({
+                        videoFade: !vid.videoFade,
+                        fadeInSecs: !vid.videoFade ? (vid.fadeInSecs ?? 1) : vid.fadeInSecs,
+                        fadeOutSecs: !vid.videoFade ? (vid.fadeOutSecs ?? 1) : vid.fadeOutSecs,
+                      })
+                    }
+                    className={`rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer ${
+                      vid.videoFade
+                        ? "border-indigo-500 bg-indigo-600 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                    }`}
+                  >
+                    Video Fade
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() =>
+                      updateVideo({ videoVignette: !vid.videoVignette })
+                    }
+                    className={`rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer ${
+                      vid.videoVignette
+                        ? "border-indigo-500 bg-indigo-600 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                    }`}
+                  >
+                    Vignette
                   </button>
                 </div>
 
@@ -1955,6 +2015,25 @@ export function SettingsPanel({
                   className="h-3.5 w-3.5 accent-indigo-600"
                 />
               </label>
+              <div className="flex items-center gap-2 text-[10px] text-zinc-500">
+                <span className="w-16">Pitch (st)</span>
+                <input
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={0.5}
+                  disabled={disabled}
+                  value={vid.audioPitchSemitones ?? 0}
+                  onChange={(e) =>
+                    updateVideo({ audioPitchSemitones: Number(e.target.value) })
+                  }
+                  className="flex-1 accent-indigo-600"
+                />
+                <span className="w-8 text-right">
+                  {(vid.audioPitchSemitones ?? 0) > 0 ? "+" : ""}
+                  {vid.audioPitchSemitones ?? 0}
+                </span>
+              </div>
               {vid.target.kind === "audio" && (
                 <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
                   <span>Trim Silence</span>

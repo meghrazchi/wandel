@@ -538,8 +538,17 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "videoFilter",
         "temperature",
         "tint",
+        "exposure",
+        "shadows",
+        "highlights",
+        "clarity",
+        "grainStrength",
         "stabilize",
         "reframeCrop",
+        "videoFade",
+        "autoCropBlack",
+        "audioPitchSemitones",
+        "videoVignette",
         "replaceBgImage",
     ] {
         assert!(convert_props.get(key).is_some(), "Missing wandel_convert schema key: {}", key);
@@ -557,6 +566,14 @@ fn v35_mcp_full_engine_parity_and_schema() {
     assert!(
         pdf_actions.iter().any(|v| v == "normalize_size"),
         "Missing 'normalize_size' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "poster_tile"),
+        "Missing 'poster_tile' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "header_footer"),
+        "Missing 'header_footer' action in wandel_pdf_ops"
     );
     for key in ["plan", "title", "author", "subject", "keywords", "threshold", "marginPt"] {
         assert!(pdf_props.get(key).is_some(), "Missing wandel_pdf_ops schema key: {}", key);

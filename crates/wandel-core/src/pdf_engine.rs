@@ -2030,6 +2030,336 @@ pub fn normalize_pdf_pages(
     Ok((count, final_bytes.len() as u64))
 }
 
+/// Splits every page of a PDF into a `cols x rows` tiled grid of printable pages
+/// (e.g. `2x2` = 4 pages or `3x3` = 9 pages per source page) for home/office wall posters.
+/// Includes a subtle 2% edge overlap so tiles align cleanly when taped together.
+/// Returns `(total_tile_pages, output_bytes)`.
+pub fn tile_pdf_poster(
+    input: &Path,
+    output: &Path,
+    cols: u32,
+    rows: u32,
+    dpi: u16,
+) -> Result<(usize, u64)> {
+    use hayro::hayro_interpret::InterpreterSettings;
+    use hayro::hayro_syntax::Pdf as HayroPdf;
+    use hayro::vello_cpu::color::palette::css::WHITE;
+    use hayro::{PixmapSettings, RenderCache, RenderSettings};
+    use image::GenericImageView;
+    use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref};
+    use rayon::prelude::*;
+
+    let cols = cols.clamp(1, 6);
+    let rows = rows.clamp(1, 6);
+
+    let bytes = Arc::new(std::fs::read(input)?);
+    let pdf = HayroPdf::new(Arc::clone(&bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let total_pages = pdf.pages().len();
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("PDF contains no pages".into()));
+    }
+
+    let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
+
+    let tile_groups: Result<Vec<Vec<PreparedPdfPage>>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
+                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+            let page = thread_pdf
+                .pages()
+                .get(idx)
+                .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            );
+            let full = pixmap_to_dynamic_image(pixmap)?;
+            let (fw, fh) = full.dimensions();
+            let base_tw = (fw / cols).max(1);
+            let base_th = (fh / rows).max(1);
+            let overlap_x = ((base_tw as f32) * 0.02).round() as u32;
+            let overlap_y = ((base_th as f32) * 0.02).round() as u32;
+
+            let mut out_tiles = Vec::with_capacity((cols * rows) as usize);
+            for r in 0..rows {
+                for c in 0..cols {
+                    let x0 = (c * base_tw).saturating_sub(if c > 0 { overlap_x } else { 0 });
+                    let y0 = (r * base_th).saturating_sub(if r > 0 { overlap_y } else { 0 });
+                    let x1 = if c + 1 == cols {
+                        fw
+                    } else {
+                        ((c + 1) * base_tw + overlap_x).min(fw)
+                    };
+                    let y1 = if r + 1 == rows {
+                        fh
+                    } else {
+                        ((r + 1) * base_th + overlap_y).min(fh)
+                    };
+                    let tw = x1.saturating_sub(x0).max(1);
+                    let th = y1.saturating_sub(y0).max(1);
+                    let tile_rgb = full.crop_imm(x0, y0, tw, th).to_rgb8();
+
+                    let mut jpeg_bytes = Vec::new();
+                    let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, 86);
+                    enc.set_progressive(false);
+                    enc.encode(
+                        tile_rgb.as_raw(),
+                        tw as u16,
+                        th as u16,
+                        jpeg_encoder::ColorType::Rgb,
+                    )
+                    .map_err(|e| {
+                        WandelError::ImageEncode(format!("Poster tile JPEG error: {}", e))
+                    })?;
+
+                    out_tiles.push(PreparedPdfPage {
+                        jpeg_bytes,
+                        width_px: tw,
+                        height_px: th,
+                    });
+                }
+            }
+            Ok(out_tiles)
+        })
+        .collect();
+    let tiles: Vec<PreparedPdfPage> = tile_groups?.into_iter().flatten().collect();
+    let tile_count = tiles.len();
+
+    let mut out_pdf = Pdf::new();
+    let catalog_id = Ref::new(1);
+    let page_tree_id = Ref::new(2);
+    let mut next_id = 3i32;
+    let mut page_ids = Vec::with_capacity(tile_count);
+    let mut page_triples = Vec::with_capacity(tile_count);
+
+    for _ in &tiles {
+        let p_id = Ref::new(next_id);
+        let img_id = Ref::new(next_id + 1);
+        let content_id = Ref::new(next_id + 2);
+        next_id += 3;
+        page_ids.push(p_id);
+        page_triples.push((p_id, img_id, content_id));
+    }
+
+    out_pdf.catalog(catalog_id).pages(page_tree_id);
+    out_pdf
+        .pages(page_tree_id)
+        .kids(page_ids.iter().copied())
+        .count(page_ids.len() as i32);
+
+    for (tile, (page_id, img_id, content_id)) in tiles.iter().zip(page_triples) {
+        let w = (tile.width_px as f32) / scale;
+        let h = (tile.height_px as f32) / scale;
+        let mut page = out_pdf.page(page_id);
+        page.media_box(Rect::new(0.0, 0.0, w, h));
+        page.parent(page_tree_id);
+        page.contents(content_id);
+        page.resources().x_objects().pair(Name(b"Im0"), img_id);
+        page.finish();
+
+        let mut img_xobj = out_pdf.image_xobject(img_id, &tile.jpeg_bytes);
+        img_xobj.filter(Filter::DctDecode);
+        img_xobj.width(tile.width_px as i32);
+        img_xobj.height(tile.height_px as i32);
+        img_xobj.color_space().device_rgb();
+        img_xobj.bits_per_component(8);
+        img_xobj.finish();
+
+        let mut content = Content::new();
+        content.save_state();
+        content.transform([w, 0.0, 0.0, h, 0.0, 0.0]);
+        content.x_object(Name(b"Im0"));
+        content.restore_state();
+        out_pdf.stream(content_id, &content.finish());
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let final_bytes = out_pdf.finish();
+    std::fs::write(output, &final_bytes)?;
+    Ok((tile_count, final_bytes.len() as u64))
+}
+
+/// Losslessly stamps vector Helvetica header and/or footer text onto every page of a PDF
+/// without rasterizing or altering existing selectable text.
+/// Expands `{n}` (1-based page number) and `{total}` (total pages).
+/// Returns `(page_count, output_bytes)`.
+pub fn stamp_pdf_header_footer(
+    input: &Path,
+    output: &Path,
+    header: Option<&str>,
+    footer: Option<&str>,
+) -> Result<(usize, u64)> {
+    use lopdf::{Dictionary, Object, Stream};
+
+    let header_tpl = header.map(str::trim).filter(|s| !s.is_empty());
+    let footer_tpl = footer.map(str::trim).filter(|s| !s.is_empty());
+    if header_tpl.is_none() && footer_tpl.is_none() {
+        return Err(WandelError::ImageDecode(
+            "Provide at least a header or footer text string".into(),
+        ));
+    }
+
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let total = pages.len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let mut font_dict = Dictionary::new();
+    font_dict.set("Type", Object::Name(b"Font".to_vec()));
+    font_dict.set("Subtype", Object::Name(b"Type1".to_vec()));
+    font_dict.set("BaseFont", Object::Name(b"Helvetica".to_vec()));
+    let font_id = doc.add_object(Object::Dictionary(font_dict));
+
+    let escape_pdf = |s: &str| -> String {
+        s.replace('\\', "\\\\")
+            .replace('(', "\\(")
+            .replace(')', "\\)")
+    };
+
+    for (page_num, &page_id) in &pages {
+        let (pw, ph) = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"MediaBox").ok())
+            .and_then(|mb| mb.as_array().ok())
+            .and_then(|arr| {
+                if arr.len() >= 4 {
+                    let x0 = arr[0].as_float().or_else(|_| arr[0].as_i64().map(|v| v as f32)).ok()?;
+                    let y0 = arr[1].as_float().or_else(|_| arr[1].as_i64().map(|v| v as f32)).ok()?;
+                    let x1 = arr[2].as_float().or_else(|_| arr[2].as_i64().map(|v| v as f32)).ok()?;
+                    let y1 = arr[3].as_float().or_else(|_| arr[3].as_i64().map(|v| v as f32)).ok()?;
+                    Some(((x1 - x0).abs().max(72.0), (y1 - y0).abs().max(72.0)))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or((595.28, 841.89));
+
+        let font_size = 10.0f32;
+        let mut ops = String::from("q\n0.35 0.35 0.35 rg\n");
+
+        if let Some(tpl) = header_tpl {
+            let label = tpl
+                .replace("{n}", &page_num.to_string())
+                .replace("{total}", &total.to_string());
+            let approx_w = (label.chars().count() as f32) * font_size * 0.52;
+            let x = ((pw - approx_w) / 2.0).max(12.0);
+            let y = (ph - 22.0).max(24.0);
+            ops.push_str(&format!(
+                "BT\n/WandelHfFont {:.1} Tf\n1 0 0 1 {:.1} {:.1} Tm\n({}) Tj\nET\n",
+                font_size,
+                x,
+                y,
+                escape_pdf(&label)
+            ));
+        }
+
+        if let Some(tpl) = footer_tpl {
+            let label = tpl
+                .replace("{n}", &page_num.to_string())
+                .replace("{total}", &total.to_string());
+            let approx_w = (label.chars().count() as f32) * font_size * 0.52;
+            let x = ((pw - approx_w) / 2.0).max(12.0);
+            let y = 16.0f32;
+            ops.push_str(&format!(
+                "BT\n/WandelHfFont {:.1} Tf\n1 0 0 1 {:.1} {:.1} Tm\n({}) Tj\nET\n",
+                font_size,
+                x,
+                y,
+                escape_pdf(&label)
+            ));
+        }
+        ops.push_str("Q\n");
+
+        let hf_stream_id = doc.add_object(Object::Stream(Stream::new(
+            Dictionary::new(),
+            ops.into_bytes(),
+        )));
+
+        let existing_res_ref = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"Resources").ok())
+            .and_then(|r| r.as_reference().ok());
+
+        if let Some(res_id) = existing_res_ref {
+            let font_ref = doc
+                .get_object(res_id)
+                .ok()
+                .and_then(|o| o.as_dict().ok())
+                .and_then(|d| d.get(b"Font").ok())
+                .and_then(|f| f.as_reference().ok());
+            if let Some(fid) = font_ref {
+                if let Ok(Ok(fdict)) = doc.get_object_mut(fid).map(|o| o.as_dict_mut()) {
+                    fdict.set("WandelHfFont", Object::Reference(font_id));
+                }
+            } else if let Ok(Ok(rdict)) = doc.get_object_mut(res_id).map(|o| o.as_dict_mut()) {
+                let mut fdict = rdict
+                    .get(b"Font")
+                    .ok()
+                    .and_then(|f| f.as_dict().ok())
+                    .cloned()
+                    .unwrap_or_default();
+                fdict.set("WandelHfFont", Object::Reference(font_id));
+                rdict.set("Font", Object::Dictionary(fdict));
+            }
+        } else if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            let mut rdict = pdict
+                .get(b"Resources")
+                .ok()
+                .and_then(|r| r.as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            let mut fdict = rdict
+                .get(b"Font")
+                .ok()
+                .and_then(|f| f.as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            fdict.set("WandelHfFont", Object::Reference(font_id));
+            rdict.set("Font", Object::Dictionary(fdict));
+            pdict.set("Resources", Object::Dictionary(rdict));
+        }
+
+        if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            let new_contents = match pdict.get(b"Contents").ok().cloned() {
+                Some(Object::Array(mut arr)) => {
+                    arr.push(Object::Reference(hf_stream_id));
+                    Object::Array(arr)
+                }
+                Some(other) => Object::Array(vec![other, Object::Reference(hf_stream_id)]),
+                None => Object::Reference(hf_stream_id),
+            };
+            pdict.set("Contents", new_contents);
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save PDF with header/footer: {}", e)))?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((total, size))
+}
+
 /// Losslessly sets document properties (`/Title`, `/Author`, `/Subject`, `/Keywords`) in a PDF's
 /// `/Info` dictionary without altering or re-encoding any page content.
 pub fn set_pdf_metadata(

@@ -234,6 +234,11 @@ export interface ImageSettings {
   saturation: number;
   temperature?: number;
   tint?: number;
+  exposure?: number;
+  shadows?: number;
+  highlights?: number;
+  clarity?: number;
+  grainStrength?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -283,6 +288,10 @@ export interface VideoSettings {
   lutPath?: string | null;
   stabilize?: boolean;
   reframeCrop?: boolean;
+  videoFade?: boolean;
+  autoCropBlack?: boolean;
+  audioPitchSemitones?: number;
+  videoVignette?: boolean;
 }
 
 export interface DataUrlExport {
@@ -529,6 +538,11 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     saturation: 0,
     temperature: 0,
     tint: 0,
+    exposure: 0,
+    shadows: 0,
+    highlights: 0,
+    clarity: 0,
+    grainStrength: 0,
     backgroundHex: "#ffffff",
     watermark: null,
     textWatermark: null,
@@ -577,6 +591,10 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     lutPath: null,
     stabilize: false,
     reframeCrop: false,
+    videoFade: false,
+    autoCropBlack: false,
+    audioPitchSemitones: 0,
+    videoVignette: false,
   },
   pdf: {
     dpi: 150,

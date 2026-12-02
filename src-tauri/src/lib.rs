@@ -234,6 +234,8 @@ pub fn run() {
             commands::convert_pdf_two_up,
             commands::create_booklet_pdf,
             commands::normalize_pdf_pages,
+            commands::tile_pdf_poster,
+            commands::stamp_pdf_header_footer,
             commands::stitch_images,
             commands::set_pdf_metadata,
             commands::remove_blank_pdf_pages,

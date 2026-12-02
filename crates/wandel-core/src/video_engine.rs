@@ -286,6 +286,15 @@ where
         );
     }
 
+    let auto_crop_filter = if settings.auto_crop_black
+        && !settings.remux_only
+        && matches!(settings.target, VideoTarget::Video(_))
+    {
+        detect_video_black_bars(input, ffmpeg_path)
+    } else {
+        None
+    };
+
     let want_hw = settings.use_hardware_accel
         && !settings.remux_only
         && settings.target_size_mb.is_none()
@@ -298,6 +307,7 @@ where
         hw,
         want_hw,
         threads,
+        auto_crop_filter.as_deref(),
     );
 
     let first_attempt = run_ffmpeg_with_progress(
@@ -328,6 +338,7 @@ where
                 hw,
                 false,
                 threads,
+                auto_crop_filter.as_deref(),
             );
             run_ffmpeg_with_progress(
                 ffmpeg_path,
@@ -449,6 +460,51 @@ fn build_scale_filter(mode: &ResizeMode, never_upscale: bool) -> Option<String> 
     }
 }
 
+/// Appends speed-independent pitch-shift FFmpeg audio filters (`asetrate` + `aresample` + `atempo`)
+/// when `semitones` is non-zero (`-12.0..=12.0`).
+fn push_pitch_shift_filters(afilters: &mut Vec<String>, semitones: f32) {
+    let st = semitones.clamp(-12.0, 12.0);
+    if st.abs() <= 0.05 {
+        return;
+    }
+    let factor = 2.0_f64.powf(f64::from(st) / 12.0);
+    let new_rate = (44100.0 * factor).round().max(8000.0);
+    afilters.push(format!("asetrate={:.0},aresample=44100", new_rate));
+    let mut comp = 1.0 / factor;
+    while comp > 2.0 {
+        afilters.push("atempo=2.0".to_string());
+        comp /= 2.0;
+    }
+    while comp < 0.5 {
+        afilters.push("atempo=0.5".to_string());
+        comp *= 2.0;
+    }
+    afilters.push(format!("atempo={:.4}", comp));
+}
+
+/// Runs a fast 2-second `cropdetect` probe to find letterbox/pillarbox black bars.
+/// Returns a valid FFmpeg crop filter string like `"crop=1920:800:0:140"`, if detected.
+fn detect_video_black_bars(input: &Path, ffmpeg_path: &Path) -> Option<String> {
+    let output = Command::new(ffmpeg_path)
+        .args(["-hide_banner", "-t", "2", "-i"])
+        .arg(input)
+        .args(["-vf", "cropdetect=24:16:0", "-f", "null", "-"])
+        .output()
+        .ok()?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut last_crop: Option<String> = None;
+    for line in stderr.lines() {
+        if let Some(pos) = line.rfind("crop=") {
+            let token = line[pos..].split_whitespace().next().unwrap_or("");
+            if token.starts_with("crop=") && token.matches(':').count() == 3 {
+                last_crop = Some(token.to_string());
+            }
+        }
+    }
+    last_crop
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_ffmpeg_args(
     input: &Path,
     output: &Path,
@@ -457,6 +513,7 @@ fn build_ffmpeg_args(
     hw: &HardwareCapabilities,
     use_hw: bool,
     threads: usize,
+    auto_crop_filter: Option<&str>,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-y".into(),
@@ -587,6 +644,7 @@ fn build_ffmpeg_args(
                     settings.audio_gain_db.clamp(-20.0, 20.0)
                 ));
             }
+            push_pitch_shift_filters(&mut afilters, settings.audio_pitch_semitones);
             if let Some(fi) = settings.fade_in_secs.filter(|&v| v > 0.0) {
                 afilters.push(format!("afade=t=in:st=0:d={:.2}", fi));
             }
@@ -669,6 +727,9 @@ fn build_ffmpeg_args(
         }
         VideoTarget::Video(video_fmt) => {
             let mut vfilters = Vec::new();
+            if let Some(crop_f) = auto_crop_filter {
+                vfilters.push(crop_f.to_string());
+            }
             if settings.deinterlace {
                 vfilters.push("yadif=mode=0:parity=-1:deint=1".into());
             }
@@ -699,6 +760,9 @@ fn build_ffmpeg_args(
             if settings.video_sharpen {
                 vfilters.push("unsharp=5:5:0.8:5:5:0.0".into());
             }
+            if settings.video_vignette {
+                vfilters.push("vignette=PI/4".into());
+            }
             if let Some(color_vf) = settings.color_filter.ffmpeg_filter() {
                 vfilters.push(color_vf.to_string());
             }
@@ -721,6 +785,18 @@ fn build_ffmpeg_args(
             }
             if settings.playback_mode == VideoPlaybackMode::Reverse {
                 vfilters.push("reverse".into());
+            }
+            if settings.video_fade {
+                if let Some(fi) = settings.fade_in_secs.filter(|&v| v > 0.0) {
+                    vfilters.push(format!("fade=t=in:st=0:d={:.2}", fi));
+                }
+                if let (Some(fo), Some(dur)) = (
+                    settings.fade_out_secs.filter(|&v| v > 0.0),
+                    effective_duration,
+                ) {
+                    let st = (dur - f64::from(fo)).max(0.0);
+                    vfilters.push(format!("fade=t=out:st={:.2}:d={:.2}", st, fo));
+                }
             }
 
             let has_reframe = settings.aspect_reframe != VideoAspectReframe::None;
@@ -867,6 +943,7 @@ fn build_ffmpeg_args(
                             settings.audio_gain_db.clamp(-20.0, 20.0)
                         ));
                     }
+                    push_pitch_shift_filters(&mut afilters, settings.audio_pitch_semitones);
                     if !afilters.is_empty() {
                         args.extend(["-af".into(), afilters.join(",")]);
                     }

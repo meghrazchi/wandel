@@ -486,6 +486,21 @@ pub struct ImageSettings {
     /// White balance tint (-100.0 green .. +100.0 magenta)
     #[serde(default)]
     pub tint: f32,
+    /// Exposure compensation in EV stops (-2.0..=2.0)
+    #[serde(default)]
+    pub exposure: f32,
+    /// Shadow tone recovery (-100.0..=100.0, lifts darks without clipping highlights)
+    #[serde(default)]
+    pub shadows: f32,
+    /// Highlight tone recovery (-100.0..=100.0, pulls down brights without crushing shadows)
+    #[serde(default)]
+    pub highlights: f32,
+    /// Midtone local contrast / clarity (-100.0..=100.0)
+    #[serde(default)]
+    pub clarity: f32,
+    /// Analog monochrome film grain strength (0.0..=1.0)
+    #[serde(default)]
+    pub grain_strength: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -573,6 +588,11 @@ impl Default for ImageSettings {
             saturation: 0.0,
             temperature: 0.0,
             tint: 0.0,
+            exposure: 0.0,
+            shadows: 0.0,
+            highlights: 0.0,
+            clarity: 0.0,
+            grain_strength: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -679,6 +699,18 @@ pub struct VideoSettings {
     /// When `aspect_reframe` is active, center-crop edge-to-edge instead of blur-padding
     #[serde(default)]
     pub reframe_crop: bool,
+    /// Apply smooth black video fade-in / fade-out transitions synced with fade_in_secs / fade_out_secs
+    #[serde(default)]
+    pub video_fade: bool,
+    /// Automatically detect and crop black letterbox/pillarbox bars via FFmpeg `cropdetect`
+    #[serde(default)]
+    pub auto_crop_black: bool,
+    /// Speed-independent audio pitch shift in semitones (-12.0..=12.0, 0.0 = off)
+    #[serde(default)]
+    pub audio_pitch_semitones: f32,
+    /// Apply subtle cinematic dark vignette to video (`vignette=PI/4`)
+    #[serde(default)]
+    pub video_vignette: bool,
 }
 
 fn default_speed() -> f32 {
@@ -724,6 +756,10 @@ impl Default for VideoSettings {
             lut_path: None,
             stabilize: false,
             reframe_crop: false,
+            video_fade: false,
+            auto_crop_black: false,
+            audio_pitch_semitones: 0.0,
+            video_vignette: false,
         }
     }
 }

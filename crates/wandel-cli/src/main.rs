@@ -355,6 +355,42 @@ enum Commands {
         #[arg(long)]
         reframe_crop: bool,
 
+        /// Exposure compensation in EV stops for images (-2.0..=2.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        exposure: f32,
+
+        /// Shadow tone recovery for images (-100.0..=100.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        shadows: f32,
+
+        /// Highlight tone recovery for images (-100.0..=100.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        highlights: f32,
+
+        /// Sync smooth black video fade-in / fade-out with --fade-in / --fade-out
+        #[arg(long)]
+        video_fade: bool,
+
+        /// Automatically detect and crop black letterbox/pillarbox bars on video
+        #[arg(long)]
+        auto_crop_black: bool,
+
+        /// Midtone local contrast / clarity for images (-100.0..=100.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        clarity: f32,
+
+        /// Analog monochrome film grain strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        grain: f32,
+
+        /// Speed-independent audio pitch shift in semitones (-12.0..=12.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        pitch: f32,
+
+        /// Apply subtle cinematic dark vignette to video
+        #[arg(long)]
+        video_vignette: bool,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -850,6 +886,35 @@ enum Commands {
         /// Rasterization DPI (72..=240, default 150)
         #[arg(long, default_value_t = 150)]
         dpi: u16,
+    },
+
+    /// Tile each page of a PDF into a printable cols x rows wall poster grid
+    PdfPoster {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Number of horizontal columns (1..=6, default 2)
+        #[arg(long, default_value_t = 2)]
+        cols: u32,
+        /// Number of vertical rows (1..=6, default 2)
+        #[arg(long, default_value_t = 2)]
+        rows: u32,
+        /// Rasterization DPI (72..=240, default 150)
+        #[arg(long, default_value_t = 150)]
+        dpi: u16,
+    },
+
+    /// Losslessly stamp vector header and/or footer text on every page of a PDF ({n}/{total})
+    PdfHeaderFooter {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Optional top header text (supports {n} and {total})
+        #[arg(long)]
+        header: Option<String>,
+        /// Optional bottom footer text (supports {n} and {total})
+        #[arg(long)]
+        footer: Option<String>,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2007,6 +2072,48 @@ fn run() {
                 }
             }
         }
+        Commands::PdfPoster {
+            input,
+            output,
+            cols,
+            rows,
+            dpi,
+        } => match wandel_core::tile_pdf_poster(&input, &output, cols, rows, dpi) {
+            Ok((tiles, bytes)) => println!(
+                "Tiled PDF into {} poster page(s) ({}x{}) -> {} ({:.1} KB)",
+                tiles,
+                cols,
+                rows,
+                output.display(),
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF poster tiling failed: {}", e);
+                std::process::exit(1);
+            }
+        },
+        Commands::PdfHeaderFooter {
+            input,
+            output,
+            header,
+            footer,
+        } => match wandel_core::stamp_pdf_header_footer(
+            &input,
+            &output,
+            header.as_deref(),
+            footer.as_deref(),
+        ) {
+            Ok((pages, bytes)) => println!(
+                "Stamped header/footer on {} page(s) -> {} ({:.1} KB)",
+                pages,
+                output.display(),
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF header/footer stamping failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2134,6 +2241,15 @@ fn run() {
             tint,
             stabilize,
             reframe_crop,
+            exposure,
+            shadows,
+            highlights,
+            video_fade,
+            auto_crop_black,
+            clarity,
+            grain,
+            pitch,
+            video_vignette,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2218,8 +2334,17 @@ fn run() {
             settings.image.saturation = saturation.clamp(-100.0, 100.0);
             settings.image.temperature = temperature.clamp(-100.0, 100.0);
             settings.image.tint = tint.clamp(-100.0, 100.0);
+            settings.image.exposure = exposure.clamp(-2.0, 2.0);
+            settings.image.shadows = shadows.clamp(-100.0, 100.0);
+            settings.image.highlights = highlights.clamp(-100.0, 100.0);
+            settings.image.clarity = clarity.clamp(-100.0, 100.0);
+            settings.image.grain_strength = grain.clamp(0.0, 1.0);
             settings.video.stabilize = stabilize;
             settings.video.reframe_crop = reframe_crop;
+            settings.video.video_fade = video_fade;
+            settings.video.auto_crop_black = auto_crop_black;
+            settings.video.audio_pitch_semitones = pitch.clamp(-12.0, 12.0);
+            settings.video.video_vignette = video_vignette;
             settings.image.corner_radius_percent = corner_radius.clamp(0.0, 50.0);
             if let Some(bg) = bg_hex {
                 settings.image.background_hex = Some(bg);

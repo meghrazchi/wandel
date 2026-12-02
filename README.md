@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v4.2](#whats-new-in-wandel-v42)
+- [What's New in Wandel v4.4](#whats-new-in-wandel-v44)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,12 +57,12 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v4.2
+## What's New in Wandel v4.4
 
-- **White Balance (Temperature & Tint) + Live RGB Channel Histogram:** Fine-tune cool/warm color temperature and green/magenta tint in pure Rust (`--temperature`, `--tint`), and switch the Before/After Compare histogram between **Luma** and **RGB** channels.
-- **Handheld Video Stabilization & Center-Crop Social Reframing:** Smooth shaky footage with one-click FFmpeg `deshake` (`--stabilize`) and choose between **Blur-Pad Fit** or edge-to-edge **Center-Crop Fill** (`--reframe-crop`) for `9:16`, `4:5`, `1:1`, and `16:9` exports.
-- **Pure-Rust PDF Page Size Normalizer (A4 / US Letter):** Unify mixed-size PDFs onto crisp, uniform A4 or US Letter pages (`wandel pdf-normalize` / MCP `normalize_size` / UI) alongside Saddle-Stitch **Booklet Imposition** (`wandel pdf-booklet`).
-- **Custom `.cube` 3D LUT Color Grading & Video Color Looks:** Import Adobe/DaVinci `.cube` 3D LUTs for both photos and videos (`--lut`) or apply 7 FFmpeg-native video color looks (`--video-filter`) and 22 parallel pure-Rust photo filters with a live strength slider.
+- **Analog Film Grain & Midtone Clarity:** Add organic monochrome film grain (`--grain`) and local micro-contrast clarity (`--clarity`) in pure Rust alongside Exposure EV, Shadows, Highlights, White Balance, and live **Luma / RGB** histograms.
+- **Lossless Vector PDF Headers & Footers:** Stamp crisp centered vector headers and footers with `{n}` and `{total}` page tokens (`wandel pdf-header-footer` / MCP `header_footer` / UI) without rasterizing selectable text, alongside Poster Tiling (`2x2` / `3x3`), A4/Letter Normalization, and Saddle-Stitch Booklets.
+- **Audio Pitch Shift & Video Vignette / Fades / Auto-Crop:** Shift audio pitch (`-12` to `+12` semitones, speed-independent via `--pitch`), apply cinematic video vignette (`--video-vignette`), smooth fade-in/out (`--video-fade`), black-bar auto-crop (`--auto-crop-black`), handheld stabilization (`--stabilize`), and center-crop reframing (`--reframe-crop`).
+- **Custom `.cube` 3D LUTs & 22 Parallel Photo Filters:** Import Adobe/DaVinci `.cube` 3D LUTs for both photos and videos (`--lut`), apply 7 FFmpeg-native video color looks (`--video-filter`), or preview 22 pure-Rust photo filters live with a strength slider.
 
 ---
 
@@ -233,7 +233,7 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 7-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.2.0`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.4.0`.
 
 ---
 

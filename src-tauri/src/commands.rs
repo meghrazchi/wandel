@@ -1064,6 +1064,42 @@ pub async fn normalize_pdf_pages(
 }
 
 #[tauri::command]
+pub async fn tile_pdf_poster(
+    path: String,
+    output_path: String,
+    cols: u32,
+    rows: u32,
+    dpi: Option<u16>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    let d = dpi.unwrap_or(150);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::tile_pdf_poster(&input, &out, cols, rows, d)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn stamp_pdf_header_footer(
+    path: String,
+    output_path: String,
+    header: Option<String>,
+    footer: Option<String>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::stamp_pdf_header_footer(&input, &out, header.as_deref(), footer.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

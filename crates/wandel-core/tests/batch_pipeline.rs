@@ -3084,3 +3084,192 @@ fn v42_white_balance_rgb_histogram_video_crop_and_pdf_normalize() {
     assert_eq!(w_pt, Some(595));
     assert_eq!(h_pt, Some(842));
 }
+
+#[test]
+fn v43_tone_recovery_video_fades_and_pdf_poster_tile() {
+    use image::Rgb;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{inspect_pdf, merge_images_to_pdf, tile_pdf_poster, PdfPageFit};
+
+    let dir = tempdir().unwrap();
+
+    // 1. Split dark/mid/bright test image (left=dark 30, mid=100, right=bright 230)
+    let tone_src = dir.path().join("tone_src.png");
+    let buf = ImageBuffer::from_fn(60, 20, |x, _| {
+        if x < 20 {
+            Rgba([30, 30, 30, 255])
+        } else if x < 40 {
+            Rgba([100, 100, 100, 255])
+        } else {
+            Rgba([230, 230, 230, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(buf).save(&tone_src).unwrap();
+
+    // +1.0 EV exposure roughly doubles midtone 100 -> ~200
+    let ev_out = dir.path().join("ev_plus1.png");
+    convert_image(
+        &tone_src,
+        &ev_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            exposure: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ev_mid = image::open(&ev_out).unwrap().to_rgba8().get_pixel(30, 10).0[0];
+    assert!((ev_mid as i32 - 200).abs() <= 3, "Expected ~200 at +1 EV, got {}", ev_mid);
+
+    // +80 shadows lifts dark (30 -> >85) while barely moving bright (230 -> ~231)
+    let sh_out = dir.path().join("shadows_lift.png");
+    convert_image(
+        &tone_src,
+        &sh_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            shadows: 80.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let sh_img = image::open(&sh_out).unwrap().to_rgba8();
+    let sh_dark = sh_img.get_pixel(10, 10).0[0];
+    let sh_bright = sh_img.get_pixel(50, 10).0[0];
+    assert!(sh_dark > 80 && sh_bright <= 235, "Shadows lift mismatch: dark={}, bright={}", sh_dark, sh_bright);
+
+    // -80 highlights pulls down bright (230 -> <175) while preserving dark (30 -> ~29)
+    let hi_out = dir.path().join("highlights_pull.png");
+    convert_image(
+        &tone_src,
+        &hi_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            highlights: -80.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let hi_img = image::open(&hi_out).unwrap().to_rgba8();
+    let hi_dark = hi_img.get_pixel(10, 10).0[0];
+    let hi_bright = hi_img.get_pixel(50, 10).0[0];
+    assert!(hi_bright < 180 && (hi_dark as i32 - 30).abs() <= 3, "Highlights pull mismatch: dark={}, bright={}", hi_dark, hi_bright);
+
+    // 2. Pure-Rust PDF Poster Tiler: 1-page PDF tiled 2x2 -> 4 printable poster pages
+    let poster_img = dir.path().join("poster_page.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(240, 240, Rgb([79, 70, 229])))
+        .save(&poster_img)
+        .unwrap();
+    let src_pdf = dir.path().join("poster_src.pdf");
+    merge_images_to_pdf(&[poster_img], &src_pdf, &ImageSettings::default(), PdfPageFit::FitToImage, None)
+        .unwrap();
+
+    let tiled_pdf = dir.path().join("poster_2x2.pdf");
+    let (tiles, bytes) = tile_pdf_poster(&src_pdf, &tiled_pdf, 2, 2, 96).unwrap();
+    assert_eq!(tiles, 4);
+    assert!(bytes > 0);
+    let (tile_pages, _, _, _) = inspect_pdf(&tiled_pdf);
+    assert_eq!(tile_pages, Some(4));
+}
+
+#[test]
+fn v44_clarity_film_grain_and_pdf_header_footer() {
+    use image::Rgb;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{inspect_pdf, merge_images_to_pdf, stamp_pdf_header_footer, PdfPageFit};
+
+    let dir = tempdir().unwrap();
+
+    // 1. Film Grain on flat gray -> introduces visible pixel variance while keeping mean ~128
+    let flat_src = dir.path().join("flat.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(40, 40, Rgba([128, 128, 128, 255])))
+        .save(&flat_src)
+        .unwrap();
+
+    let grain_out = dir.path().join("grain.png");
+    convert_image(
+        &flat_src,
+        &grain_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            grain_strength: 0.8,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let grain_img = image::open(&grain_out).unwrap().to_rgba8();
+    let mut sum = 0u64;
+    let mut diff_count = 0usize;
+    for px in grain_img.pixels() {
+        sum += u64::from(px[0]);
+        if (px[0] as i32 - 128).abs() >= 3 {
+            diff_count += 1;
+        }
+    }
+    let mean = sum as f64 / (40.0 * 40.0);
+    assert!((mean - 128.0).abs() < 6.0, "Grain shifted mean too much: {}", mean);
+    assert!(diff_count > 500, "Expected widespread film grain, got {} varied px", diff_count);
+
+    // 2. Clarity on high-contrast vertical edge -> boosts contrast right across the boundary
+    let edge_src = dir.path().join("edge.png");
+    let edge_buf = ImageBuffer::from_fn(40, 20, |x, _| {
+        if x < 20 {
+            Rgba([90, 90, 90, 255])
+        } else {
+            Rgba([160, 160, 160, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(edge_buf).save(&edge_src).unwrap();
+
+    let clarity_out = dir.path().join("clarity.png");
+    convert_image(
+        &edge_src,
+        &clarity_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            clarity: 80.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let cl_img = image::open(&clarity_out).unwrap().to_rgba8();
+    let left_edge = cl_img.get_pixel(19, 10).0[0];
+    let right_edge = cl_img.get_pixel(20, 10).0[0];
+    assert!(
+        left_edge < 90 && right_edge > 160,
+        "Expected clarity edge enhancement, got left={}, right={}",
+        left_edge,
+        right_edge
+    );
+
+    // 3. Lossless Vector PDF Header & Footer stamping on a 2-page PDF
+    let p1 = dir.path().join("p1.png");
+    let p2 = dir.path().join("p2.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([245, 245, 250])))
+        .save(&p1)
+        .unwrap();
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([240, 245, 255])))
+        .save(&p2)
+        .unwrap();
+    let src_pdf = dir.path().join("hf_src.pdf");
+    merge_images_to_pdf(&[p1, p2], &src_pdf, &ImageSettings::default(), PdfPageFit::A4, None)
+        .unwrap();
+
+    let hf_pdf = dir.path().join("hf_out.pdf");
+    let (pages, bytes) = stamp_pdf_header_footer(
+        &src_pdf,
+        &hf_pdf,
+        Some("Wandel Confidential"),
+        Some("Page {n} of {total}"),
+    )
+    .unwrap();
+    assert_eq!(pages, 2);
+    assert!(bytes > std::fs::metadata(&src_pdf).unwrap().len());
+    let (hf_count, _, _, _) = inspect_pdf(&hf_pdf);
+    assert_eq!(hf_count, Some(2));
+}

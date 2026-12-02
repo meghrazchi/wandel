@@ -667,6 +667,78 @@ export default function App() {
     }
   }, []);
 
+  const handlePosterTilePdf = useCallback(async (item: QueueItem) => {
+    const gridStr = window.prompt(
+      "Poster tile grid (cols x rows, e.g. 2x2 or 3x3):",
+      "2x2"
+    );
+    if (!gridStr) return;
+    const parts = gridStr.toLowerCase().split("x");
+    const cols = Math.min(6, Math.max(1, Number(parts[0]) || 2));
+    const rows = Math.min(6, Math.max(1, Number(parts[1]) || cols));
+
+    const dest = await save({
+      title: `Save ${cols}x${rows} Poster Tiled PDF`,
+      defaultPath: item.fileName.replace(/\.pdf$/i, `_poster_${cols}x${rows}.pdf`),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary(`Tiling PDF into ${cols}x${rows} printable poster pages...`);
+    try {
+      const [tiles, bytes] = await invoke<[number, number]>("tile_pdf_poster", {
+        path: item.path,
+        outputPath: dest,
+        cols,
+        rows,
+        dpi: 150,
+      });
+      setBatchSummary(
+        `Saved ${cols}x${rows} Poster PDF (${tiles} page${tiles === 1 ? "" : "s"}, ${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF poster tile failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleHeaderFooterPdf = useCallback(async (item: QueueItem) => {
+    const header = window.prompt(
+      "Top header text (optional; supports {n} and {total}):",
+      ""
+    );
+    if (header === null) return;
+    const footer = window.prompt(
+      "Bottom footer text (optional; supports {n} and {total}):",
+      "Page {n} of {total}"
+    );
+    if (footer === null) return;
+    if (!header.trim() && !footer.trim()) return;
+
+    const dest = await save({
+      title: "Save PDF with Header & Footer",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_hf.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Stamping vector header & footer onto PDF...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("stamp_pdf_header_footer", {
+        path: item.path,
+        outputPath: dest,
+        header: header.trim() || null,
+        footer: footer.trim() || null,
+      });
+      setBatchSummary(
+        `Stamped header/footer on ${pages} page${pages === 1 ? "" : "s"} (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF header/footer failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -2500,6 +2572,8 @@ export default function App() {
               onTwoUpPdf={handleTwoUpPdf}
               onBookletPdf={handleBookletPdf}
               onNormalizePdf={handleNormalizePdf}
+              onPosterTilePdf={handlePosterTilePdf}
+              onHeaderFooterPdf={handleHeaderFooterPdf}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}
