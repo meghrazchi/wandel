@@ -2382,6 +2382,53 @@ pub fn apply_text_watermark(
     Ok(DynamicImage::ImageRgba8(base_rgba))
 }
 
+/// Renders a positioned or diagonal-tiled text watermark onto a transparent RGBA PNG
+/// of size `width x height` using pure-Rust `resvg` + cached system fonts.
+/// Used by `video_engine` for 100% cross-platform video text watermarks (no `libfreetype` needed).
+pub fn render_text_watermark_png(
+    width: u32,
+    height: u32,
+    twm: &TextWatermarkSettings,
+    dest_png: &Path,
+) -> Result<()> {
+    let w = width.clamp(160, 3840);
+    let h = height.clamp(90, 2160);
+    let transparent = DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        w,
+        h,
+        image::Rgba([0, 0, 0, 0]),
+    ));
+    let stamped = apply_text_watermark(transparent, twm)?;
+    if let Some(parent) = dest_png.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    stamped
+        .save_with_format(dest_png, image::ImageFormat::Png)
+        .map_err(|e| WandelError::ImageEncode(format!("Video text watermark PNG error: {}", e)))?;
+    Ok(())
+}
+
+/// Rasterizes an `.svg` logo watermark to a high-res transparent PNG so FFmpeg `overlay`
+/// can composite SVG logos on any platform without needing `librsvg`.
+pub fn rasterize_svg_to_png(svg_path: &Path, max_edge_px: u32, dest_png: &Path) -> Result<()> {
+    let decoded = decode_image(
+        svg_path,
+        &ResizeMode::MaxDimensions {
+            width: Some(max_edge_px.clamp(128, 2048)),
+            height: Some(max_edge_px.clamp(128, 2048)),
+        },
+        false,
+        None,
+    )?;
+    if let Some(parent) = dest_png.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    decoded
+        .save_with_format(dest_png, image::ImageFormat::Png)
+        .map_err(|e| WandelError::ImageEncode(format!("SVG logo rasterize error: {}", e)))?;
+    Ok(())
+}
+
 /// Converts and writes a single image from `input` to `output` according to `settings`.
 pub fn convert_image(
     input: &Path,

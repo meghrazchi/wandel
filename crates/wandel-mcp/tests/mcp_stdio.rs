@@ -558,6 +558,9 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "audioPitchSemitones",
         "videoVignette",
         "audioEq",
+        "videoTextWatermark",
+        "watermarkStartSecs",
+        "watermarkEndSecs",
         "replaceBgImage",
     ] {
         assert!(

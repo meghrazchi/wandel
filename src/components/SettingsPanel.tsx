@@ -253,7 +253,8 @@ export function SettingsPanel({
     (vid.fadeOutSecs != null ? 1 : 0) +
     (vid.subtitlePath ? 1 : 0) +
     (vid.replaceAudioPath ? 1 : 0) +
-    (vid.watermark ? 1 : 0);
+    (vid.watermark ? 1 : 0) +
+    (vid.textWatermark ? 1 : 0);
 
   const outputCount =
     (settings.output.outputDir ? 1 : 0) +
@@ -320,6 +321,17 @@ export function SettingsPanel({
       : [
           ...(vid.remuxOnly
             ? [{ label: "Fast Remux", clear: () => updateVideo({ remuxOnly: false }) }]
+            : []),
+          ...(vid.watermark
+            ? [{ label: "Video Logo WM", clear: () => updateVideo({ watermark: null }) }]
+            : []),
+          ...(vid.textWatermark
+            ? [
+                {
+                  label: vid.textWatermark.tiled ? "Video Tiled WM" : "Video Text WM",
+                  clear: () => updateVideo({ textWatermark: null }),
+                },
+              ]
             : []),
           ...(vid.aspectReframe !== "none"
             ? [{ label: `Reframe ${vid.aspectReframe}`, clear: () => updateVideo({ aspectReframe: "none" }) }]
@@ -2251,6 +2263,124 @@ export function SettingsPanel({
                           })
                         }
                       />
+                    )}
+
+                    {/* Video Text / Diagonal Tiled Watermark */}
+                    <div className="pt-1 space-y-1.5">
+                      <input
+                        type="text"
+                        disabled={disabled}
+                        placeholder="Add video text watermark (e.g. © 2026 Wandel)..."
+                        value={vid.textWatermark?.text ?? ""}
+                        onChange={(e) => {
+                          const txt = e.target.value;
+                          if (!txt) {
+                            updateVideo({ textWatermark: null });
+                          } else {
+                            updateVideo({
+                              textWatermark: vid.textWatermark
+                                ? { ...vid.textWatermark, text: txt }
+                                : {
+                                    text: txt,
+                                    fontSizePercent: 4.5,
+                                    color: "#ffffff",
+                                    opacity: 0.85,
+                                    marginPx: 24,
+                                    position: "bottom_right",
+                                    tiled: false,
+                                  },
+                            });
+                          }
+                        }}
+                        className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-900"
+                      />
+                      {vid.textWatermark && (
+                        <div className="space-y-1.5">
+                          <WatermarkControls
+                            position={vid.textWatermark.position}
+                            sizePercent={vid.textWatermark.fontSizePercent}
+                            sizeLabel="Font Size"
+                            sizeMin={1.5}
+                            sizeMax={18}
+                            sizeStep={0.5}
+                            opacity={vid.textWatermark.opacity}
+                            marginPx={vid.textWatermark.marginPx}
+                            customX={vid.textWatermark.customX}
+                            customY={vid.textWatermark.customY}
+                            color={vid.textWatermark.color}
+                            disabled={disabled}
+                            onChange={(patch) =>
+                              updateVideo({
+                                textWatermark: {
+                                  ...vid.textWatermark!,
+                                  ...(patch.position !== undefined ? { position: patch.position } : {}),
+                                  ...(patch.sizePercent !== undefined ? { fontSizePercent: patch.sizePercent } : {}),
+                                  ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
+                                  ...(patch.marginPx !== undefined ? { marginPx: patch.marginPx } : {}),
+                                  ...(patch.customX !== undefined ? { customX: patch.customX } : {}),
+                                  ...(patch.customY !== undefined ? { customY: patch.customY } : {}),
+                                  ...(patch.color !== undefined ? { color: patch.color } : {}),
+                                },
+                              })
+                            }
+                          />
+                          <label className="flex items-center gap-2 text-[11px] text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(vid.textWatermark.tiled)}
+                              disabled={disabled}
+                              onChange={(e) =>
+                                updateVideo({
+                                  textWatermark: {
+                                    ...vid.textWatermark!,
+                                    tiled: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="h-3.5 w-3.5 accent-indigo-600"
+                            />
+                            Tile watermark diagonally across entire video
+                          </label>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Optional Video Watermark Time Window */}
+                    {(vid.watermark || vid.textWatermark) && (
+                      <div className="grid grid-cols-2 gap-1.5 pt-1">
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          disabled={disabled}
+                          placeholder="Show From (s)"
+                          value={vid.watermarkStartSecs ?? ""}
+                          onChange={(e) =>
+                            updateVideo({
+                              watermarkStartSecs: e.target.value
+                                ? Number(e.target.value)
+                                : null,
+                            })
+                          }
+                          className="rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] dark:border-zinc-800 dark:bg-zinc-900"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.5}
+                          disabled={disabled}
+                          placeholder="Hide After (s)"
+                          value={vid.watermarkEndSecs ?? ""}
+                          onChange={(e) =>
+                            updateVideo({
+                              watermarkEndSecs: e.target.value
+                                ? Number(e.target.value)
+                                : null,
+                            })
+                          }
+                          className="rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] dark:border-zinc-800 dark:bg-zinc-900"
+                        />
+                      </div>
                     )}
                   </div>
                 </>

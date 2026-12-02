@@ -263,6 +263,24 @@ pub fn tool_definitions() -> Value {
                         },
                         "required": ["imagePath"]
                     },
+                    "videoTextWatermark": {
+                        "type": "object",
+                        "description": "Optional positioned or diagonal-tiled text watermark overlay for videos (rendered via pure-Rust SVG).",
+                        "properties": {
+                            "text": { "type": "string" },
+                            "fontSizePercent": { "type": "number", "minimum": 1.5, "maximum": 20.0, "default": 4.5 },
+                            "color": { "type": "string", "default": "#ffffff" },
+                            "opacity": { "type": "number", "minimum": 0.1, "maximum": 1.0, "default": 0.85 },
+                            "marginPx": { "type": "integer", "minimum": 0, "default": 24 },
+                            "position": { "type": "string", "enum": ["top_left", "top_center", "top_right", "middle_left", "center", "middle_right", "bottom_left", "bottom_center", "bottom_right", "custom"], "default": "bottom_right" },
+                            "tiled": { "type": "boolean", "default": false },
+                            "customX": { "type": "number", "minimum": 0, "maximum": 1 },
+                            "customY": { "type": "number", "minimum": 0, "maximum": 1 }
+                        },
+                        "required": ["text"]
+                    },
+                    "watermarkStartSecs": { "type": "number", "minimum": 0, "description": "Optional start time in seconds when video watermark(s) appear." },
+                    "watermarkEndSecs": { "type": "number", "minimum": 0, "description": "Optional end time in seconds when video watermark(s) disappear." },
                     "trimStart": { "type": "number", "minimum": 0 },
                     "trimEnd": { "type": "number", "minimum": 0 },
                     "speed": { "type": "number", "minimum": 0.25, "maximum": 4.0, "default": 1.0 },

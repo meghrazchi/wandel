@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v4.5](#whats-new-in-wandel-v45)
+- [What's New in Wandel v4.6](#whats-new-in-wandel-v46)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,12 +57,12 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v4.5
+## What's New in Wandel v4.6
 
+- **Video Watermark Studio (Logo, Text & Diagonal Tiled + Live Drag-to-Place):** Stamp PNG/SVG logos, positioned text, or diagonal repeating tiled watermarks onto videos with 100% cross-platform pure-Rust rendering, optional **Show From / Hide After (s)** time windows (`--watermark-start`, `--watermark-end`), and live drag-to-place positioning directly on the playing video in the Preview modal.
 - **Cinematic Split-Toning & Hue Shift:** Independently tint shadows and highlights (`--split-tone`) and rotate colors cleanly in HSL space (`--hue`) in pure Rust, alongside Analog Film Grain (`--grain`), Clarity (`--clarity`), Exposure/Shadows/Highlights, White Balance, and live **Luma / RGB** histograms.
 - **True `DeviceGray` Print-Saver PDF:** Convert color PDFs into crisp, dramatically smaller 8-bit grayscale PDFs (`wandel pdf-grayscale` / MCP `grayscale` / UI), alongside Lossless Vector Headers & Footers (`{n}/{total}`), Poster Tiling (`2x2` / `3x3`), A4/Letter Normalization, and Saddle-Stitch Booklets.
 - **Studio Audio EQ Presets & Video Vertical Flip:** Apply one-click EQ curves (*Podcast, Bass+, Treble+, Phone* via `--audio-eq`), speed-independent pitch shifting (`--pitch`), video vertical flip (`--flip-v`), vignette (`--video-vignette`), smooth fades, black-bar auto-crop, and handheld stabilization.
-- **Custom `.cube` 3D LUTs & 22 Parallel Photo Filters:** Import Adobe/DaVinci `.cube` 3D LUTs for both photos and videos (`--lut`), apply 7 FFmpeg-native video color looks (`--video-filter`), or preview 22 pure-Rust photo filters live with a strength slider.
 
 ---
 
@@ -233,7 +233,7 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 7-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.5.0`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.6.0`.
 
 ---
 

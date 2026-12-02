@@ -694,6 +694,15 @@ pub struct VideoSettings {
     /// Optional PNG/SVG logo watermark overlay for videos
     #[serde(default)]
     pub watermark: Option<WatermarkSettings>,
+    /// Optional text or diagonal tiled watermark overlay for videos (rendered via pure-Rust SVG)
+    #[serde(default)]
+    pub text_watermark: Option<TextWatermarkSettings>,
+    /// Optional start time (seconds) when video watermark(s) become visible
+    #[serde(default)]
+    pub watermark_start_secs: Option<f64>,
+    /// Optional end time (seconds) when video watermark(s) stop being visible
+    #[serde(default)]
+    pub watermark_end_secs: Option<f64>,
     /// Optional audio fade-in duration in seconds
     #[serde(default)]
     pub fade_in_secs: Option<f32>,
@@ -785,6 +794,9 @@ impl Default for VideoSettings {
             subtitle_path: None,
             replace_audio_path: None,
             watermark: None,
+            text_watermark: None,
+            watermark_start_secs: None,
+            watermark_end_secs: None,
             fade_in_secs: None,
             fade_out_secs: None,
             trim_silence: false,

@@ -283,6 +283,9 @@ export interface VideoSettings {
   subtitlePath: string | null;
   replaceAudioPath: string | null;
   watermark: WatermarkSettings | null;
+  textWatermark?: TextWatermarkSettings | null;
+  watermarkStartSecs?: number | null;
+  watermarkEndSecs?: number | null;
   fadeInSecs: number | null;
   fadeOutSecs: number | null;
   trimSilence: boolean;
@@ -590,6 +593,9 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     subtitlePath: null,
     replaceAudioPath: null,
     watermark: null,
+    textWatermark: null,
+    watermarkStartSecs: null,
+    watermarkEndSecs: null,
     fadeInSecs: null,
     fadeOutSecs: null,
     trimSilence: false,

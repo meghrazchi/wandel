@@ -2752,6 +2752,37 @@ export default function App() {
           item={previewItem}
           trimStartSecs={settings.video.trimStartSecs}
           trimEndSecs={settings.video.trimEndSecs}
+          videoWatermark={settings.video.watermark}
+          videoTextWatermark={settings.video.textWatermark}
+          watermarkStartSecs={settings.video.watermarkStartSecs}
+          watermarkEndSecs={settings.video.watermarkEndSecs}
+          onUpdateWatermarkPos={(kind, x, y) =>
+            setSettings((prev) => ({
+              ...prev,
+              video:
+                kind === "logo" && prev.video.watermark
+                  ? {
+                      ...prev.video,
+                      watermark: {
+                        ...prev.video.watermark,
+                        position: "custom",
+                        customX: x,
+                        customY: y,
+                      },
+                    }
+                  : kind === "text" && prev.video.textWatermark
+                  ? {
+                      ...prev.video,
+                      textWatermark: {
+                        ...prev.video.textWatermark,
+                        position: "custom",
+                        customX: x,
+                        customY: y,
+                      },
+                    }
+                  : prev.video,
+            }))
+          }
           onApplyTrim={(start, end) =>
             setSettings((prev) => ({
               ...prev,

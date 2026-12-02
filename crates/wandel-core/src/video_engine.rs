@@ -249,6 +249,16 @@ fn extract_video_thumbnail(path: &Path, ffmpeg: &Path) -> Option<String> {
     }
 }
 
+struct TempFileGuard(Vec<PathBuf>);
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        for p in &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// Converts a video or extracts audio using FFmpeg, streaming live progress `0.0..=100.0`.
 #[allow(clippy::too_many_arguments)]
 pub fn convert_video<F>(
@@ -289,6 +299,66 @@ where
         );
     }
 
+    let mut temp_guard = TempFileGuard(Vec::new());
+    let unique_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    let is_regular_video = matches!(
+        settings.target,
+        VideoTarget::Video(fmt) if !matches!(fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp)
+    );
+
+    // Rasterize SVG logo watermarks to a crisp temp PNG for universal FFmpeg compatibility
+    let mut logo_wm_override: Option<PathBuf> = None;
+    if is_regular_video {
+        if let Some(ref wm) = settings.watermark {
+            if wm.image_path.is_file()
+                && wm
+                    .image_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+            {
+                let tmp_svg_png = std::env::temp_dir().join(format!(
+                    "wandel_vid_logo_{}_{}.png",
+                    std::process::id(),
+                    unique_ns
+                ));
+                crate::image_engine::rasterize_svg_to_png(&wm.image_path, 1024, &tmp_svg_png)?;
+                temp_guard.0.push(tmp_svg_png.clone());
+                logo_wm_override = Some(tmp_svg_png);
+            }
+        }
+    }
+
+    // Render text / diagonal tiled video watermark to a transparent RGBA PNG via pure-Rust resvg
+    let mut text_wm_png: Option<PathBuf> = None;
+    if is_regular_video {
+        if let Some(ref twm) = settings.text_watermark {
+            if !twm.text.trim().is_empty() {
+                let (canvas_w, canvas_h) = settings
+                    .aspect_reframe
+                    .target_dimensions()
+                    .unwrap_or((1280, 720));
+                let tmp_txt_png = std::env::temp_dir().join(format!(
+                    "wandel_vid_twm_{}_{}.png",
+                    std::process::id(),
+                    unique_ns
+                ));
+                crate::image_engine::render_text_watermark_png(
+                    canvas_w,
+                    canvas_h,
+                    twm,
+                    &tmp_txt_png,
+                )?;
+                temp_guard.0.push(tmp_txt_png.clone());
+                text_wm_png = Some(tmp_txt_png);
+            }
+        }
+    }
+
     let auto_crop_filter = if settings.auto_crop_black
         && !settings.remux_only
         && matches!(settings.target, VideoTarget::Video(_))
@@ -311,6 +381,8 @@ where
         want_hw,
         threads,
         auto_crop_filter.as_deref(),
+        logo_wm_override.as_deref(),
+        text_wm_png.as_deref(),
     );
 
     let first_attempt = run_ffmpeg_with_progress(
@@ -342,6 +414,8 @@ where
                 false,
                 threads,
                 auto_crop_filter.as_deref(),
+                logo_wm_override.as_deref(),
+                text_wm_png.as_deref(),
             );
             run_ffmpeg_with_progress(
                 ffmpeg_path,
@@ -511,6 +585,8 @@ fn build_ffmpeg_args(
     use_hw: bool,
     threads: usize,
     auto_crop_filter: Option<&str>,
+    logo_wm_override: Option<&Path>,
+    text_wm_png: Option<&Path>,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-y".into(),
@@ -537,10 +613,13 @@ fn build_ffmpeg_args(
             .watermark
             .as_ref()
             .is_some_and(|w| w.image_path.is_file());
+    let has_text_watermark = matches!(settings.target, VideoTarget::Video(_))
+        && text_wm_png.is_some_and(|p| p.is_file());
 
     let mut next_input_idx = 1usize;
     let mut replace_audio_idx = None;
     let mut wm_input_idx = None;
+    let mut twm_input_idx = None;
 
     if let Some(audio_path) = settings.replace_audio_path.as_ref().filter(|p| p.is_file()) {
         args.extend(["-i".into(), audio_path.to_string_lossy().into_owned()]);
@@ -550,13 +629,23 @@ fn build_ffmpeg_args(
 
     if has_watermark {
         if let Some(wm) = &settings.watermark {
-            args.extend(["-i".into(), wm.image_path.to_string_lossy().into_owned()]);
+            let wm_path = logo_wm_override.unwrap_or(wm.image_path.as_path());
+            args.extend(["-i".into(), wm_path.to_string_lossy().into_owned()]);
             wm_input_idx = Some(next_input_idx);
+            next_input_idx += 1;
+        }
+    }
+
+    if has_text_watermark {
+        if let Some(tp) = text_wm_png {
+            args.extend(["-i".into(), tp.to_string_lossy().into_owned()]);
+            twm_input_idx = Some(next_input_idx);
         }
     }
 
     let uses_filter_complex = matches!(settings.target, VideoTarget::Video(fmt) if !matches!(fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp))
         && (wm_input_idx.is_some()
+            || twm_input_idx.is_some()
             || settings.aspect_reframe != VideoAspectReframe::None
             || settings.playback_mode == VideoPlaybackMode::Boomerang);
 
@@ -801,9 +890,21 @@ fn build_ffmpeg_args(
             let has_reframe = settings.aspect_reframe != VideoAspectReframe::None;
             let has_boomerang = settings.playback_mode == VideoPlaybackMode::Boomerang;
 
-            if has_reframe || has_boomerang || wm_input_idx.is_some() {
+            if has_reframe || has_boomerang || wm_input_idx.is_some() || twm_input_idx.is_some() {
                 let mut stages: Vec<String> = Vec::new();
                 let mut cur = "[0:v]".to_string();
+
+                let wm_enable = match (
+                    settings.watermark_start_secs.filter(|&s| s >= 0.0),
+                    settings.watermark_end_secs.filter(|&e| e > 0.0),
+                ) {
+                    (Some(s), Some(e)) if e > s => {
+                        format!(":enable='between(t,{:.3},{:.3})'", s, e)
+                    }
+                    (Some(s), _) => format!(":enable='gte(t,{:.3})'", s),
+                    (None, Some(e)) => format!(":enable='lte(t,{:.3})'", e),
+                    _ => String::new(),
+                };
 
                 if !vfilters.is_empty() {
                     stages.push(format!("{}{}[vpre]", cur, vfilters.join(",")));
@@ -870,15 +971,26 @@ fn build_ffmpeg_args(
                     let scale_frac = (wm.scale_percent.clamp(3.0, 80.0) / 100.0).max(0.03);
                     let opacity = wm.opacity.clamp(0.1, 1.0);
                     stages.push(format!(
-                        "[{wm}:v]format=rgba,colorchannelmixer=aa={op:.2}[wma];[wma]{cur}scale2ref=w=iw*{sf:.3}:h=-1[wmr][bref];[bref][wmr]overlay={ox}:{oy}[vwm]",
+                        "[{wm}:v]format=rgba,colorchannelmixer=aa={op:.2}[wma];[wma]{cur}scale2ref=w=iw*{sf:.3}:h=-1[wmr][bref];[bref][wmr]overlay={ox}:{oy}{en}[vwm]",
                         wm = wm_idx,
                         op = opacity,
                         cur = cur,
                         sf = scale_frac,
                         ox = ox,
                         oy = oy,
+                        en = wm_enable,
                     ));
                     cur = "[vwm]".to_string();
+                }
+
+                if let Some(twm_idx) = twm_input_idx {
+                    stages.push(format!(
+                        "[{twm}:v]{cur}scale2ref=w=iw:h=ih[twmr][tbref];[tbref][twmr]overlay=0:0{en}[vtwm]",
+                        twm = twm_idx,
+                        cur = cur,
+                        en = wm_enable,
+                    ));
+                    cur = "[vtwm]".to_string();
                 }
 
                 if has_boomerang {
@@ -966,6 +1078,7 @@ fn build_ffmpeg_args(
                 && !has_reframe
                 && !has_boomerang
                 && wm_input_idx.is_none()
+                && twm_input_idx.is_none()
                 && matches!(
                     video_fmt,
                     VideoFormat::Mp4H264

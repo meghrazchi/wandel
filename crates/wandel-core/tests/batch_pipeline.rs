@@ -3584,3 +3584,107 @@ fn v45_hue_split_tone_audio_eq_and_grayscale_pdf() {
     let (gray_count, _, _, _) = inspect_pdf(&gray_pdf);
     assert_eq!(gray_count, Some(2));
 }
+
+#[test]
+fn v46_video_text_tiled_and_timed_watermark() {
+    use std::sync::atomic::AtomicBool;
+    use wandel_core::video_engine::convert_video;
+    use wandel_core::{
+        probe_hardware, render_text_watermark_png, TextWatermarkSettings, VideoSettings,
+        WatermarkPosition,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Render single-position text watermark PNG and verify non-zero alpha pixels
+    let single_png = dir.path().join("wm_single.png");
+    let twm = TextWatermarkSettings {
+        text: "Wandel Studio".into(),
+        font_size_percent: 6.0,
+        color: "#ffffff".into(),
+        opacity: 0.9,
+        margin_px: 16,
+        position: WatermarkPosition::BottomRight,
+        tiled: false,
+        custom_x: None,
+        custom_y: None,
+    };
+    render_text_watermark_png(640, 360, &twm, &single_png).unwrap();
+    let single_img = image::open(&single_png).unwrap().to_rgba8();
+    assert_eq!(single_img.dimensions(), (640, 360));
+    assert!(
+        single_img.pixels().any(|p| p[3] > 20),
+        "Expected visible text watermark pixels"
+    );
+
+    // 2. Render diagonal tiled text watermark PNG
+    let tiled_png = dir.path().join("wm_tiled.png");
+    let mut tiled_twm = twm.clone();
+    tiled_twm.tiled = true;
+    render_text_watermark_png(640, 360, &tiled_twm, &tiled_png).unwrap();
+    let tiled_img = image::open(&tiled_png).unwrap().to_rgba8();
+    assert!(
+        tiled_img.pixels().any(|p| p[3] > 20),
+        "Expected visible tiled text watermark pixels"
+    );
+
+    // 3. End-to-end FFmpeg video test with timed text watermark (0.2s..=1.0s) if FFmpeg is installed
+    let ffmpeg = if std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok()
+    {
+        Some(std::path::PathBuf::from("ffmpeg"))
+    } else {
+        None
+    };
+    if let Some(ffmpeg_path) = ffmpeg {
+        let src_mp4 = dir.path().join("src.mp4");
+        let gen = std::process::Command::new(&ffmpeg_path)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=1.2:size=320x240:rate=15",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&src_mp4)
+            .status();
+        if gen.map(|s| s.success()).unwrap_or(false) {
+            let out_mp4 = dir.path().join("watermarked.mp4");
+            let hw = probe_hardware(Some(&ffmpeg_path), None);
+            let cancel = AtomicBool::new(false);
+            let settings = VideoSettings {
+                use_hardware_accel: false,
+                text_watermark: Some(twm),
+                watermark_start_secs: Some(0.2),
+                watermark_end_secs: Some(1.0),
+                ..Default::default()
+            };
+            let bytes = convert_video(
+                &src_mp4,
+                &out_mp4,
+                &settings,
+                Some(1.2),
+                &hw,
+                &ffmpeg_path,
+                2,
+                &cancel,
+                |_| {},
+            )
+            .unwrap();
+            assert!(
+                bytes > 1000,
+                "Expected valid watermarked MP4, got {} bytes",
+                bytes
+            );
+        }
+    }
+}

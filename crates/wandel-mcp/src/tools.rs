@@ -805,6 +805,40 @@ where
             Err(e) => return ToolCallOutcome::err(e),
         }
     }
+    if let Some(vtwm) = args.get("videoTextWatermark").and_then(|v| v.as_object()) {
+        if let Some(text) = vtwm.get("text").and_then(|v| v.as_str()) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                let pos = parse_watermark_pos(vtwm.get("position").and_then(|v| v.as_str()));
+                settings.video.text_watermark = Some(TextWatermarkSettings {
+                    text: trimmed.to_string(),
+                    font_size_percent: vtwm
+                        .get("fontSizePercent")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(4.5) as f32,
+                    color: vtwm
+                        .get("color")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("#ffffff")
+                        .to_string(),
+                    opacity: vtwm.get("opacity").and_then(|v| v.as_f64()).unwrap_or(0.85) as f32,
+                    margin_px: vtwm.get("marginPx").and_then(|v| v.as_u64()).unwrap_or(24) as u32,
+                    position: pos,
+                    tiled: vtwm.get("tiled").and_then(|v| v.as_bool()).unwrap_or(false),
+                    custom_x: vtwm
+                        .get("customX")
+                        .and_then(|v| v.as_f64())
+                        .map(|v| v as f32),
+                    custom_y: vtwm
+                        .get("customY")
+                        .and_then(|v| v.as_f64())
+                        .map(|v| v as f32),
+                });
+            }
+        }
+    }
+    settings.video.watermark_start_secs = args.get("watermarkStartSecs").and_then(|v| v.as_f64());
+    settings.video.watermark_end_secs = args.get("watermarkEndSecs").and_then(|v| v.as_f64());
     settings.video.trim_start_secs = args.get("trimStart").and_then(|v| v.as_f64());
     settings.video.trim_end_secs = args.get("trimEnd").and_then(|v| v.as_f64());
     if let Some(sp) = args.get("speed").and_then(|v| v.as_f64()) {

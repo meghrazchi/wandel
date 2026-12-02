@@ -403,6 +403,14 @@ enum Commands {
         #[arg(long)]
         audio_eq: Option<String>,
 
+        /// Optional start time in seconds when video watermark(s) appear
+        #[arg(long)]
+        watermark_start: Option<f64>,
+
+        /// Optional end time in seconds when video watermark(s) disappear
+        #[arg(long)]
+        watermark_end: Option<f64>,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -2290,6 +2298,8 @@ fn run() {
             hue,
             split_tone,
             audio_eq,
+            watermark_start,
+            watermark_end,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2461,7 +2471,7 @@ fn run() {
                 settings.video.watermark = Some(wm);
             }
             if let Some(twm_text) = text_watermark {
-                settings.image.text_watermark = Some(wandel_core::TextWatermarkSettings {
+                let twm = wandel_core::TextWatermarkSettings {
                     text: twm_text,
                     font_size_percent: watermark_size.unwrap_or(4.5).clamp(1.5, 20.0),
                     color: watermark_color,
@@ -2471,8 +2481,12 @@ fn run() {
                     tiled: tiled_watermark,
                     custom_x: watermark_x,
                     custom_y: watermark_y,
-                });
+                };
+                settings.image.text_watermark = Some(twm.clone());
+                settings.video.text_watermark = Some(twm);
             }
+            settings.video.watermark_start_secs = watermark_start;
+            settings.video.watermark_end_secs = watermark_end;
             if let Some(duo) = duotone {
                 if let Some((dark, light)) = duo.split_once(',') {
                     settings.image.duotone =

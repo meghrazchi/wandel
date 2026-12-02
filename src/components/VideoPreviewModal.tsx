@@ -1,28 +1,83 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Camera, Check, Pause, Play, RotateCcw, Scissors, X } from "lucide-react";
-import { QueueItem, formatDuration } from "../types";
+import { Camera, Check, Move, Pause, Play, RotateCcw, Scissors, X } from "lucide-react";
+import {
+  QueueItem,
+  TextWatermarkSettings,
+  WatermarkPosition,
+  WatermarkSettings,
+  formatDuration,
+} from "../types";
 
 interface VideoPreviewModalProps {
   item: QueueItem;
   trimStartSecs: number | null;
   trimEndSecs: number | null;
+  videoWatermark?: WatermarkSettings | null;
+  videoTextWatermark?: TextWatermarkSettings | null;
+  watermarkStartSecs?: number | null;
+  watermarkEndSecs?: number | null;
+  onUpdateWatermarkPos?: (kind: "logo" | "text", x: number, y: number) => void;
   onApplyTrim: (start: number | null, end: number | null) => void;
   onClose: () => void;
+}
+
+function positionToPercent(
+  pos: WatermarkPosition,
+  customX?: number | null,
+  customY?: number | null
+): { left: string; top: string; transform: string } {
+  switch (pos) {
+    case "top_left":
+      return { left: "4%", top: "5%", transform: "translate(0%, 0%)" };
+    case "top_center":
+      return { left: "50%", top: "5%", transform: "translate(-50%, 0%)" };
+    case "top_right":
+      return { left: "96%", top: "5%", transform: "translate(-100%, 0%)" };
+    case "middle_left":
+      return { left: "4%", top: "50%", transform: "translate(0%, -50%)" };
+    case "center":
+      return { left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
+    case "middle_right":
+      return { left: "96%", top: "50%", transform: "translate(-100%, -50%)" };
+    case "bottom_left":
+      return { left: "4%", top: "95%", transform: "translate(0%, -100%)" };
+    case "bottom_center":
+      return { left: "50%", top: "95%", transform: "translate(-50%, -100%)" };
+    case "bottom_right":
+      return { left: "96%", top: "95%", transform: "translate(-100%, -100%)" };
+    case "custom": {
+      const nx = Math.min(1, Math.max(0, customX ?? 0.5)) * 100;
+      const ny = Math.min(1, Math.max(0, customY ?? 0.5)) * 100;
+      return {
+        left: `${nx.toFixed(1)}%`,
+        top: `${ny.toFixed(1)}%`,
+        transform: `translate(-${nx.toFixed(1)}%, -${ny.toFixed(1)}%)`,
+      };
+    }
+  }
 }
 
 export function VideoPreviewModal({
   item,
   trimStartSecs,
   trimEndSecs,
+  videoWatermark,
+  videoTextWatermark,
+  watermarkStartSecs,
+  watermarkEndSecs,
+  onUpdateWatermarkPos,
   onApplyTrim,
   onClose,
 }: VideoPreviewModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const draggingWmRef = useRef(false);
   const [duration, setDuration] = useState<number>(item.durationSecs ?? 0);
   const [currentTime, setCurrentTime] = useState<number>(trimStartSecs ?? 0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [dragWmMode, setDragWmMode] = useState(false);
   const [start, setStart] = useState<number>(trimStartSecs ?? 0);
   const [end, setEnd] = useState<number>(
     trimEndSecs ?? item.durationSecs ?? 0
@@ -128,6 +183,21 @@ export function VideoPreviewModal({
                 {snapshotStatus}
               </span>
             )}
+            {(videoWatermark || (videoTextWatermark && !videoTextWatermark.tiled)) &&
+              onUpdateWatermarkPos && (
+                <button
+                  type="button"
+                  onClick={() => setDragWmMode((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                    dragWmMode
+                      ? "border-indigo-500 bg-indigo-600 text-white"
+                      : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  <Move className="h-3.5 w-3.5" />
+                  {dragWmMode ? "Dragging Watermark" : "Drag Watermark"}
+                </button>
+              )}
             <button
               type="button"
               onClick={handleCaptureFrame}
@@ -146,17 +216,115 @@ export function VideoPreviewModal({
           </div>
         </div>
 
-        {/* Video Player */}
+        {/* Video Player with Live Watermark Overlay */}
         <div className="flex flex-1 items-center justify-center bg-black p-4 min-h-[300px]">
-          <video
-            ref={videoRef}
-            src={srcUrl}
-            onLoadedMetadata={handleLoadedMetadata}
-            onTimeUpdate={handleTimeUpdate}
-            onEnded={() => setIsPlaying(false)}
-            onClick={togglePlay}
-            className="max-h-[54vh] max-w-full rounded-lg cursor-pointer"
-          />
+          <div
+            ref={stageRef}
+            className="relative inline-flex max-h-[54vh] max-w-full overflow-hidden rounded-lg select-none"
+            onPointerDown={(e) => {
+              if (!dragWmMode || !onUpdateWatermarkPos || !stageRef.current) return;
+              e.preventDefault();
+              draggingWmRef.current = true;
+              const rect = stageRef.current.getBoundingClientRect();
+              const nx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+              const ny = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+              const targetKind = videoWatermark ? "logo" : "text";
+              onUpdateWatermarkPos(targetKind, nx, ny);
+            }}
+            onPointerMove={(e) => {
+              if (!draggingWmRef.current || !onUpdateWatermarkPos || !stageRef.current) return;
+              const rect = stageRef.current.getBoundingClientRect();
+              const nx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+              const ny = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+              const targetKind = videoWatermark ? "logo" : "text";
+              onUpdateWatermarkPos(targetKind, nx, ny);
+            }}
+            onPointerUp={() => {
+              draggingWmRef.current = false;
+            }}
+            onPointerLeave={() => {
+              draggingWmRef.current = false;
+            }}
+          >
+            <video
+              ref={videoRef}
+              src={srcUrl}
+              onLoadedMetadata={handleLoadedMetadata}
+              onTimeUpdate={handleTimeUpdate}
+              onEnded={() => setIsPlaying(false)}
+              onClick={dragWmMode ? undefined : togglePlay}
+              className={`max-h-[54vh] max-w-full rounded-lg ${
+                dragWmMode ? "cursor-crosshair" : "cursor-pointer"
+              }`}
+            />
+            {(() => {
+              const wmVisible =
+                (watermarkStartSecs == null || currentTime >= watermarkStartSecs) &&
+                (watermarkEndSecs == null || currentTime <= watermarkEndSecs);
+              if (!wmVisible) return null;
+              return (
+                <>
+                  {videoWatermark && (
+                    <img
+                      src={convertFileSrc(videoWatermark.imagePath)}
+                      alt="Video logo watermark"
+                      draggable={false}
+                      style={{
+                        position: "absolute",
+                        width: `${Math.min(80, Math.max(3, videoWatermark.scalePercent))}%`,
+                        opacity: videoWatermark.opacity,
+                        pointerEvents: "none",
+                        ...positionToPercent(
+                          videoWatermark.position,
+                          videoWatermark.customX,
+                          videoWatermark.customY
+                        ),
+                      }}
+                    />
+                  )}
+                  {videoTextWatermark && videoTextWatermark.text.trim() && (
+                    videoTextWatermark.tiled ? (
+                      <div
+                        className="pointer-events-none absolute inset-0 flex flex-wrap items-center justify-around gap-8 overflow-hidden -rotate-30 scale-125"
+                        style={{
+                          color: videoTextWatermark.color,
+                          opacity: videoTextWatermark.opacity * 0.55,
+                        }}
+                      >
+                        {Array.from({ length: 12 }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            className="whitespace-nowrap font-bold"
+                            style={{
+                              fontSize: `${Math.max(10, videoTextWatermark.fontSizePercent * 3.2)}px`,
+                            }}
+                          >
+                            {videoTextWatermark.text}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div
+                        className="pointer-events-none absolute whitespace-nowrap font-bold drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]"
+                        style={{
+                          color: videoTextWatermark.color,
+                          opacity: videoTextWatermark.opacity,
+                          fontSize: `${Math.max(11, videoTextWatermark.fontSizePercent * 3.5)}px`,
+                          ...positionToPercent(
+                            videoTextWatermark.position,
+                            videoTextWatermark.customX,
+                            videoTextWatermark.customY
+                          ),
+                        }}
+                      >
+                        {videoTextWatermark.text}
+                      </div>
+                    )
+                  )}
+                </>
+              );
+            })()}
+          </div>
         </div>
 
         {/* Interactive Visual Trim Controls */}
