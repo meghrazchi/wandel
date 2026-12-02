@@ -371,7 +371,11 @@ pub async fn extract_color_palette(
 }
 
 #[tauri::command]
-pub fn generate_qr_svg(content: String, dark_hex: String, light_hex: String) -> Result<String, String> {
+pub fn generate_qr_svg(
+    content: String,
+    dark_hex: String,
+    light_hex: String,
+) -> Result<String, String> {
     wandel_core::generate_qr_svg(&content, &dark_hex, &light_hex).map_err(|e| e.to_string())
 }
 
@@ -687,10 +691,7 @@ pub async fn create_sprite_sheet(
 }
 
 #[tauri::command]
-pub async fn extract_pdf_images(
-    path: String,
-    output_dir: String,
-) -> Result<Vec<String>, String> {
+pub async fn extract_pdf_images(path: String, output_dir: String) -> Result<Vec<String>, String> {
     let input = PathBuf::from(path);
     let out = PathBuf::from(output_dir);
     tauri::async_runtime::spawn_blocking(move || wandel_core::extract_pdf_images(&input, &out))
@@ -757,7 +758,11 @@ pub async fn split_media_segments(
 }
 
 fn resolve_headless_cli_binary() -> Option<PathBuf> {
-    let exe_name = if cfg!(windows) { "wandel.exe" } else { "wandel" };
+    let exe_name = if cfg!(windows) {
+        "wandel.exe"
+    } else {
+        "wandel"
+    };
     let current = std::env::current_exe()
         .ok()
         .and_then(|p| std::fs::canonicalize(p).ok());
@@ -836,7 +841,10 @@ pub fn get_mcp_status(state: State<'_, AppState>) -> serde_json::Value {
         .unwrap_or_else(|| "wandel".to_string());
     if let Some(obj) = info.as_object_mut() {
         obj.insert("cliCommand".into(), serde_json::Value::String(cli_command));
-        obj.insert("cliInstalled".into(), serde_json::Value::Bool(cli_installed));
+        obj.insert(
+            "cliInstalled".into(),
+            serde_json::Value::Bool(cli_installed),
+        );
     }
     info
 }
@@ -936,10 +944,12 @@ pub async fn convert_pdf_dark_mode(
     let input = PathBuf::from(path);
     let out = PathBuf::from(output_path);
     let d = dpi.unwrap_or(150);
-    tauri::async_runtime::spawn_blocking(move || wandel_core::convert_pdf_dark_mode(&input, &out, d))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::convert_pdf_dark_mode(&input, &out, d)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1115,7 +1125,15 @@ pub async fn stitch_images(
     let gap = gap_px.unwrap_or(0);
     let bg = bg_hex.unwrap_or_else(|| "#ffffff".into());
     tauri::async_runtime::spawn_blocking(move || {
-        wandel_core::stitch_images(&inputs, &out, vertical, gap, &bg, &settings, ffmpeg.as_deref())
+        wandel_core::stitch_images(
+            &inputs,
+            &out,
+            vertical,
+            gap,
+            &bg,
+            &settings,
+            ffmpeg.as_deref(),
+        )
     })
     .await
     .map_err(|e| e.to_string())?

@@ -27,10 +27,7 @@ pub fn bundle_files_to_zip(files: &[PathBuf], zip_path: &Path) -> crate::error::
         if !path.is_file() {
             continue;
         }
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file");
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
         zip_writer
             .start_file(name, options)
             .map_err(|e| WandelError::Io(std::io::Error::other(e.to_string())))?;
@@ -140,7 +137,10 @@ pub fn run_batch<F>(
     }
 
     let total_cores = num_cpus::get().max(1);
-    let img_threads = settings.max_cpu_threads.unwrap_or(total_cores).clamp(1, 128);
+    let img_threads = settings
+        .max_cpu_threads
+        .unwrap_or(total_cores)
+        .clamp(1, 128);
 
     // Adaptive concurrency for video/audio jobs:
     // GPU mode: max 2 concurrent encodes to respect hardware encoder session limits.

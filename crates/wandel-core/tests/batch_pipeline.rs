@@ -181,7 +181,11 @@ fn video_conversion_and_audio_extraction_pipeline() {
         .unwrap();
     assert!(status.success());
 
-    let inspected = inspect_paths(std::slice::from_ref(&src_mp4), Some(&ffmpeg), ffprobe.as_deref());
+    let inspected = inspect_paths(
+        std::slice::from_ref(&src_mp4),
+        Some(&ffmpeg),
+        ffprobe.as_deref(),
+    );
     assert_eq!(inspected.len(), 1);
     assert_eq!(inspected[0].media_kind, MediaKind::Video);
     assert_eq!(inspected[0].width, Some(320));
@@ -327,12 +331,24 @@ fn v4_watermark_and_per_file_override() {
         },
     );
 
-    let out = out_path.lock().unwrap().clone().expect("Expected FileCompleted");
-    assert!(out.ends_with(".png"), "Per-file override should produce PNG, got {}", out);
+    let out = out_path
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("Expected FileCompleted");
+    assert!(
+        out.ends_with(".png"),
+        "Per-file override should produce PNG, got {}",
+        out
+    );
     // Verify bottom-right watermark blended onto dark base
     let result_img = image::open(&out).unwrap().to_rgba8();
     let px = result_img.get_pixel(170, 170);
-    assert!(px[0] > 100, "Expected brightened watermark pixel, got {:?}", px);
+    assert!(
+        px[0] > 100,
+        "Expected brightened watermark pixel, got {:?}",
+        px
+    );
 }
 
 #[test]
@@ -343,8 +359,12 @@ fn v5_merge_images_to_pdf_and_text_watermark() {
     let p1 = dir.path().join("page1.png");
     let p2 = dir.path().join("page2.png");
 
-    let img1 = ImageBuffer::from_fn(240, 160, |x, y| Rgba([(x % 255) as u8, (y % 255) as u8, 200, 255]));
-    let img2 = ImageBuffer::from_fn(160, 240, |x, y| Rgba([200, (x % 255) as u8, (y % 255) as u8, 255]));
+    let img1 = ImageBuffer::from_fn(240, 160, |x, y| {
+        Rgba([(x % 255) as u8, (y % 255) as u8, 200, 255])
+    });
+    let img2 = ImageBuffer::from_fn(160, 240, |x, y| {
+        Rgba([200, (x % 255) as u8, (y % 255) as u8, 255])
+    });
     DynamicImage::ImageRgba8(img1).save(&p1).unwrap();
     DynamicImage::ImageRgba8(img2).save(&p2).unwrap();
 
@@ -368,9 +388,16 @@ fn v5_merge_images_to_pdf_and_text_watermark() {
     };
 
     let bytes = merge_images_to_pdf(&[p1, p2], &out_pdf, &settings, PdfPageFit::A4, None).unwrap();
-    assert!(bytes > 500, "Expected non-trivial PDF output, got {} bytes", bytes);
+    assert!(
+        bytes > 500,
+        "Expected non-trivial PDF output, got {} bytes",
+        bytes
+    );
     let raw = std::fs::read(&out_pdf).unwrap();
-    assert!(raw.starts_with(b"%PDF-"), "Output should have valid PDF header");
+    assert!(
+        raw.starts_with(b"%PDF-"),
+        "Output should have valid PDF header"
+    );
 }
 
 #[test]
@@ -383,12 +410,16 @@ fn v6_pdf_to_images_and_transparent_bg_fill() {
     // 1. Create a 2-page PDF, inspect it, and extract both pages to WebP via pure-Rust hayro
     let p1 = dir.path().join("src1.png");
     let p2 = dir.path().join("src2.png");
-    DynamicImage::ImageRgba8(ImageBuffer::from_fn(200, 150, |_, _| Rgba([40, 100, 220, 255])))
-        .save(&p1)
-        .unwrap();
-    DynamicImage::ImageRgba8(ImageBuffer::from_fn(200, 150, |_, _| Rgba([220, 80, 60, 255])))
-        .save(&p2)
-        .unwrap();
+    DynamicImage::ImageRgba8(ImageBuffer::from_fn(200, 150, |_, _| {
+        Rgba([40, 100, 220, 255])
+    }))
+    .save(&p1)
+    .unwrap();
+    DynamicImage::ImageRgba8(ImageBuffer::from_fn(200, 150, |_, _| {
+        Rgba([220, 80, 60, 255])
+    }))
+    .save(&p2)
+    .unwrap();
 
     let pdf_path = dir.path().join("sample.pdf");
     merge_images_to_pdf(
@@ -472,7 +503,11 @@ fn v6_pdf_to_images_and_transparent_bg_fill() {
     convert_image(&trans_png, &out_jpg, &jpg_settings, None).unwrap();
     let flattened = image::open(&out_jpg).unwrap().to_rgb8();
     let px = flattened.get_pixel(20, 20);
-    assert!(px[0] > 240 && px[1] > 240 && px[2] > 240, "Expected white fill, got {:?}", px);
+    assert!(
+        px[0] > 240 && px[1] > 240 && px[2] > 240,
+        "Expected white fill, got {:?}",
+        px
+    );
 }
 
 #[test]
@@ -482,9 +517,11 @@ fn v7_rounded_corners_padding_icon_pack_and_metadata() {
 
     let dir = tempdir().unwrap();
     let src = dir.path().join("rect.png");
-    DynamicImage::ImageRgba8(ImageBuffer::from_fn(200, 100, |_, _| Rgba([60, 120, 240, 255])))
-        .save(&src)
-        .unwrap();
+    DynamicImage::ImageRgba8(ImageBuffer::from_fn(200, 100, |_, _| {
+        Rgba([60, 120, 240, 255])
+    }))
+    .save(&src)
+    .unwrap();
 
     // 1. Pad 200x100 -> 1:1 (200x200) + 50% rounded corners (circle)
     let out_png = dir.path().join("padded_circle.png");
@@ -516,7 +553,10 @@ fn v7_rounded_corners_padding_icon_pack_and_metadata() {
     let meta = inspect_detailed_metadata(&src, None).unwrap();
     assert_eq!(meta.file_name, "rect.png");
     assert!(!meta.has_gps_warning);
-    assert!(meta.entries.iter().any(|e| e.label == "Dimensions" && e.value == "200 × 100 px"));
+    assert!(meta
+        .entries
+        .iter()
+        .any(|e| e.label == "Dimensions" && e.value == "200 × 100 px"));
 }
 
 #[test]
@@ -625,8 +665,12 @@ fn v9_pdf_merge_split_dhash_dedupe_and_custom_crop() {
         let v = if (x / 20 + y / 20) % 2 == 0 { 250 } else { 10 };
         Rgba([v, v, v, 255])
     });
-    DynamicImage::ImageRgba8(pattern_a.clone()).save(&img_a).unwrap();
-    DynamicImage::ImageRgba8(pattern_a).save(&img_a_dup).unwrap();
+    DynamicImage::ImageRgba8(pattern_a.clone())
+        .save(&img_a)
+        .unwrap();
+    DynamicImage::ImageRgba8(pattern_a)
+        .save(&img_a_dup)
+        .unwrap();
     DynamicImage::ImageRgba8(pattern_b).save(&img_b).unwrap();
 
     let cropped = dir.path().join("cropped.png");
@@ -754,7 +798,8 @@ fn v10_pdf_compress_palette_qr_and_audio_merge() {
             assert!(st.success());
         }
         let merged_mp3 = dir.path().join("merged.mp3");
-        let bytes = merge_audio(&[a1, a2], &merged_mp3, &VideoSettings::default(), &ffmpeg).unwrap();
+        let bytes =
+            merge_audio(&[a1, a2], &merged_mp3, &VideoSettings::default(), &ffmpeg).unwrap();
         assert!(bytes > 1000);
     }
 }
@@ -1177,7 +1222,11 @@ fn v14_compare_collage_video_frames_and_audio_waveform() {
 
         let frames_dir = dir.path().join("frames");
         let frames = extract_video_frames(&clip, &frames_dir, 2.0, "webp", &ffmpeg).unwrap();
-        assert!(frames.len() >= 2, "Expected >= 2 extracted frames, got {}", frames.len());
+        assert!(
+            frames.len() >= 2,
+            "Expected >= 2 extracted frames, got {}",
+            frames.len()
+        );
         assert!(Path::new(&frames[0]).exists());
 
         let audio = dir.path().join("tone.wav");
@@ -1198,16 +1247,9 @@ fn v14_compare_collage_video_frames_and_audio_waveform() {
         assert!(st_a.success());
 
         let wave_png = dir.path().join("waveform.png");
-        let wave_bytes = create_audio_waveform(
-            &audio,
-            &wave_png,
-            640,
-            180,
-            "#6366f1",
-            "#18181b",
-            &ffmpeg,
-        )
-        .unwrap();
+        let wave_bytes =
+            create_audio_waveform(&audio, &wave_png, 640, 180, "#6366f1", "#18181b", &ffmpeg)
+                .unwrap();
         assert!(wave_bytes > 500);
         assert_eq!(image::image_dimensions(&wave_png).unwrap(), (640, 180));
     }
@@ -1285,16 +1327,9 @@ fn v15_filter_presets_pdf_stamp_slideshow_and_remux() {
         let hw = probe_hardware(Some(&ffmpeg), ffprobe.as_deref());
 
         let slide_mp4 = dir.path().join("slideshow.mp4");
-        let slide_bytes = create_slideshow_video(
-            &[src, inverted],
-            &slide_mp4,
-            0.5,
-            320,
-            240,
-            None,
-            &ffmpeg,
-        )
-        .unwrap();
+        let slide_bytes =
+            create_slideshow_video(&[src, inverted], &slide_mp4, 0.5, 320, 240, None, &ffmpeg)
+                .unwrap();
         assert!(slide_bytes > 1000);
 
         // Lossless remux MP4 -> MKV (-c:v copy)
@@ -1599,7 +1634,11 @@ fn v18_auto_levels_pdf_scrub_and_media_split() {
     let out_rgba = image::open(&stretched).unwrap().to_rgba8();
     let dark_px = out_rgba.get_pixel(0, 0).0[0];
     let bright_px = out_rgba.get_pixel(99, 0).0[0];
-    assert!(dark_px < 15, "Expected dark end stretched near 0, got {}", dark_px);
+    assert!(
+        dark_px < 15,
+        "Expected dark end stretched near 0, got {}",
+        dark_px
+    );
     assert!(
         bright_px > 240,
         "Expected bright end stretched near 255, got {}",
@@ -1620,7 +1659,10 @@ fn v18_auto_levels_pdf_scrub_and_media_split() {
     let mut doc = lopdf::Document::load(&pdf_path).unwrap();
     let mut info = lopdf::Dictionary::new();
     info.set("Author", lopdf::Object::string_literal("Secret Author"));
-    info.set("Title", lopdf::Object::string_literal("Confidential Report"));
+    info.set(
+        "Title",
+        lopdf::Object::string_literal("Confidential Report"),
+    );
     let info_id = doc.add_object(lopdf::Object::Dictionary(info));
     doc.trailer.set("Info", lopdf::Object::Reference(info_id));
     doc.save(&pdf_path).unwrap();
@@ -1659,7 +1701,11 @@ fn v18_auto_levels_pdf_scrub_and_media_split() {
 
         let chunks_dir = dir.path().join("chunks");
         let parts = split_media_segments(&clip, &chunks_dir, 1.0, &ffmpeg).unwrap();
-        assert!(parts.len() >= 2, "Expected >= 2 chunks, got {}", parts.len());
+        assert!(
+            parts.len() >= 2,
+            "Expected >= 2 chunks, got {}",
+            parts.len()
+        );
         assert!(Path::new(&parts[0]).exists());
     }
 }
@@ -1709,12 +1755,7 @@ fn v22_perf_cached_fonts_and_parallel_filters() {
     let dir = tempdir().unwrap();
     let src = dir.path().join("hd.png");
     DynamicImage::ImageRgba8(ImageBuffer::from_fn(640, 360, |x, y| {
-        Rgba([
-            (80 + (x % 80)) as u8,
-            (90 + (y % 70)) as u8,
-            130,
-            255,
-        ])
+        Rgba([(80 + (x % 80)) as u8, (90 + (y % 70)) as u8, 130, 255])
     }))
     .save(&src)
     .unwrap();
@@ -1748,7 +1789,10 @@ fn v22_perf_cached_fonts_and_parallel_filters() {
     let t0 = std::time::Instant::now();
     assert!(convert_image(&src, &out2, &settings, None).unwrap() > 500);
     let elapsed = t0.elapsed().as_millis();
-    println!("Cached-font + parallel-filter 640x360 WebP took {} ms", elapsed);
+    println!(
+        "Cached-font + parallel-filter 640x360 WebP took {} ms",
+        elapsed
+    );
 }
 
 fn run_video_target(
@@ -1958,7 +2002,11 @@ fn v25_audio_loudnorm_and_silence_trim() {
         },
     );
 
-    let out_path = completed.lock().unwrap().clone().expect("Expected MP3 output");
+    let out_path = completed
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("Expected MP3 output");
     assert!(Path::new(&out_path).exists());
     assert!(std::fs::metadata(&out_path).unwrap().len() > 1000);
 }
@@ -2211,7 +2259,10 @@ fn v30_multi_format_fanout_export() {
         ..Default::default()
     };
 
-    let meta = inspect_paths(&[src], None, None).into_iter().next().unwrap();
+    let meta = inspect_paths(&[src], None, None)
+        .into_iter()
+        .next()
+        .unwrap();
     let jobs = vec![JobItem {
         id: meta.id,
         path: PathBuf::from(&meta.path),
@@ -2277,7 +2328,11 @@ fn v31_pdf_markdown_two_up_and_image_caption() {
     assert!(bytes > 0);
     let (cw, ch) = image::image_dimensions(&captioned_out).unwrap();
     assert_eq!(cw, 320);
-    assert!(ch >= 236, "Expected caption bar height >= 36px, got total h={}", ch);
+    assert!(
+        ch >= 236,
+        "Expected caption bar height >= 36px, got total h={}",
+        ch
+    );
 
     // 2. Build a 4-page PDF and verify 2-Up imposition -> 2 landscape sheets
     let p_pdf = dir.path().join("four_pages.pdf");
@@ -2434,9 +2489,13 @@ fn v33_pdf_deblank_and_image_duotone() {
     DynamicImage::ImageRgba8(ImageBuffer::from_pixel(100, 140, Rgba([30, 40, 80, 255])))
         .save(&dark_img)
         .unwrap();
-    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(100, 140, Rgba([255, 255, 255, 255])))
-        .save(&blank_img)
-        .unwrap();
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(
+        100,
+        140,
+        Rgba([255, 255, 255, 255]),
+    ))
+    .save(&blank_img)
+    .unwrap();
 
     let mixed_pdf = dir.path().join("mixed.pdf");
     merge_images_to_pdf(
@@ -2567,9 +2626,21 @@ fn v36_watermark_9point_custom_position_and_size() {
     )
     .unwrap();
     let tc_img = image::open(&out_tc).unwrap().to_rgba8();
-    assert_eq!(tc_img.get_pixel(50, 20).0[0], 255, "TopCenter logo should cover (50, 20)");
-    assert_eq!(tc_img.get_pixel(5, 20).0[0], 20, "TopCenter logo should not cover left edge");
-    assert_eq!(tc_img.get_pixel(50, 80).0[0], 20, "TopCenter logo should not cover bottom");
+    assert_eq!(
+        tc_img.get_pixel(50, 20).0[0],
+        255,
+        "TopCenter logo should cover (50, 20)"
+    );
+    assert_eq!(
+        tc_img.get_pixel(5, 20).0[0],
+        20,
+        "TopCenter logo should not cover left edge"
+    );
+    assert_eq!(
+        tc_img.get_pixel(50, 80).0[0],
+        20,
+        "TopCenter logo should not cover bottom"
+    );
 
     // 2. Custom (0.0, 1.0) with 20% scale -> bottom-left corner x=0..20, y=80..100
     let out_custom = dir.path().join("custom.png");
@@ -2593,8 +2664,16 @@ fn v36_watermark_9point_custom_position_and_size() {
     )
     .unwrap();
     let cust_img = image::open(&out_custom).unwrap().to_rgba8();
-    assert_eq!(cust_img.get_pixel(10, 90).0[0], 255, "Custom (0,1) logo should cover (10, 90)");
-    assert_eq!(cust_img.get_pixel(90, 10).0[0], 20, "Custom (0,1) logo should not cover top-right");
+    assert_eq!(
+        cust_img.get_pixel(10, 90).0[0],
+        255,
+        "Custom (0,1) logo should cover (10, 90)"
+    );
+    assert_eq!(
+        cust_img.get_pixel(90, 10).0[0],
+        20,
+        "Custom (0,1) logo should not cover top-right"
+    );
 
     // 3. Text watermark at TopCenter with 14% size renders cleanly
     let out_txt = dir.path().join("txt_tc.png");
@@ -2665,8 +2744,16 @@ fn v37_pdf_auto_crop_margins_and_rename_tokens() {
     let lly = crop_arr[1].as_float().unwrap();
     let urx = crop_arr[2].as_float().unwrap();
     let ury = crop_arr[3].as_float().unwrap();
-    assert!(urx - llx < 500.0, "Expected cropped width < 500pt, got {}", urx - llx);
-    assert!(ury - lly < 750.0, "Expected cropped height < 750pt, got {}", ury - lly);
+    assert!(
+        urx - llx < 500.0,
+        "Expected cropped width < 500pt, got {}",
+        urx - llx
+    );
+    assert!(
+        ury - lly < 750.0,
+        "Expected cropped height < 750pt, got {}",
+        ury - lly
+    );
 
     // 2. Smart {date} & {index:03} rename template
     let alloc = OutputPathAllocator::new();
@@ -2690,7 +2777,11 @@ fn v37_pdf_auto_crop_margins_and_rename_tokens() {
         )
         .unwrap();
     let fname = allocated.file_name().unwrap().to_string_lossy();
-    assert!(fname.ends_with("_photo_005.webp"), "Unexpected filename: {}", fname);
+    assert!(
+        fname.ends_with("_photo_005.webp"),
+        "Unexpected filename: {}",
+        fname
+    );
     assert_eq!(fname.len(), "2026-11-29_photo_005.webp".len());
 }
 
@@ -2724,7 +2815,12 @@ fn v38_mockup_frames_pdf_keywords_and_labeled_grid() {
     )
     .unwrap();
     let (bw, bh) = image::image_dimensions(&browser_out).unwrap();
-    assert!(bw > 120 && bh > 100, "Browser frame should expand canvas, got {}x{}", bw, bh);
+    assert!(
+        bw > 120 && bh > 100,
+        "Browser frame should expand canvas, got {}x{}",
+        bw,
+        bh
+    );
 
     let polaroid_out = dir.path().join("polaroid.png");
     convert_image(
@@ -2739,7 +2835,12 @@ fn v38_mockup_frames_pdf_keywords_and_labeled_grid() {
     )
     .unwrap();
     let (pw, ph) = image::image_dimensions(&polaroid_out).unwrap();
-    assert!(pw > 120 && ph > 120, "Polaroid frame should add thick bottom chin, got {}x{}", pw, ph);
+    assert!(
+        pw > 120 && ph > 120,
+        "Polaroid frame should add thick bottom chin, got {}x{}",
+        pw,
+        ph
+    );
 
     // 2. Smart PDF "reverse", "odd", and "even" keywords
     assert_eq!(parse_ordered_page_spec("reverse", 4), vec![3, 2, 1, 0]);
@@ -2858,8 +2959,16 @@ fn v40_filter_intensity_green_screen_and_histogram() {
         None,
     )
     .unwrap();
-    let half_px = image::open(&half_inv).unwrap().to_rgba8().get_pixel(16, 16).0;
-    assert!((half_px[0] as i32 - 128).abs() <= 2, "Expected ~128, got {:?}", half_px);
+    let half_px = image::open(&half_inv)
+        .unwrap()
+        .to_rgba8()
+        .get_pixel(16, 16)
+        .0;
+    assert!(
+        (half_px[0] as i32 - 128).abs() <= 2,
+        "Expected ~128, got {:?}",
+        half_px
+    );
 
     // 2. Green Screen / Background Image Replacement: red subject on green screen -> red subject on blue bg
     let green_shot = dir.path().join("greenscreen.png");
@@ -2870,7 +2979,9 @@ fn v40_filter_intensity_green_screen_and_histogram() {
             Rgba([0, 255, 0, 255])
         }
     });
-    DynamicImage::ImageRgba8(shot_buf).save(&green_shot).unwrap();
+    DynamicImage::ImageRgba8(shot_buf)
+        .save(&green_shot)
+        .unwrap();
 
     let blue_bg = dir.path().join("blue_bg.png");
     DynamicImage::ImageRgba8(ImageBuffer::from_pixel(60, 40, Rgba([20, 60, 230, 255])))
@@ -2894,10 +3005,18 @@ fn v40_filter_intensity_green_screen_and_histogram() {
     let comp_img = image::open(&composited).unwrap().to_rgba8();
     // Corner (originally green) should now be blue background
     let corner = comp_img.get_pixel(2, 2).0;
-    assert!(corner[2] > 200 && corner[1] < 100, "Expected blue bg at corner, got {:?}", corner);
+    assert!(
+        corner[2] > 200 && corner[1] < 100,
+        "Expected blue bg at corner, got {:?}",
+        corner
+    );
     // Center subject should remain red
     let center = comp_img.get_pixel(20, 20).0;
-    assert!(center[0] > 200 && center[2] < 60, "Expected red subject at center, got {:?}", center);
+    assert!(
+        center[0] > 200 && center[2] < 60,
+        "Expected red subject at center, got {:?}",
+        center
+    );
 
     // 3. Live 64-bin luminance histogram on ImagePreview
     let preview = generate_image_preview(&composited, &ImageSettings::default(), None).unwrap();
@@ -2952,8 +3071,16 @@ DOMAIN_MAX 1.0 1.0 1.0
         None,
     )
     .unwrap();
-    let px_full = image::open(&graded_full).unwrap().to_rgba8().get_pixel(16, 16).0;
-    assert!((px_full[0] as i32 - 10).abs() <= 2 && (px_full[2] as i32 - 240).abs() <= 2, "Expected swapped R/B, got {:?}", px_full);
+    let px_full = image::open(&graded_full)
+        .unwrap()
+        .to_rgba8()
+        .get_pixel(16, 16)
+        .0;
+    assert!(
+        (px_full[0] as i32 - 10).abs() <= 2 && (px_full[2] as i32 - 240).abs() <= 2,
+        "Expected swapped R/B, got {:?}",
+        px_full
+    );
 
     // Half LUT strength (0.5): blends (240,20,10) with (10,20,240) -> (~125, 20, ~125)
     let graded_half = dir.path().join("graded_half.png");
@@ -2969,13 +3096,27 @@ DOMAIN_MAX 1.0 1.0 1.0
         None,
     )
     .unwrap();
-    let px_half = image::open(&graded_half).unwrap().to_rgba8().get_pixel(16, 16).0;
-    assert!((px_half[0] as i32 - 125).abs() <= 2 && (px_half[2] as i32 - 125).abs() <= 2, "Expected 50% blend, got {:?}", px_half);
+    let px_half = image::open(&graded_half)
+        .unwrap()
+        .to_rgba8()
+        .get_pixel(16, 16)
+        .0;
+    assert!(
+        (px_half[0] as i32 - 125).abs() <= 2 && (px_half[2] as i32 - 125).abs() <= 2,
+        "Expected 50% blend, got {:?}",
+        px_half
+    );
 
     // 2. Verify VideoColorFilter FFmpeg filter strings
-    assert!(wandel_core::VideoColorFilter::None.ffmpeg_filter().is_none());
-    assert!(wandel_core::VideoColorFilter::Cinematic.ffmpeg_filter().is_some());
-    assert!(wandel_core::VideoColorFilter::Super8.ffmpeg_filter().is_some());
+    assert!(wandel_core::VideoColorFilter::None
+        .ffmpeg_filter()
+        .is_none());
+    assert!(wandel_core::VideoColorFilter::Cinematic
+        .ffmpeg_filter()
+        .is_some());
+    assert!(wandel_core::VideoColorFilter::Super8
+        .ffmpeg_filter()
+        .is_some());
 
     // 3. Pure-Rust PDF Booklet imposition: 5-page PDF -> padded to 8 logical pages -> 4 landscape 2-up sheets
     let mut page_imgs = Vec::new();
@@ -2991,12 +3132,21 @@ DOMAIN_MAX 1.0 1.0 1.0
         page_imgs.push(p);
     }
     let src_pdf = dir.path().join("zine_5p.pdf");
-    merge_images_to_pdf(&page_imgs, &src_pdf, &ImageSettings::default(), PdfPageFit::FitToImage, None)
-        .unwrap();
+    merge_images_to_pdf(
+        &page_imgs,
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::FitToImage,
+        None,
+    )
+    .unwrap();
 
     let booklet_pdf = dir.path().join("zine_booklet.pdf");
     let (sheets, bytes) = wandel_core::create_booklet_pdf(&src_pdf, &booklet_pdf, 96).unwrap();
-    assert_eq!(sheets, 4, "5-page PDF should pad to 8 pages = 4 2-up booklet sheets");
+    assert_eq!(
+        sheets, 4,
+        "5-page PDF should pad to 8 pages = 4 2-up booklet sheets"
+    );
     assert!(bytes > 0);
     let (page_count, _, _, _) = inspect_pdf(&booklet_pdf);
     assert_eq!(page_count, Some(4));
@@ -3030,8 +3180,16 @@ fn v42_white_balance_rgb_histogram_video_crop_and_pdf_normalize() {
         None,
     )
     .unwrap();
-    let warm_px = image::open(&warm_out).unwrap().to_rgba8().get_pixel(16, 16).0;
-    assert!(warm_px[0] > 140 && warm_px[2] < 115, "Expected warm shift, got {:?}", warm_px);
+    let warm_px = image::open(&warm_out)
+        .unwrap()
+        .to_rgba8()
+        .get_pixel(16, 16)
+        .0;
+    assert!(
+        warm_px[0] > 140 && warm_px[2] < 115,
+        "Expected warm shift, got {:?}",
+        warm_px
+    );
 
     // Positive tint (+60) shifts toward magenta (+R, -G, +B)
     let tint_out = dir.path().join("tint.png");
@@ -3046,7 +3204,11 @@ fn v42_white_balance_rgb_histogram_video_crop_and_pdf_normalize() {
         None,
     )
     .unwrap();
-    let tint_px = image::open(&tint_out).unwrap().to_rgba8().get_pixel(16, 16).0;
+    let tint_px = image::open(&tint_out)
+        .unwrap()
+        .to_rgba8()
+        .get_pixel(16, 16)
+        .0;
     assert!(
         tint_px[0] > tint_px[1] + 15 && tint_px[2] > tint_px[1] + 15,
         "Expected magenta tint shift, got {:?}",
@@ -3056,9 +3218,9 @@ fn v42_white_balance_rgb_histogram_video_crop_and_pdf_normalize() {
     // 2. Live 64-bin RGB channel histograms on ImagePreview
     let preview = generate_image_preview(&warm_out, &ImageSettings::default(), None).unwrap();
     assert_eq!(preview.luma_histogram.len(), 64);
-    for ch in 0..3 {
-        assert_eq!(preview.rgb_histogram[ch].len(), 64);
-        assert!(preview.rgb_histogram[ch].contains(&100));
+    for histogram in &preview.rgb_histogram {
+        assert_eq!(histogram.len(), 64);
+        assert!(histogram.contains(&100));
     }
 
     // 3. Pure-Rust PDF Page Size Normalizer: mixed-size pages -> uniform A4 (595 x 842 pt)
@@ -3072,8 +3234,14 @@ fn v42_white_balance_rgb_histogram_video_crop_and_pdf_normalize() {
         .unwrap();
 
     let mixed_pdf = dir.path().join("mixed.pdf");
-    merge_images_to_pdf(&[p1, p2], &mixed_pdf, &ImageSettings::default(), PdfPageFit::FitToImage, None)
-        .unwrap();
+    merge_images_to_pdf(
+        &[p1, p2],
+        &mixed_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::FitToImage,
+        None,
+    )
+    .unwrap();
 
     let a4_pdf = dir.path().join("normalized_a4.pdf");
     let (pages, bytes) = normalize_pdf_pages(&mixed_pdf, &a4_pdf, PdfPageFit::A4, 96).unwrap();
@@ -3120,7 +3288,11 @@ fn v43_tone_recovery_video_fades_and_pdf_poster_tile() {
     )
     .unwrap();
     let ev_mid = image::open(&ev_out).unwrap().to_rgba8().get_pixel(30, 10).0[0];
-    assert!((ev_mid as i32 - 200).abs() <= 3, "Expected ~200 at +1 EV, got {}", ev_mid);
+    assert!(
+        (ev_mid as i32 - 200).abs() <= 3,
+        "Expected ~200 at +1 EV, got {}",
+        ev_mid
+    );
 
     // +80 shadows lifts dark (30 -> >85) while barely moving bright (230 -> ~231)
     let sh_out = dir.path().join("shadows_lift.png");
@@ -3138,7 +3310,12 @@ fn v43_tone_recovery_video_fades_and_pdf_poster_tile() {
     let sh_img = image::open(&sh_out).unwrap().to_rgba8();
     let sh_dark = sh_img.get_pixel(10, 10).0[0];
     let sh_bright = sh_img.get_pixel(50, 10).0[0];
-    assert!(sh_dark > 80 && sh_bright <= 235, "Shadows lift mismatch: dark={}, bright={}", sh_dark, sh_bright);
+    assert!(
+        sh_dark > 80 && sh_bright <= 235,
+        "Shadows lift mismatch: dark={}, bright={}",
+        sh_dark,
+        sh_bright
+    );
 
     // -80 highlights pulls down bright (230 -> <175) while preserving dark (30 -> ~29)
     let hi_out = dir.path().join("highlights_pull.png");
@@ -3156,7 +3333,12 @@ fn v43_tone_recovery_video_fades_and_pdf_poster_tile() {
     let hi_img = image::open(&hi_out).unwrap().to_rgba8();
     let hi_dark = hi_img.get_pixel(10, 10).0[0];
     let hi_bright = hi_img.get_pixel(50, 10).0[0];
-    assert!(hi_bright < 180 && (hi_dark as i32 - 30).abs() <= 3, "Highlights pull mismatch: dark={}, bright={}", hi_dark, hi_bright);
+    assert!(
+        hi_bright < 180 && (hi_dark as i32 - 30).abs() <= 3,
+        "Highlights pull mismatch: dark={}, bright={}",
+        hi_dark,
+        hi_bright
+    );
 
     // 2. Pure-Rust PDF Poster Tiler: 1-page PDF tiled 2x2 -> 4 printable poster pages
     let poster_img = dir.path().join("poster_page.png");
@@ -3164,8 +3346,14 @@ fn v43_tone_recovery_video_fades_and_pdf_poster_tile() {
         .save(&poster_img)
         .unwrap();
     let src_pdf = dir.path().join("poster_src.pdf");
-    merge_images_to_pdf(&[poster_img], &src_pdf, &ImageSettings::default(), PdfPageFit::FitToImage, None)
-        .unwrap();
+    merge_images_to_pdf(
+        &[poster_img],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::FitToImage,
+        None,
+    )
+    .unwrap();
 
     let tiled_pdf = dir.path().join("poster_2x2.pdf");
     let (tiles, bytes) = tile_pdf_poster(&src_pdf, &tiled_pdf, 2, 2, 96).unwrap();
@@ -3211,8 +3399,16 @@ fn v44_clarity_film_grain_and_pdf_header_footer() {
         }
     }
     let mean = sum as f64 / (40.0 * 40.0);
-    assert!((mean - 128.0).abs() < 6.0, "Grain shifted mean too much: {}", mean);
-    assert!(diff_count > 500, "Expected widespread film grain, got {} varied px", diff_count);
+    assert!(
+        (mean - 128.0).abs() < 6.0,
+        "Grain shifted mean too much: {}",
+        mean
+    );
+    assert!(
+        diff_count > 500,
+        "Expected widespread film grain, got {} varied px",
+        diff_count
+    );
 
     // 2. Clarity on high-contrast vertical edge -> boosts contrast right across the boundary
     let edge_src = dir.path().join("edge.png");
@@ -3257,8 +3453,14 @@ fn v44_clarity_film_grain_and_pdf_header_footer() {
         .save(&p2)
         .unwrap();
     let src_pdf = dir.path().join("hf_src.pdf");
-    merge_images_to_pdf(&[p1, p2], &src_pdf, &ImageSettings::default(), PdfPageFit::A4, None)
-        .unwrap();
+    merge_images_to_pdf(
+        &[p1, p2],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
 
     let hf_pdf = dir.path().join("hf_out.pdf");
     let (pages, bytes) = stamp_pdf_header_footer(

@@ -9,10 +9,10 @@ use wandel_core::{
     find_duplicate_images, generate_icon_pack, generate_responsive_set, inspect_detailed_metadata,
     inspect_paths, merge_audio, merge_images_to_pdf, merge_pdfs, merge_videos, number_pdf_pages,
     probe_hardware, reorder_pdf_pages, rotate_pdf_pages, run_batch, save_qr_code,
-    scrub_pdf_metadata, split_image_grid, split_media_segments, stamp_pdf_text, AspectCrop, AudioFormat, ComparisonOptions, ContactSheetOptions,
-    ConversionSettings, ImageFilterPreset, ImageFormat, ImageSettings, JobItem, OutputSettings,
-    PdfPageFit, Preset, ProgressEvent, ResizeMode, VideoAspectReframe, VideoFormat, VideoSettings,
-    VideoTarget,
+    scrub_pdf_metadata, split_image_grid, split_media_segments, stamp_pdf_text, AspectCrop,
+    AudioFormat, ComparisonOptions, ContactSheetOptions, ConversionSettings, ImageFilterPreset,
+    ImageFormat, ImageSettings, JobItem, OutputSettings, PdfPageFit, Preset, ProgressEvent,
+    ResizeMode, VideoAspectReframe, VideoFormat, VideoSettings, VideoTarget,
 };
 
 #[derive(Parser)]
@@ -1070,23 +1070,21 @@ fn run() {
                 hw.h265_hw_encoder.as_deref().unwrap_or("software")
             );
         }
-        Commands::Inspect { file } => {
-            match inspect_detailed_metadata(&file, ffprobe.as_deref()) {
-                Some(meta) => {
-                    println!("{} ({} bytes)", meta.file_name, meta.size_bytes);
-                    if meta.has_gps_warning {
-                        println!("  [WARN] GPS / location metadata detected!");
-                    }
-                    for entry in meta.entries {
-                        println!("  {:<18} {}", format!("{}:", entry.label), entry.value);
-                    }
+        Commands::Inspect { file } => match inspect_detailed_metadata(&file, ffprobe.as_deref()) {
+            Some(meta) => {
+                println!("{} ({} bytes)", meta.file_name, meta.size_bytes);
+                if meta.has_gps_warning {
+                    println!("  [WARN] GPS / location metadata detected!");
                 }
-                None => {
-                    eprintln!("Unsupported or unreadable file: {}", file.display());
-                    std::process::exit(1);
+                for entry in meta.entries {
+                    println!("  {:<18} {}", format!("{}:", entry.label), entry.value);
                 }
             }
-        }
+            None => {
+                eprintln!("Unsupported or unreadable file: {}", file.display());
+                std::process::exit(1);
+            }
+        },
         Commands::PdfMerge {
             inputs,
             output,
@@ -1137,10 +1135,7 @@ fn run() {
             gap,
             labels,
         } => {
-            let ext = output
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("png");
+            let ext = output.extension().and_then(|e| e.to_str()).unwrap_or("png");
             let fmt = ImageFormat::from_extension(ext).unwrap_or(ImageFormat::Png);
             let opts = ContactSheetOptions {
                 columns: cols,
@@ -1397,10 +1392,7 @@ fn run() {
             left_label,
             right_label,
         } => {
-            let ext = output
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("png");
+            let ext = output.extension().and_then(|e| e.to_str()).unwrap_or("png");
             let fmt = ImageFormat::from_extension(ext).unwrap_or(ImageFormat::Png);
             let opts = ComparisonOptions {
                 vertical,
@@ -1547,8 +1539,14 @@ fn run() {
                 format: fmt,
                 ..Default::default()
             };
-            match split_image_grid(&input, &output_dir, cols, rows, &img_settings, ffmpeg.as_deref())
-            {
+            match split_image_grid(
+                &input,
+                &output_dir,
+                cols,
+                rows,
+                &img_settings,
+                ffmpeg.as_deref(),
+            ) {
                 Ok(files) => println!(
                     "Sliced image into {} tile(s) ({}x{}) -> {}",
                     files.len(),
@@ -1582,10 +1580,7 @@ fn run() {
             output,
             padding,
         } => {
-            let ext = output
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("png");
+            let ext = output.extension().and_then(|e| e.to_str()).unwrap_or("png");
             let fmt = ImageFormat::from_extension(ext).unwrap_or(ImageFormat::Png);
             let img_settings = ImageSettings {
                 format: fmt,
@@ -2405,7 +2400,8 @@ fn run() {
             }
             if let Some(duo) = duotone {
                 if let Some((dark, light)) = duo.split_once(',') {
-                    settings.image.duotone = Some((dark.trim().to_string(), light.trim().to_string()));
+                    settings.image.duotone =
+                        Some((dark.trim().to_string(), light.trim().to_string()));
                 } else {
                     eprintln!("Invalid --duotone '{}'. Expected #dark,#light", duo);
                     std::process::exit(1);
@@ -2427,14 +2423,20 @@ fn run() {
                     .filter_map(|s| s.trim().parse::<f32>().ok())
                     .collect();
                 if parts.len() == 4 {
-                    settings.image.blur_regions.push(wandel_core::NormalizedCrop {
-                        x: parts[0],
-                        y: parts[1],
-                        width: parts[2],
-                        height: parts[3],
-                    });
+                    settings
+                        .image
+                        .blur_regions
+                        .push(wandel_core::NormalizedCrop {
+                            x: parts[0],
+                            y: parts[1],
+                            width: parts[2],
+                            height: parts[3],
+                        });
                 } else {
-                    eprintln!("Invalid --blur-region '{}'. Expected x,y,w,h (0.0..=1.0).", spec);
+                    eprintln!(
+                        "Invalid --blur-region '{}'. Expected x,y,w,h (0.0..=1.0).",
+                        spec
+                    );
                     std::process::exit(1);
                 }
             }
@@ -2446,7 +2448,10 @@ fn run() {
                     "4:3" => Some(AspectCrop::Standard4x3),
                     "3:2" => Some(AspectCrop::Photo3x2),
                     other => {
-                        eprintln!("Unknown crop ratio '{}'. Use 1:1, 16:9, 9:16, 4:3, or 3:2.", other);
+                        eprintln!(
+                            "Unknown crop ratio '{}'. Use 1:1, 16:9, 9:16, 4:3, or 3:2.",
+                            other
+                        );
                         std::process::exit(1);
                     }
                 };
@@ -2458,7 +2463,10 @@ fn run() {
                     "1:1" | "square" => VideoAspectReframe::Square1x1,
                     "16:9" => VideoAspectReframe::Landscape16x9,
                     other => {
-                        eprintln!("Unknown video reframe '{}'. Use 9:16, 4:5, 1:1, or 16:9.", other);
+                        eprintln!(
+                            "Unknown video reframe '{}'. Use 9:16, 4:5, 1:1, or 16:9.",
+                            other
+                        );
                         std::process::exit(1);
                     }
                 };

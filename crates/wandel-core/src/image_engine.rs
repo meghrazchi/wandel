@@ -101,9 +101,7 @@ pub fn decode_image(
     match fmt {
         Some(ImageFormat::Svg) => decode_svg(path, resize_hint, never_upscale),
         Some(ImageFormat::Jxl) => decode_jxl(path, ffmpeg_path),
-        Some(ImageFormat::Heic) | Some(ImageFormat::Avif) => {
-            decode_via_ffmpeg(path, ffmpeg_path)
-        }
+        Some(ImageFormat::Heic) | Some(ImageFormat::Avif) => decode_via_ffmpeg(path, ffmpeg_path),
         _ => {
             let reader = ImageReader::open(path)
                 .map_err(|e| WandelError::ImageDecode(format!("{}: {}", path.display(), e)))?
@@ -133,11 +131,7 @@ pub fn decode_image(
     }
 }
 
-fn decode_svg(
-    path: &Path,
-    resize_hint: &ResizeMode,
-    never_upscale: bool,
-) -> Result<DynamicImage> {
+fn decode_svg(path: &Path, resize_hint: &ResizeMode, never_upscale: bool) -> Result<DynamicImage> {
     let data = std::fs::read(path)?;
     let opt = resvg::usvg::Options::default();
     let tree = resvg::usvg::Tree::from_data(&data, &opt)
@@ -254,7 +248,15 @@ fn decode_via_ffmpeg(path: &Path, ffmpeg_path: Option<&Path>) -> Result<DynamicI
     let output = Command::new(ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-i"])
         .arg(path)
-        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"])
+        .args([
+            "-frames:v",
+            "1",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "png",
+            "pipe:1",
+        ])
         .output()?;
 
     if !output.status.success() {
@@ -286,8 +288,7 @@ pub fn resize_image(
 
     let mut dst_image = FirImage::new(dst_w, dst_h, src_image.pixel_type());
     let mut resizer = Resizer::new();
-    let options =
-        ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
 
     resizer
         .resize(&src_image, &mut dst_image, Some(&options))
@@ -320,12 +321,8 @@ pub fn apply_image_transforms(mut img: DynamicImage, settings: &ImageSettings) -
         if w > 1 && h > 1 {
             let cx = ((cc.x.clamp(0.0, 0.99)) * w as f32).round() as u32;
             let cy = ((cc.y.clamp(0.0, 0.99)) * h as f32).round() as u32;
-            let cw = ((cc.width.clamp(0.01, 1.0)) * w as f32)
-                .round()
-                .max(1.0) as u32;
-            let ch = ((cc.height.clamp(0.01, 1.0)) * h as f32)
-                .round()
-                .max(1.0) as u32;
+            let cw = ((cc.width.clamp(0.01, 1.0)) * w as f32).round().max(1.0) as u32;
+            let ch = ((cc.height.clamp(0.01, 1.0)) * h as f32).round().max(1.0) as u32;
             let clamped_w = cw.min(w.saturating_sub(cx)).max(1);
             let clamped_h = ch.min(h.saturating_sub(cy)).max(1);
             img = img.crop_imm(cx, cy, clamped_w, clamped_h);
@@ -438,9 +435,15 @@ fn pad_to_aspect(img: DynamicImage, aspect: AspectCrop, bg_hex: Option<&str>) ->
     for (x, y, px) in src.enumerate_pixels() {
         let a = px[3] as f32 / 255.0;
         let inv = 1.0 - a;
-        let out_r = (px[0] as f32 * a + r as f32 * inv).round().clamp(0.0, 255.0) as u8;
-        let out_g = (px[1] as f32 * a + g as f32 * inv).round().clamp(0.0, 255.0) as u8;
-        let out_b = (px[2] as f32 * a + b as f32 * inv).round().clamp(0.0, 255.0) as u8;
+        let out_r = (px[0] as f32 * a + r as f32 * inv)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let out_g = (px[1] as f32 * a + g as f32 * inv)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let out_b = (px[2] as f32 * a + b as f32 * inv)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         canvas.put_pixel(ox + x, oy + y, image::Rgba([out_r, out_g, out_b, 255]));
     }
 
@@ -768,11 +771,8 @@ pub fn apply_post_decode_pipeline(
         .unwrap_or(false);
     if let Some(ref bg_spec) = settings.remove_bg_color {
         if !bg_spec.trim().is_empty() {
-            processed = apply_remove_background(
-                processed,
-                bg_spec.trim(),
-                settings.remove_bg_tolerance,
-            );
+            processed =
+                apply_remove_background(processed, bg_spec.trim(), settings.remove_bg_tolerance);
         }
     } else if has_replace_bg {
         processed = apply_remove_background(processed, "auto", settings.remove_bg_tolerance);
@@ -912,10 +912,9 @@ fn apply_duotone(img: DynamicImage, dark_hex: &str, light_hex: &str) -> DynamicI
     let mut rgba = img.into_rgba8();
 
     rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
-        let lum = (0.2126 * f32::from(px[0])
-            + 0.7152 * f32::from(px[1])
-            + 0.0722 * f32::from(px[2]))
-            / 255.0;
+        let lum =
+            (0.2126 * f32::from(px[0]) + 0.7152 * f32::from(px[1]) + 0.0722 * f32::from(px[2]))
+                / 255.0;
         let t = lum.clamp(0.0, 1.0);
         px[0] = (f32::from(d[0]) + (f32::from(l[0]) - f32::from(d[0])) * t)
             .round()
@@ -978,7 +977,10 @@ fn apply_remove_background(img: DynamicImage, spec: &str, tolerance: u8) -> Dyna
     DynamicImage::ImageRgba8(rgba)
 }
 
-fn apply_blur_regions(img: DynamicImage, regions: &[crate::settings::NormalizedCrop]) -> DynamicImage {
+fn apply_blur_regions(
+    img: DynamicImage,
+    regions: &[crate::settings::NormalizedCrop],
+) -> DynamicImage {
     let mut rgba = img.into_rgba8();
     let (w, h) = rgba.dimensions();
     if w == 0 || h == 0 {
@@ -1053,9 +1055,15 @@ fn apply_auto_levels(img: DynamicImage) -> DynamicImage {
     let lo_f = low as f32;
     let scale = 255.0 / (high - low) as f32;
     rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
-        px[0] = ((f32::from(px[0]) - lo_f) * scale).round().clamp(0.0, 255.0) as u8;
-        px[1] = ((f32::from(px[1]) - lo_f) * scale).round().clamp(0.0, 255.0) as u8;
-        px[2] = ((f32::from(px[2]) - lo_f) * scale).round().clamp(0.0, 255.0) as u8;
+        px[0] = ((f32::from(px[0]) - lo_f) * scale)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[1] = ((f32::from(px[1]) - lo_f) * scale)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[2] = ((f32::from(px[2]) - lo_f) * scale)
+            .round()
+            .clamp(0.0, 255.0) as u8;
     });
 
     DynamicImage::ImageRgba8(rgba)
@@ -1184,7 +1192,9 @@ fn apply_manga_cel(img: DynamicImage) -> DynamicImage {
                         1.35,
                     );
                     // 5-band cel-shaded quantization
-                    let q = |v: f32| ((v.clamp(0.0, 255.0) / 51.0).round() * 51.0).clamp(0.0, 255.0) as u8;
+                    let q = |v: f32| {
+                        ((v.clamp(0.0, 255.0) / 51.0).round() * 51.0).clamp(0.0, 255.0) as u8
+                    };
                     row[idx] = q(sr);
                     row[idx + 1] = q(sg);
                     row[idx + 2] = q(sb);
@@ -1279,7 +1289,7 @@ fn apply_super8_film(img: DynamicImage) -> DynamicImage {
                 // Fast deterministic procedural film grain
                 let hval = ((x as u32).wrapping_mul(374_761_393)
                     ^ (y as u32).wrapping_mul(668_265_263))
-                    .wrapping_mul(1_274_126_177);
+                .wrapping_mul(1_274_126_177);
                 let grain = (((hval >> 24) as f32) / 255.0 - 0.5) * 24.0;
 
                 row[idx] = (nr + grain).round().clamp(0.0, 255.0) as u8;
@@ -1352,26 +1362,14 @@ fn apply_filter_preset(img: DynamicImage, preset: ImageFilterPreset) -> DynamicI
                 )
             }
             // 3. Valencia: nostalgic yellow/amber warmth + gentle exposure lift
-            ImageFilterPreset::Valencia => (
-                r * 1.08 + 16.0,
-                g * 1.05 + 11.0,
-                b * 0.88 + 6.0,
-            ),
+            ImageFilterPreset::Valencia => (r * 1.08 + 16.0, g * 1.05 + 11.0, b * 0.88 + 6.0),
             // 4. Gingham: hazy vintage fade + softened colors
             ImageFilterPreset::Gingham => {
                 let (sr, sg, sb) = apply_sat(r, g, b, 0.78);
-                (
-                    sr * 0.88 + 26.0,
-                    sg * 0.88 + 24.0,
-                    sb * 0.92 + 30.0,
-                )
+                (sr * 0.88 + 26.0, sg * 0.88 + 24.0, sb * 0.92 + 30.0)
             }
             // 5. Lark: bright, cool, enhanced blues & greens for landscapes
-            ImageFilterPreset::Lark => (
-                r * 0.97 + 10.0,
-                g * 1.09 + 10.0,
-                b * 1.10 + 12.0,
-            ),
+            ImageFilterPreset::Lark => (r * 0.97 + 10.0, g * 1.09 + 10.0, b * 1.10 + 12.0),
             // 6. Ludwig: warm reds preserved, cool tones subtly muted, clean contrast
             ImageFilterPreset::Ludwig => {
                 let luma = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -1417,11 +1415,7 @@ fn apply_filter_preset(img: DynamicImage, preset: ImageFilterPreset) -> DynamicI
             // 10. Aden: pastel desaturated tones + soft pink/lavender warmth
             ImageFilterPreset::Aden => {
                 let (sr, sg, sb) = apply_sat(r, g, b, 0.72);
-                (
-                    sr * 0.96 + 20.0,
-                    sg * 0.92 + 16.0,
-                    sb * 0.94 + 22.0,
-                )
+                (sr * 0.96 + 20.0, sg * 0.92 + 16.0, sb * 0.94 + 22.0)
             }
             // 11. G6 (Brew): warm retro film with amber highlights & faded cool shadows
             ImageFilterPreset::G6Brew => {
@@ -1569,7 +1563,11 @@ struct CubeLut3D {
 
 fn parse_cube_lut(path: &Path) -> Result<CubeLut3D> {
     let text = std::fs::read_to_string(path).map_err(|e| {
-        WandelError::ImageDecode(format!("Failed to read .cube LUT '{}': {}", path.display(), e))
+        WandelError::ImageDecode(format!(
+            "Failed to read .cube LUT '{}': {}",
+            path.display(),
+            e
+        ))
     })?;
     let mut size: usize = 0;
     let mut domain_min = [0.0f32; 3];
@@ -1653,11 +1651,7 @@ fn parse_cube_lut(path: &Path) -> Result<CubeLut3D> {
 
 /// Applies a standard `.cube` 3D LUT using parallel `rayon` trilinear interpolation,
 /// blended with `intensity` (`0.0..=1.0`).
-pub fn apply_cube_lut(
-    img: DynamicImage,
-    lut_path: &Path,
-    intensity: f32,
-) -> Result<DynamicImage> {
+pub fn apply_cube_lut(img: DynamicImage, lut_path: &Path, intensity: f32) -> Result<DynamicImage> {
     use rayon::prelude::*;
 
     let t = intensity.clamp(0.0, 1.0);
@@ -1675,9 +1669,8 @@ pub fn apply_cube_lut(
         (lut.domain_max[2] - lut.domain_min[2]).max(1e-5),
     ];
 
-    let sample = |ri: usize, gi: usize, bi: usize| -> [f32; 3] {
-        lut.data[ri + gi * n + bi * n * n]
-    };
+    let sample =
+        |ri: usize, gi: usize, bi: usize| -> [f32; 3] { lut.data[ri + gi * n + bi * n * n] };
 
     let mut rgba = img.into_rgba8();
     rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
@@ -1720,9 +1713,15 @@ pub fn apply_cube_lut(
             out[c] = (c0 + (c1 - c0) * db).clamp(0.0, 1.0) * 255.0;
         }
 
-        px[0] = (px[0] as f32 * inv_t + out[0] * t).round().clamp(0.0, 255.0) as u8;
-        px[1] = (px[1] as f32 * inv_t + out[1] * t).round().clamp(0.0, 255.0) as u8;
-        px[2] = (px[2] as f32 * inv_t + out[2] * t).round().clamp(0.0, 255.0) as u8;
+        px[0] = (px[0] as f32 * inv_t + out[0] * t)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[1] = (px[1] as f32 * inv_t + out[1] * t)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[2] = (px[2] as f32 * inv_t + out[2] * t)
+            .round()
+            .clamp(0.0, 255.0) as u8;
     });
 
     Ok(DynamicImage::ImageRgba8(rgba))
@@ -1825,7 +1824,9 @@ fn apply_film_grain(img: DynamicImage, strength: f32) -> DynamicImage {
             let x = (idx as u32) % w.max(1);
             let y = (idx as u32) / w.max(1);
             // Fast deterministic Wang/PCG-style pixel hash in [-1.0, 1.0]
-            let mut h = x.wrapping_mul(374_761_393).wrapping_add(y.wrapping_mul(668_265_263));
+            let mut h = x
+                .wrapping_mul(374_761_393)
+                .wrapping_add(y.wrapping_mul(668_265_263));
             h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
             h ^= h >> 16;
             let n1 = (h & 0xffff) as f32 / 32767.5 - 1.0;
@@ -1861,7 +1862,10 @@ fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {
             .map(|&c| ((c * 100) / max_bin).min(100) as u8)
             .collect()
     };
-    (norm(&luma_bins), [norm(&r_bins), norm(&g_bins), norm(&b_bins)])
+    (
+        norm(&luma_bins),
+        [norm(&r_bins), norm(&g_bins), norm(&b_bins)],
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1995,9 +1999,15 @@ fn flatten_alpha_to_rgb(img: &DynamicImage, bg_hex: Option<&str>) -> image::RgbI
     for (x, y, px) in rgba.enumerate_pixels() {
         let a = px[3] as f32 / 255.0;
         let inv = 1.0 - a;
-        let r = (px[0] as f32 * a + bg_r as f32 * inv).round().clamp(0.0, 255.0) as u8;
-        let g = (px[1] as f32 * a + bg_g as f32 * inv).round().clamp(0.0, 255.0) as u8;
-        let b = (px[2] as f32 * a + bg_b as f32 * inv).round().clamp(0.0, 255.0) as u8;
+        let r = (px[0] as f32 * a + bg_r as f32 * inv)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let g = (px[1] as f32 * a + bg_g as f32 * inv)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let b = (px[2] as f32 * a + bg_b as f32 * inv)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         out.put_pixel(x, y, image::Rgb([r, g, b]));
     }
     out
@@ -2135,9 +2145,9 @@ pub fn apply_text_watermark(
     };
 
     let y_val = match twm.position {
-        WatermarkPosition::TopLeft
-        | WatermarkPosition::TopCenter
-        | WatermarkPosition::TopRight => margin + font_px,
+        WatermarkPosition::TopLeft | WatermarkPosition::TopCenter | WatermarkPosition::TopRight => {
+            margin + font_px
+        }
         WatermarkPosition::MiddleLeft
         | WatermarkPosition::Center
         | WatermarkPosition::MiddleRight => (base_h as f32 + font_px * 0.7) / 2.0,
@@ -2225,7 +2235,11 @@ pub fn apply_text_watermark(
 
     let mut pixmap = resvg::tiny_skia::Pixmap::new(base_w, base_h)
         .ok_or_else(|| WandelError::ImageEncode("Failed to allocate watermark pixmap".into()))?;
-    resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
 
     let wm_data = pixmap.data();
     for (idx, dst) in base_rgba.pixels_mut().enumerate() {
@@ -2401,8 +2415,11 @@ pub fn encode_image(
                 .pixels()
                 .map(|p| rgb::RGBA8::new(p[0], p[1], p[2], p[3]))
                 .collect();
-            let img_ref =
-                ravif::Img::new(pixels.as_slice(), rgba.width() as usize, rgba.height() as usize);
+            let img_ref = ravif::Img::new(
+                pixels.as_slice(),
+                rgba.width() as usize,
+                rgba.height() as usize,
+            );
             let encoded = ravif::Encoder::new()
                 .with_quality(quality as f32)
                 .with_speed(6)
@@ -2446,8 +2463,17 @@ pub fn encode_image(
                 .map_err(|e| WandelError::ImageEncode(format!("ICO encode error: {}", e)))?;
             Ok(())
         }
-        ImageFormat::Jxl => encode_via_ffmpeg(img, dest, "libjxl", quality, settings.lossless, ffmpeg_path),
-        ImageFormat::Heic => encode_via_ffmpeg(img, dest, "libx265", quality, settings.lossless, ffmpeg_path),
+        ImageFormat::Jxl => {
+            encode_via_ffmpeg(img, dest, "libjxl", quality, settings.lossless, ffmpeg_path)
+        }
+        ImageFormat::Heic => encode_via_ffmpeg(
+            img,
+            dest,
+            "libx265",
+            quality,
+            settings.lossless,
+            ffmpeg_path,
+        ),
         ImageFormat::Svg => Err(WandelError::UnsupportedFormat(
             "Encoding to SVG is not supported".into(),
         )),
@@ -2471,7 +2497,18 @@ fn encode_via_ffmpeg(
         .map_err(|e| WandelError::ImageEncode(e.to_string()))?;
 
     let mut cmd = Command::new(ffmpeg);
-    cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-i", "pipe:0"]);
+    cmd.args([
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "-i",
+        "pipe:0",
+    ]);
 
     if codec == "libjxl" {
         cmd.args(["-c:v", "libjxl"]);
@@ -2485,7 +2522,16 @@ fn encode_via_ffmpeg(
     } else {
         // HEIC/HEVC single frame
         let crf = ((100 - quality) as f32 * 0.45).round() as u32;
-        cmd.args(["-c:v", "libx265", "-crf", &crf.to_string(), "-pix_fmt", "yuv420p", "-frames:v", "1"]);
+        cmd.args([
+            "-c:v",
+            "libx265",
+            "-crf",
+            &crf.to_string(),
+            "-pix_fmt",
+            "yuv420p",
+            "-frames:v",
+            "1",
+        ]);
     }
 
     cmd.arg(dest);
@@ -2726,7 +2772,11 @@ pub fn create_contact_sheet(
     let [r, g, b] = parse_hex_rgb(&opts.background_hex);
     let mut canvas = image::RgbaImage::from_pixel(canvas_w, canvas_h, image::Rgba([r, g, b, 255]));
     let bg_luma = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
-    let text_color = if bg_luma > 140.0 { "#18181b" } else { "#f4f4f5" };
+    let text_color = if bg_luma > 140.0 {
+        "#18181b"
+    } else {
+        "#f4f4f5"
+    };
 
     for (idx, tile) in tiles.iter().enumerate() {
         let col = (idx as u32) % cols;
@@ -2770,7 +2820,11 @@ pub fn create_contact_sheet(
             opt.font_family = "sans-serif".into();
             if let Ok(tree) = resvg::usvg::Tree::from_str(&svg, &opt) {
                 if let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(cell, label_h) {
-                    resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+                    resvg::render(
+                        &tree,
+                        resvg::tiny_skia::Transform::identity(),
+                        &mut pixmap.as_mut(),
+                    );
                     let raw = pixmap.data();
                     for py in 0..label_h {
                         for px in 0..cell {
@@ -2820,7 +2874,8 @@ pub fn apply_frame_style(img: DynamicImage, style: crate::settings::FrameStyle) 
             let bottom = side * 3;
             let out_w = w + side * 2;
             let out_h = h + top + bottom;
-            let mut canvas = image::RgbaImage::from_pixel(out_w, out_h, image::Rgba([252, 252, 250, 255]));
+            let mut canvas =
+                image::RgbaImage::from_pixel(out_w, out_h, image::Rgba([252, 252, 250, 255]));
             image::imageops::overlay(&mut canvas, &src, i64::from(side), i64::from(top));
             DynamicImage::ImageRgba8(canvas)
         }
@@ -2878,16 +2933,23 @@ pub fn apply_frame_style(img: DynamicImage, style: crate::settings::FrameStyle) 
                             let alpha = ((radius + 0.75 - dist) / 1.25).clamp(0.0, 1.0);
                             let dst = canvas.get_pixel_mut(px as u32, py as u32);
                             for c in 0..3 {
-                                dst[c] = (f32::from(rgb[c]) * alpha + f32::from(dst[c]) * (1.0 - alpha))
+                                dst[c] = (f32::from(rgb[c]) * alpha
+                                    + f32::from(dst[c]) * (1.0 - alpha))
                                     .round()
-                                    .clamp(0.0, 255.0) as u8;
+                                    .clamp(0.0, 255.0)
+                                    as u8;
                             }
                         }
                     }
                 }
             }
 
-            image::imageops::overlay(&mut canvas, &src, i64::from(border), i64::from(border + bar_h));
+            image::imageops::overlay(
+                &mut canvas,
+                &src,
+                i64::from(border),
+                i64::from(border + bar_h),
+            );
             DynamicImage::ImageRgba8(canvas)
         }
     }
@@ -3435,7 +3497,11 @@ pub fn create_comparison_image(
         };
         if let Ok(tree) = resvg::usvg::Tree::from_str(&svg, &opt) {
             if let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(pill_w, pill_h) {
-                resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+                resvg::render(
+                    &tree,
+                    resvg::tiny_skia::Transform::identity(),
+                    &mut pixmap.as_mut(),
+                );
                 let raw = pixmap.take();
                 if let Some(badge) = image::RgbaImage::from_raw(pill_w, pill_h, raw) {
                     image::imageops::overlay(canvas, &badge, i64::from(bx), i64::from(by));
@@ -3485,10 +3551,7 @@ pub fn split_image_grid(
     let tile_h = (h / r).max(1);
 
     std::fs::create_dir_all(output_dir)?;
-    let stem = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("tile");
+    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("tile");
     let target_fmt = if settings.format.can_encode() {
         settings.format
     } else {
@@ -3554,13 +3617,16 @@ pub fn create_sprite_sheet(
         .par_iter()
         .map(|p| {
             let img = decode_image(p, &ResizeMode::Original, true, ffmpeg_path)?.to_rgba8();
-            let raw_name = p
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("sprite");
+            let raw_name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("sprite");
             let clean: String = raw_name
                 .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() {
+                        c.to_ascii_lowercase()
+                    } else {
+                        '-'
+                    }
+                })
                 .collect();
             Ok((clean.trim_matches('-').to_string(), img))
         })
@@ -3799,10 +3865,7 @@ pub fn extract_gif_frames(
         ImageFormat::Png
     };
     let ext = out_fmt.extension();
-    let stem = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("gif");
+    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("gif");
 
     let file = std::fs::File::open(input)?;
     let decoder = GifDecoder::new(std::io::BufReader::new(file))

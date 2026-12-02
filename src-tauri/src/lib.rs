@@ -79,7 +79,10 @@ fn ensure_cli_symlink() {
     if !bundled_cli.is_file() {
         return;
     }
-    if let (Ok(cur), Ok(cli)) = (std::fs::canonicalize(&exe), std::fs::canonicalize(&bundled_cli)) {
+    if let (Ok(cur), Ok(cli)) = (
+        std::fs::canonicalize(&exe),
+        std::fs::canonicalize(&bundled_cli),
+    ) {
         if cur == cli {
             return;
         }

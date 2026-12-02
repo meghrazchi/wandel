@@ -54,7 +54,11 @@ impl McpContext {
             return Ok(());
         }
         let resolved = resolve_for_sandbox(path);
-        if self.allowed_dirs.iter().any(|root| resolved.starts_with(root)) {
+        if self
+            .allowed_dirs
+            .iter()
+            .any(|root| resolved.starts_with(root))
+        {
             Ok(())
         } else {
             Err(format!(
@@ -176,7 +180,9 @@ fn execute_single_tool(
 }
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+    args.get(key)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
 }
 
 fn path_list_arg(args: &Value, key: &str) -> Vec<PathBuf> {
@@ -200,13 +206,20 @@ fn tool_inspect(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
     if let Err(e) = ctx.validate_paths(&inputs) {
         return ToolCallOutcome::err(e);
     }
-    let detailed = args.get("detailed").and_then(|v| v.as_bool()).unwrap_or(false);
+    let detailed = args
+        .get("detailed")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let include_thumbs = args
         .get("includeThumbnails")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    let mut files = inspect_paths(&inputs, ctx.ffmpeg_path.as_deref(), ctx.ffprobe_path.as_deref());
+    let mut files = inspect_paths(
+        &inputs,
+        ctx.ffmpeg_path.as_deref(),
+        ctx.ffprobe_path.as_deref(),
+    );
     if !include_thumbs {
         for f in &mut files {
             f.thumbnail_data_url = None;
@@ -217,10 +230,8 @@ fn tool_inspect(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
         let detailed_list: Vec<Value> = files
             .iter()
             .map(|f| {
-                let meta = inspect_detailed_metadata(
-                    &PathBuf::from(&f.path),
-                    ctx.ffprobe_path.as_deref(),
-                );
+                let meta =
+                    inspect_detailed_metadata(&PathBuf::from(&f.path), ctx.ffprobe_path.as_deref());
                 json!({
                     "file": f,
                     "detailed": meta
@@ -308,21 +319,21 @@ fn parse_logo_watermark(
     ctx.validate_path(&p)?;
     Ok(Some(wandel_core::WatermarkSettings {
         image_path: p,
-        opacity: obj
-            .get("opacity")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.8) as f32,
+        opacity: obj.get("opacity").and_then(|v| v.as_f64()).unwrap_or(0.8) as f32,
         scale_percent: obj
             .get("scalePercent")
             .and_then(|v| v.as_f64())
             .unwrap_or(18.0) as f32,
-        margin_px: obj
-            .get("marginPx")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(24) as u32,
+        margin_px: obj.get("marginPx").and_then(|v| v.as_u64()).unwrap_or(24) as u32,
         position: parse_watermark_pos(obj.get("position").and_then(|v| v.as_str())),
-        custom_x: obj.get("customX").and_then(|v| v.as_f64()).map(|v| v as f32),
-        custom_y: obj.get("customY").and_then(|v| v.as_f64()).map(|v| v as f32),
+        custom_x: obj
+            .get("customX")
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32),
+        custom_y: obj
+            .get("customY")
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32),
     }))
 }
 
@@ -414,8 +425,7 @@ fn decode_inline_input(
 
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp_dir = std::env::temp_dir().join(format!("wandel_mcp_{}_{}", std::process::id(), seq));
-    std::fs::create_dir_all(&tmp_dir)
-        .map_err(|e| format!("Failed to create temp dir: {}", e))?;
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
     let tmp_file = tmp_dir.join(file_name);
     std::fs::write(&tmp_file, &bytes)
         .map_err(|e| format!("Failed to write temp input file: {}", e))?;
@@ -481,7 +491,10 @@ where
         Some("high" | "high_quality") => Preset::HighQuality.to_settings(),
         Some("small" | "small_size") => Preset::SmallSize.to_settings(),
         Some(other) => {
-            return ToolCallOutcome::err(format!("Unknown preset '{}'. Use web, high, or small.", other));
+            return ToolCallOutcome::err(format!(
+                "Unknown preset '{}'. Use web, high, or small.",
+                other
+            ));
         }
         None => ConversionSettings::default(),
     };
@@ -501,10 +514,22 @@ where
         settings.image.lossless = v;
     }
 
-    let max_w = args.get("maxWidth").and_then(|v| v.as_u64()).map(|v| v as u32);
-    let max_h = args.get("maxHeight").and_then(|v| v.as_u64()).map(|v| v as u32);
-    let exact_w = args.get("exactWidth").and_then(|v| v.as_u64()).map(|v| v as u32);
-    let exact_h = args.get("exactHeight").and_then(|v| v.as_u64()).map(|v| v as u32);
+    let max_w = args
+        .get("maxWidth")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
+    let max_h = args
+        .get("maxHeight")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
+    let exact_w = args
+        .get("exactWidth")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
+    let exact_h = args
+        .get("exactHeight")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
     if let (Some(w), Some(h)) = (exact_w, exact_h) {
         let mode = ResizeMode::Exact {
             width: w,
@@ -517,7 +542,9 @@ where
         settings.image.resize = mode.clone();
         settings.video.resize = mode;
     } else if let Some(pct) = args.get("percent").and_then(|v| v.as_f64()) {
-        let mode = ResizeMode::Percentage { percent: pct as f32 };
+        let mode = ResizeMode::Percentage {
+            percent: pct as f32,
+        };
         settings.image.resize = mode.clone();
         settings.video.resize = mode;
     } else if max_w.is_some() || max_h.is_some() {
@@ -543,8 +570,14 @@ where
     if let Some(t) = args.get("threads").and_then(|v| v.as_u64()) {
         settings.max_cpu_threads = Some(t as usize);
     }
-    settings.image.target_size_kb = args.get("targetKb").and_then(|v| v.as_u64()).map(|v| v as u32);
-    settings.video.target_size_mb = args.get("targetMb").and_then(|v| v.as_f64()).map(|v| v as f32);
+    settings.image.target_size_kb = args
+        .get("targetKb")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
+    settings.video.target_size_mb = args
+        .get("targetMb")
+        .and_then(|v| v.as_f64())
+        .map(|v| v as f32);
     if let Some(rot) = args.get("rotate").and_then(|v| v.as_u64()) {
         settings.image.rotate = rot as u16;
         settings.video.rotate = rot as u16;
@@ -745,8 +778,14 @@ where
             other => return ToolCallOutcome::err(format!("Unknown videoFilter '{}'", other)),
         };
     }
-    settings.video.fade_in_secs = args.get("fadeInSecs").and_then(|v| v.as_f64()).map(|v| v as f32);
-    settings.video.fade_out_secs = args.get("fadeOutSecs").and_then(|v| v.as_f64()).map(|v| v as f32);
+    settings.video.fade_in_secs = args
+        .get("fadeInSecs")
+        .and_then(|v| v.as_f64())
+        .map(|v| v as f32);
+    settings.video.fade_out_secs = args
+        .get("fadeOutSecs")
+        .and_then(|v| v.as_f64())
+        .map(|v| v as f32);
     if let Some(vwm_val) = args.get("videoWatermark") {
         match parse_logo_watermark(ctx, vwm_val) {
             Ok(wm) => settings.video.watermark = wm,
@@ -838,8 +877,14 @@ where
                 .get("tiledWatermark")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
-            custom_x: args.get("textWatermarkX").and_then(|v| v.as_f64()).map(|v| v as f32),
-            custom_y: args.get("textWatermarkY").and_then(|v| v.as_f64()).map(|v| v as f32),
+            custom_x: args
+                .get("textWatermarkX")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32),
+            custom_y: args
+                .get("textWatermarkY")
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32),
         });
     }
     if let Some(dpi) = args.get("pdfDpi").and_then(|v| v.as_u64()) {
@@ -896,12 +941,15 @@ where
                 r.get("width").and_then(|v| v.as_f64()),
                 r.get("height").and_then(|v| v.as_f64()),
             ) {
-                settings.image.blur_regions.push(wandel_core::NormalizedCrop {
-                    x: x as f32,
-                    y: y as f32,
-                    width: width as f32,
-                    height: height as f32,
-                });
+                settings
+                    .image
+                    .blur_regions
+                    .push(wandel_core::NormalizedCrop {
+                        x: x as f32,
+                        y: y as f32,
+                        width: width as f32,
+                        height: height as f32,
+                    });
             }
         }
     }
@@ -914,20 +962,33 @@ where
             .get("preserveStructure")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
-        overwrite: args.get("overwrite").and_then(|v| v.as_bool()).unwrap_or(false),
-        bundle_zip: args.get("bundleZip").and_then(|v| v.as_bool()).unwrap_or(false),
+        overwrite: args
+            .get("overwrite")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        bundle_zip: args
+            .get("bundleZip")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
         trash_originals: args
             .get("trashOriginals")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
     };
 
-    let inspected = inspect_paths(&inputs, ctx.ffmpeg_path.as_deref(), ctx.ffprobe_path.as_deref());
+    let inspected = inspect_paths(
+        &inputs,
+        ctx.ffmpeg_path.as_deref(),
+        ctx.ffprobe_path.as_deref(),
+    );
     if inspected.is_empty() {
         return ToolCallOutcome::err("No supported media files found in 'inputs'");
     }
 
-    let dry_run = args.get("dryRun").and_then(|v| v.as_bool()).unwrap_or(false);
+    let dry_run = args
+        .get("dryRun")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     if dry_run {
         let planned: Vec<Value> = inspected
             .iter()
@@ -1049,14 +1110,23 @@ where
         },
     );
 
-    let mut comp = completed_items.lock().map(|g| g.clone()).unwrap_or_default();
+    let mut comp = completed_items
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
     let fail = failed_items.lock().map(|g| g.clone()).unwrap_or_default();
-    let sum = summary.lock().map(|g| g.clone()).unwrap_or_else(|_| json!({}));
+    let sum = summary
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| json!({}));
 
     if return_base64 {
         use base64::Engine as _;
         for item in &mut comp {
-            if let Some(out_path) = item.get("outputPath").and_then(|v| v.as_str()).map(String::from)
+            if let Some(out_path) = item
+                .get("outputPath")
+                .and_then(|v| v.as_str())
+                .map(String::from)
             {
                 if let Ok(bytes) = std::fs::read(&out_path) {
                     let ext = Path::new(&out_path)
@@ -1154,7 +1224,9 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
         "concat" => {
             let inputs = path_list_arg(args, "inputs");
             merge_pdfs(&inputs, &output)
-                .map(|bytes| json!({ "output": output_str, "bytes": bytes, "inputs": inputs.len() }))
+                .map(
+                    |bytes| json!({ "output": output_str, "bytes": bytes, "inputs": inputs.len() }),
+                )
                 .map_err(|e| e.to_string())
         }
         "split" => {
@@ -1285,12 +1357,16 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 return ToolCallOutcome::err("'input' is required for organize");
             };
             let Some(plan_arr) = args.get("plan").and_then(|v| v.as_array()) else {
-                return ToolCallOutcome::err("'plan' array of {sourcePage, rotate} is required for organize");
+                return ToolCallOutcome::err(
+                    "'plan' array of {sourcePage, rotate} is required for organize",
+                );
             };
             let mut plan = Vec::with_capacity(plan_arr.len());
             for item in plan_arr {
                 let Some(sp) = item.get("sourcePage").and_then(|v| v.as_u64()) else {
-                    return ToolCallOutcome::err("Each plan item requires integer 'sourcePage' >= 1");
+                    return ToolCallOutcome::err(
+                        "Each plan item requires integer 'sourcePage' >= 1",
+                    );
                 };
                 let rot = item.get("rotate").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
                 plan.push(wandel_core::PdfPagePlan {
@@ -1306,7 +1382,10 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
                 return ToolCallOutcome::err("'input' is required for remove_blank_pages");
             };
-            let thresh = args.get("threshold").and_then(|v| v.as_f64()).unwrap_or(0.995) as f32;
+            let thresh = args
+                .get("threshold")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.995) as f32;
             wandel_core::remove_blank_pdf_pages(&input, &output, thresh)
                 .map(|(kept, removed, bytes)| {
                     json!({ "output": output_str, "keptPages": kept, "removedPages": removed, "bytes": bytes })
@@ -1316,7 +1395,9 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
         "interleave" => {
             let inputs = path_list_arg(args, "inputs");
             if inputs.len() < 2 {
-                return ToolCallOutcome::err("'inputs' requires 2 PDF paths [odd, even] for interleave");
+                return ToolCallOutcome::err(
+                    "'inputs' requires 2 PDF paths [odd, even] for interleave",
+                );
             }
             let reverse_even = args
                 .get("reverseEven")
@@ -1332,7 +1413,10 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
                 return ToolCallOutcome::err("'input' is required for crop_margins");
             };
-            let margin_pt = args.get("marginPt").and_then(|v| v.as_f64()).unwrap_or(18.0) as f32;
+            let margin_pt = args
+                .get("marginPt")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(18.0) as f32;
             wandel_core::crop_pdf_margins(&input, &output, margin_pt)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "croppedPages": pages, "bytes": bytes, "marginPt": margin_pt })
@@ -1447,12 +1531,21 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 columns: args.get("cols").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
                 cell_size: args.get("cellSize").and_then(|v| v.as_u64()).unwrap_or(400) as u32,
                 gap_px: args.get("gapPx").and_then(|v| v.as_u64()).unwrap_or(16) as u32,
-                show_labels: args.get("showLabels").and_then(|v| v.as_bool()).unwrap_or(false),
+                show_labels: args
+                    .get("showLabels")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
                 ..Default::default()
             };
-            create_contact_sheet(&inputs, &out, &opts, &img_settings, ctx.ffmpeg_path.as_deref())
-                .map(|bytes| json!({ "output": out, "bytes": bytes, "tiles": inputs.len() }))
-                .map_err(|e| e.to_string())
+            create_contact_sheet(
+                &inputs,
+                &out,
+                &opts,
+                &img_settings,
+                ctx.ffmpeg_path.as_deref(),
+            )
+            .map(|bytes| json!({ "output": out, "bytes": bytes, "tiles": inputs.len() }))
+            .map_err(|e| e.to_string())
         }
         "compare" => {
             let inputs = path_list_arg(args, "inputs");
@@ -1463,7 +1556,10 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 return ToolCallOutcome::err("'output' file is required");
             };
             let opts = ComparisonOptions {
-                vertical: args.get("vertical").and_then(|v| v.as_bool()).unwrap_or(false),
+                vertical: args
+                    .get("vertical")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
                 gap_px: args.get("gapPx").and_then(|v| v.as_u64()).unwrap_or(8) as u32,
                 left_label: str_arg(args, "leftLabel").map(String::from),
                 right_label: str_arg(args, "rightLabel").map(String::from),
@@ -1500,9 +1596,16 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             };
             let cols = args.get("cols").and_then(|v| v.as_u64()).unwrap_or(3) as u32;
             let rows = args.get("rows").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
-            split_image_grid(&input, &out, cols, rows, &img_settings, ctx.ffmpeg_path.as_deref())
-                .map(|files| json!({ "count": files.len(), "files": files }))
-                .map_err(|e| e.to_string())
+            split_image_grid(
+                &input,
+                &out,
+                cols,
+                rows,
+                &img_settings,
+                ctx.ffmpeg_path.as_deref(),
+            )
+            .map(|files| json!({ "count": files.len(), "files": files }))
+            .map_err(|e| e.to_string())
         }
         "sprite_sheet" => {
             let inputs = path_list_arg(args, "inputs");
@@ -1510,9 +1613,15 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 return ToolCallOutcome::err("'output' file is required");
             };
             let pad = args.get("gapPx").and_then(|v| v.as_u64()).unwrap_or(4) as u32;
-            create_sprite_sheet(&inputs, &out, pad, &img_settings, ctx.ffmpeg_path.as_deref())
-                .map(|r| serde_json::to_value(r).unwrap_or_default())
-                .map_err(|e| e.to_string())
+            create_sprite_sheet(
+                &inputs,
+                &out,
+                pad,
+                &img_settings,
+                ctx.ffmpeg_path.as_deref(),
+            )
+            .map(|r| serde_json::to_value(r).unwrap_or_default())
+            .map_err(|e| e.to_string())
         }
         "palette" => {
             let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
@@ -1526,7 +1635,11 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
         "dedupe" => {
             let inputs = path_list_arg(args, "inputs");
             let threshold = args.get("threshold").and_then(|v| v.as_u64()).unwrap_or(5) as u32;
-            let inspected = inspect_paths(&inputs, ctx.ffmpeg_path.as_deref(), ctx.ffprobe_path.as_deref());
+            let inspected = inspect_paths(
+                &inputs,
+                ctx.ffmpeg_path.as_deref(),
+                ctx.ffprobe_path.as_deref(),
+            );
             let img_paths: Vec<PathBuf> = inspected
                 .into_iter()
                 .filter(|m| m.media_kind == MediaKind::Image)
@@ -1583,10 +1696,19 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 .or_else(|| args.get("sizePx"))
                 .and_then(|v| v.as_u64())
                 .unwrap_or(300) as u32;
-            let max_w = args.get("maxWidth").and_then(|v| v.as_u64()).map(|v| v as u32);
-            wandel_core::create_animated_gif(&inputs, &out, delay_ms, max_w, ctx.ffmpeg_path.as_deref())
-                .map(|bytes| json!({ "output": out, "frames": inputs.len(), "bytes": bytes }))
-                .map_err(|e| e.to_string())
+            let max_w = args
+                .get("maxWidth")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32);
+            wandel_core::create_animated_gif(
+                &inputs,
+                &out,
+                delay_ms,
+                max_w,
+                ctx.ffmpeg_path.as_deref(),
+            )
+            .map(|bytes| json!({ "output": out, "frames": inputs.len(), "bytes": bytes }))
+            .map_err(|e| e.to_string())
         }
         "gif_frames" => {
             let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
@@ -1643,17 +1765,29 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             let Some(out) = str_arg(args, "output").map(PathBuf::from) else {
                 return ToolCallOutcome::err("'output' PNG path is required");
             };
-            let threshold = args.get("threshold").and_then(|v| v.as_u64()).unwrap_or(10).min(255) as u8;
-            wandel_core::create_pixel_diff(&inputs[0], &inputs[1], &out, threshold, ctx.ffmpeg_path.as_deref())
-                .map(|r| json!({
+            let threshold = args
+                .get("threshold")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(10)
+                .min(255) as u8;
+            wandel_core::create_pixel_diff(
+                &inputs[0],
+                &inputs[1],
+                &out,
+                threshold,
+                ctx.ffmpeg_path.as_deref(),
+            )
+            .map(|r| {
+                json!({
                     "output": r.output_path,
                     "width": r.width,
                     "height": r.height,
                     "changedPixels": r.changed_pixels,
                     "totalPixels": r.total_pixels,
                     "diffPercent": r.diff_percent
-                }))
-                .map_err(|e| e.to_string())
+                })
+            })
+            .map_err(|e| e.to_string())
         }
         other => Err(format!("Unknown image action '{}'", other)),
     };
@@ -1692,9 +1826,15 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
     let res: Result<Value, String> = match action {
         "merge_videos" => {
             let inputs = path_list_arg(args, "inputs");
-            merge_videos(&inputs, &output, &VideoSettings::default(), &ctx.hardware, ffmpeg)
-                .map(|bytes| json!({ "output": output_str, "bytes": bytes, "count": inputs.len() }))
-                .map_err(|e| e.to_string())
+            merge_videos(
+                &inputs,
+                &output,
+                &VideoSettings::default(),
+                &ctx.hardware,
+                ffmpeg,
+            )
+            .map(|bytes| json!({ "output": output_str, "bytes": bytes, "count": inputs.len() }))
+            .map_err(|e| e.to_string())
         }
         "merge_audio" => {
             let inputs = path_list_arg(args, "inputs");
@@ -1708,9 +1848,16 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             };
             let frames = args.get("frames").and_then(|v| v.as_u64()).unwrap_or(9) as u32;
             let cols = args.get("cols").and_then(|v| v.as_u64()).unwrap_or(3) as u32;
-            create_video_storyboard(&input, &output, frames, cols, ffmpeg, ctx.ffprobe_path.as_deref())
-                .map(|bytes| json!({ "output": output_str, "bytes": bytes, "frames": frames }))
-                .map_err(|e| e.to_string())
+            create_video_storyboard(
+                &input,
+                &output,
+                frames,
+                cols,
+                ffmpeg,
+                ctx.ffprobe_path.as_deref(),
+            )
+            .map(|bytes| json!({ "output": output_str, "bytes": bytes, "frames": frames }))
+            .map_err(|e| e.to_string())
         }
         "extract_frames" => {
             let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
@@ -1741,7 +1888,9 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             let h = args.get("height").and_then(|v| v.as_u64()).unwrap_or(1080) as u32;
             let audio = str_arg(args, "audio").map(PathBuf::from);
             create_slideshow_video(&inputs, &output, secs, w, h, audio.as_deref(), ffmpeg)
-                .map(|bytes| json!({ "output": output_str, "bytes": bytes, "slides": inputs.len() }))
+                .map(
+                    |bytes| json!({ "output": output_str, "bytes": bytes, "slides": inputs.len() }),
+                )
                 .map_err(|e| e.to_string())
         }
         "audiogram" => {
@@ -1788,7 +1937,11 @@ fn extract_step_outputs(payload: &Value) -> Vec<String> {
     if let Some(comp) = payload.get("completed").and_then(|v| v.as_array()) {
         let list: Vec<String> = comp
             .iter()
-            .filter_map(|item| item.get("outputPath").and_then(|v| v.as_str()).map(String::from))
+            .filter_map(|item| {
+                item.get("outputPath")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+            })
             .collect();
         if !list.is_empty() {
             return list;
@@ -1818,7 +1971,10 @@ fn resolve_placeholder(val: &Value, step_outputs: &[Vec<String>]) -> Value {
         if token == "$prev" {
             step_outputs.last()
         } else if let Some(idx_s) = token.strip_prefix("$step.") {
-            idx_s.parse::<usize>().ok().and_then(|i| step_outputs.get(i))
+            idx_s
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| step_outputs.get(i))
         } else {
             None
         }
@@ -1899,15 +2055,17 @@ fn tool_pipeline(
         if tool_name == "wandel_pipeline" {
             return ToolCallOutcome::err("Nested wandel_pipeline calls are not allowed");
         }
-        let raw_args = step
-            .get("arguments")
-            .cloned()
-            .unwrap_or_else(|| json!({}));
+        let raw_args = step.get("arguments").cloned().unwrap_or_else(|| json!({}));
         let resolved_args = resolve_placeholder(&raw_args, &step_outputs);
 
         let st = std::time::Instant::now();
-        let outcome =
-            execute_single_tool(ctx, tool_name, &resolved_args, Arc::clone(&cancel), &noop_progress);
+        let outcome = execute_single_tool(
+            ctx,
+            tool_name,
+            &resolved_args,
+            Arc::clone(&cancel),
+            &noop_progress,
+        );
         let elapsed_ms = st.elapsed().as_millis() as u64;
 
         let outs = extract_step_outputs(&outcome.payload);
@@ -1932,7 +2090,11 @@ fn tool_pipeline(
         }
 
         step_outputs.push(outs);
-        on_progress((idx + 1) as f64, total, &format!("Completed step {}", idx + 1));
+        on_progress(
+            (idx + 1) as f64,
+            total,
+            &format!("Completed step {}", idx + 1),
+        );
     }
 
     let final_outputs = step_outputs.last().cloned().unwrap_or_default();

@@ -98,8 +98,16 @@ pub fn merge_images_to_pdf(
                 let h = page_data.height_px as f32;
                 (w, h, 0.0, 0.0, w, h)
             }
-            PdfPageFit::A4 => fit_into_box(page_data.width_px, page_data.height_px, 595.28, 841.89, 24.0),
-            PdfPageFit::Letter => fit_into_box(page_data.width_px, page_data.height_px, 612.0, 792.0, 24.0),
+            PdfPageFit::A4 => fit_into_box(
+                page_data.width_px,
+                page_data.height_px,
+                595.28,
+                841.89,
+                24.0,
+            ),
+            PdfPageFit::Letter => {
+                fit_into_box(page_data.width_px, page_data.height_px, 612.0, 792.0, 24.0)
+            }
         };
 
         let mut page = pdf.page(page_id);
@@ -174,8 +182,10 @@ pub fn parse_page_range(spec: &str, total_pages: usize) -> Vec<usize> {
     for part in trimmed.split(',') {
         let p = part.trim();
         if let Some((start_s, end_s)) = p.split_once('-') {
-            if let (Ok(s), Ok(e)) = (start_s.trim().parse::<usize>(), end_s.trim().parse::<usize>())
-            {
+            if let (Ok(s), Ok(e)) = (
+                start_s.trim().parse::<usize>(),
+                end_s.trim().parse::<usize>(),
+            ) {
                 let lo = s.max(1).min(total_pages);
                 let hi = e.max(lo).min(total_pages);
                 for idx in lo..=hi {
@@ -327,8 +337,7 @@ where
 
             let mut page_output_settings = output_settings.clone();
             if page_output_settings.rename_template.trim().is_empty() {
-                page_output_settings.rename_template =
-                    format!("{}_page_{:03}", stem, page_idx + 1);
+                page_output_settings.rename_template = format!("{}_page_{:03}", stem, page_idx + 1);
             }
             let ctx = NamingContext {
                 index: page_idx,
@@ -338,7 +347,8 @@ where
             };
             let dest = allocator.allocate_with_context(input, ext, &page_output_settings, &ctx)?;
 
-            let out_bytes = encode_image_with_target(&processed, image_settings, &dest, ffmpeg_path)?;
+            let out_bytes =
+                encode_image_with_target(&processed, image_settings, &dest, ffmpeg_path)?;
 
             let done = completed_pages.fetch_add(1, Ordering::Relaxed) + 1;
             on_progress((done as f32 / selected_count as f32) * 100.0);
@@ -373,8 +383,9 @@ pub fn merge_pdfs(inputs: &[PathBuf], output: &Path) -> Result<u64> {
     let mut merged = Document::with_version("1.7");
 
     for path in inputs {
-        let mut doc = Document::load(path)
-            .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF {}: {}", path.display(), e)))?;
+        let mut doc = Document::load(path).map_err(|e| {
+            WandelError::ImageDecode(format!("Failed to load PDF {}: {}", path.display(), e))
+        })?;
         doc.renumber_objects_with(max_id);
         max_id = doc.max_id + 1;
 
@@ -438,7 +449,9 @@ pub fn merge_pdfs(inputs: &[PathBuf], output: &Path) -> Result<u64> {
                 .map(|&id| Object::Reference(id))
                 .collect::<Vec<_>>(),
         );
-        merged.objects.insert(pages_id, Object::Dictionary(pages_dict));
+        merged
+            .objects
+            .insert(pages_id, Object::Dictionary(pages_dict));
     }
 
     if let Ok(mut catalog_dict) = catalog_obj.as_dict().cloned() {
@@ -643,8 +656,10 @@ pub fn parse_ordered_page_spec(spec: &str, total_pages: usize) -> Vec<usize> {
     for part in trimmed.split(',') {
         let p = part.trim();
         if let Some((start_s, end_s)) = p.split_once('-') {
-            if let (Ok(s), Ok(e)) = (start_s.trim().parse::<usize>(), end_s.trim().parse::<usize>())
-            {
+            if let (Ok(s), Ok(e)) = (
+                start_s.trim().parse::<usize>(),
+                end_s.trim().parse::<usize>(),
+            ) {
                 let s_clamped = s.clamp(1, total_pages);
                 let e_clamped = e.clamp(1, total_pages);
                 if s_clamped <= e_clamped {
@@ -826,10 +841,22 @@ pub fn stamp_pdf_text(input: &Path, output: &Path, text: &str) -> Result<u64> {
             .and_then(|mb| mb.as_array().ok())
             .and_then(|arr| {
                 if arr.len() >= 4 {
-                    let x0 = arr[0].as_float().or_else(|_| arr[0].as_i64().map(|v| v as f32)).ok()?;
-                    let y0 = arr[1].as_float().or_else(|_| arr[1].as_i64().map(|v| v as f32)).ok()?;
-                    let x1 = arr[2].as_float().or_else(|_| arr[2].as_i64().map(|v| v as f32)).ok()?;
-                    let y1 = arr[3].as_float().or_else(|_| arr[3].as_i64().map(|v| v as f32)).ok()?;
+                    let x0 = arr[0]
+                        .as_float()
+                        .or_else(|_| arr[0].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let y0 = arr[1]
+                        .as_float()
+                        .or_else(|_| arr[1].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let x1 = arr[2]
+                        .as_float()
+                        .or_else(|_| arr[2].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let y1 = arr[3]
+                        .as_float()
+                        .or_else(|_| arr[3].as_i64().map(|v| v as f32))
+                        .ok()?;
                     Some(((x1 - x0).abs().max(72.0), (y1 - y0).abs().max(72.0)))
                 } else {
                     None
@@ -957,8 +984,14 @@ pub fn number_pdf_pages(input: &Path, output: &Path, format_template: &str) -> R
             .and_then(|mb| mb.as_array().ok())
             .and_then(|arr| {
                 if arr.len() >= 4 {
-                    let x0 = arr[0].as_float().or_else(|_| arr[0].as_i64().map(|v| v as f32)).ok()?;
-                    let x1 = arr[2].as_float().or_else(|_| arr[2].as_i64().map(|v| v as f32)).ok()?;
+                    let x0 = arr[0]
+                        .as_float()
+                        .or_else(|_| arr[0].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let x1 = arr[2]
+                        .as_float()
+                        .or_else(|_| arr[2].as_i64().map(|v| v as f32))
+                        .ok()?;
                     Some((x1 - x0).abs().max(72.0))
                 } else {
                     None
@@ -1065,10 +1098,7 @@ pub fn extract_pdf_images(input: &Path, output_dir: &Path) -> Result<Vec<String>
         .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
 
     std::fs::create_dir_all(output_dir)?;
-    let stem = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("pdf");
+    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("pdf");
 
     let mut extracted = Vec::new();
     let mut counter = 0usize;
@@ -2240,10 +2270,22 @@ pub fn stamp_pdf_header_footer(
             .and_then(|mb| mb.as_array().ok())
             .and_then(|arr| {
                 if arr.len() >= 4 {
-                    let x0 = arr[0].as_float().or_else(|_| arr[0].as_i64().map(|v| v as f32)).ok()?;
-                    let y0 = arr[1].as_float().or_else(|_| arr[1].as_i64().map(|v| v as f32)).ok()?;
-                    let x1 = arr[2].as_float().or_else(|_| arr[2].as_i64().map(|v| v as f32)).ok()?;
-                    let y1 = arr[3].as_float().or_else(|_| arr[3].as_i64().map(|v| v as f32)).ok()?;
+                    let x0 = arr[0]
+                        .as_float()
+                        .or_else(|_| arr[0].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let y0 = arr[1]
+                        .as_float()
+                        .or_else(|_| arr[1].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let x1 = arr[2]
+                        .as_float()
+                        .or_else(|_| arr[2].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let y1 = arr[3]
+                        .as_float()
+                        .or_else(|_| arr[3].as_i64().map(|v| v as f32))
+                        .ok()?;
                     Some(((x1 - x0).abs().max(72.0), (y1 - y0).abs().max(72.0)))
                 } else {
                     None
@@ -2354,8 +2396,9 @@ pub fn stamp_pdf_header_footer(
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    doc.save(output)
-        .map_err(|e| WandelError::ImageEncode(format!("Failed to save PDF with header/footer: {}", e)))?;
+    doc.save(output).map_err(|e| {
+        WandelError::ImageEncode(format!("Failed to save PDF with header/footer: {}", e))
+    })?;
     let size = std::fs::metadata(output)?.len();
     Ok((total, size))
 }
@@ -2594,7 +2637,9 @@ pub fn interleave_pdfs(
     }
 
     if odd_ids.is_empty() && even_ids.is_empty() {
-        return Err(WandelError::ImageDecode("Both input PDFs have no pages".into()));
+        return Err(WandelError::ImageDecode(
+            "Both input PDFs have no pages".into(),
+        ));
     }
 
     let mut ordered_ids: Vec<ObjectId> = Vec::with_capacity(odd_ids.len() + even_ids.len());
@@ -2679,7 +2724,9 @@ pub fn interleave_pdfs(
                 .map(|&id| Object::Reference(id))
                 .collect::<Vec<_>>(),
         );
-        merged.objects.insert(pages_id, Object::Dictionary(pages_dict));
+        merged
+            .objects
+            .insert(pages_id, Object::Dictionary(pages_dict));
     }
 
     if let Ok(mut catalog_dict) = catalog_obj.as_dict().cloned() {

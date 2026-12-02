@@ -28,7 +28,12 @@ pub fn serve_http(
             ""
         }
     );
-    serve_http_on_listener(server, listener, bearer_token, Arc::new(AtomicBool::new(false)))
+    serve_http_on_listener(
+        server,
+        listener,
+        bearer_token,
+        Arc::new(AtomicBool::new(false)),
+    )
 }
 
 /// Runs the HTTP MCP server on a pre-bound `TcpListener` until `shutdown` becomes `true`.
@@ -131,7 +136,10 @@ fn handle_connection(
     if let Some(expected) = expected_token {
         let authorized = headers
             .get("authorization")
-            .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+            .and_then(|v| {
+                v.strip_prefix("Bearer ")
+                    .or_else(|| v.strip_prefix("bearer "))
+            })
             .map(|provided| provided == expected)
             .unwrap_or(false);
         if !authorized {

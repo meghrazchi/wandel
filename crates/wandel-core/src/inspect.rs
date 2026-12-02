@@ -275,9 +275,7 @@ pub fn inspect_paths(
 
     ordered_paths
         .par_iter()
-        .filter_map(|(path, rel)| {
-            inspect_single_file(path, rel.clone(), ffmpeg_path, ffprobe_path)
-        })
+        .filter_map(|(path, rel)| inspect_single_file(path, rel.clone(), ffmpeg_path, ffprobe_path))
         .collect()
 }
 

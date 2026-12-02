@@ -275,7 +275,10 @@ where
         settings.trim_end_secs,
     );
 
-    if matches!(settings.target, VideoTarget::Video(VideoFormat::AnimatedWebp)) {
+    if matches!(
+        settings.target,
+        VideoTarget::Video(VideoFormat::AnimatedWebp)
+    ) {
         return convert_video_to_animated_webp(
             input,
             output,
@@ -408,20 +411,14 @@ fn build_scale_filter(mode: &ResizeMode, never_upscale: bool) -> Option<String> 
             (None, None) => None,
             (Some(w), None) => {
                 if never_upscale {
-                    Some(format!(
-                        "scale='min({},iw)':-2:flags=lanczos",
-                        w.max(2)
-                    ))
+                    Some(format!("scale='min({},iw)':-2:flags=lanczos", w.max(2)))
                 } else {
                     Some(format!("scale={}:-2:flags=lanczos", (w / 2 * 2).max(2)))
                 }
             }
             (None, Some(h)) => {
                 if never_upscale {
-                    Some(format!(
-                        "scale=-2:'min({},ih)':flags=lanczos",
-                        h.max(2)
-                    ))
+                    Some(format!("scale=-2:'min({},ih)':flags=lanczos", h.max(2)))
                 } else {
                     Some(format!("scale=-2:{}:flags=lanczos", (h / 2 * 2).max(2)))
                 }
@@ -545,11 +542,7 @@ fn build_ffmpeg_args(
     let mut replace_audio_idx = None;
     let mut wm_input_idx = None;
 
-    if let Some(audio_path) = settings
-        .replace_audio_path
-        .as_ref()
-        .filter(|p| p.is_file())
-    {
+    if let Some(audio_path) = settings.replace_audio_path.as_ref().filter(|p| p.is_file()) {
         args.extend(["-i".into(), audio_path.to_string_lossy().into_owned()]);
         replace_audio_idx = Some(next_input_idx);
         next_input_idx += 1;
@@ -841,7 +834,9 @@ fn build_ffmpeg_args(
                     let wm = settings.watermark.as_ref().unwrap();
                     let margin = wm.margin_px;
                     let (ox, oy) = match wm.position {
-                        WatermarkPosition::TopLeft => (format!("{}", margin), format!("{}", margin)),
+                        WatermarkPosition::TopLeft => {
+                            (format!("{}", margin), format!("{}", margin))
+                        }
                         WatermarkPosition::TopCenter => ("(W-w)/2".into(), format!("{}", margin)),
                         WatermarkPosition::TopRight => {
                             (format!("W-w-{}", margin), format!("{}", margin))
@@ -953,12 +948,7 @@ fn build_ffmpeg_args(
                     if settings.mono {
                         args.extend(["-ac".into(), "1".into()]);
                     }
-                    args.extend([
-                        "-c:a".into(),
-                        codec.into(),
-                        "-b:a".into(),
-                        audio_br.clone(),
-                    ]);
+                    args.extend(["-c:a".into(), codec.into(), "-b:a".into(), audio_br.clone()]);
                 }
             };
 
@@ -990,24 +980,34 @@ fn build_ffmpeg_args(
                     args.extend(["-movflags".into(), "+faststart".into()]);
                 }
             } else {
-            match video_fmt {
-                VideoFormat::Mp4H264 | VideoFormat::Mov | VideoFormat::Mkv => {
-                    if let Some(kbps) = target_video_kbps {
-                        args.extend([
-                            "-c:v".into(),
-                            "libx264".into(),
-                            "-b:v".into(),
-                            format!("{}k", kbps),
-                            "-maxrate".into(),
-                            format!("{}k", (kbps as f32 * 1.4).round() as u32),
-                            "-bufsize".into(),
-                            format!("{}k", kbps * 2),
-                            "-preset".into(),
-                            "medium".into(),
-                        ]);
-                    } else if use_hw {
-                        if let Some(enc) = &hw.h264_hw_encoder {
-                            push_hw_video_codec(&mut args, enc, q, crf);
+                match video_fmt {
+                    VideoFormat::Mp4H264 | VideoFormat::Mov | VideoFormat::Mkv => {
+                        if let Some(kbps) = target_video_kbps {
+                            args.extend([
+                                "-c:v".into(),
+                                "libx264".into(),
+                                "-b:v".into(),
+                                format!("{}k", kbps),
+                                "-maxrate".into(),
+                                format!("{}k", (kbps as f32 * 1.4).round() as u32),
+                                "-bufsize".into(),
+                                format!("{}k", kbps * 2),
+                                "-preset".into(),
+                                "medium".into(),
+                            ]);
+                        } else if use_hw {
+                            if let Some(enc) = &hw.h264_hw_encoder {
+                                push_hw_video_codec(&mut args, enc, q, crf);
+                            } else {
+                                args.extend([
+                                    "-c:v".into(),
+                                    "libx264".into(),
+                                    "-crf".into(),
+                                    crf.to_string(),
+                                    "-preset".into(),
+                                    "medium".into(),
+                                ]);
+                            }
                         } else {
                             args.extend([
                                 "-c:v".into(),
@@ -1018,39 +1018,41 @@ fn build_ffmpeg_args(
                                 "medium".into(),
                             ]);
                         }
-                    } else {
-                        args.extend([
-                            "-c:v".into(),
-                            "libx264".into(),
-                            "-crf".into(),
-                            crf.to_string(),
-                            "-preset".into(),
-                            "medium".into(),
-                        ]);
+                        args.extend(["-pix_fmt".into(), "yuv420p".into()]);
+                        push_audio(&mut args, "aac");
+                        if matches!(video_fmt, VideoFormat::Mp4H264 | VideoFormat::Mov) {
+                            args.extend(["-movflags".into(), "+faststart".into()]);
+                        }
                     }
-                    args.extend(["-pix_fmt".into(), "yuv420p".into()]);
-                    push_audio(&mut args, "aac");
-                    if matches!(video_fmt, VideoFormat::Mp4H264 | VideoFormat::Mov) {
-                        args.extend(["-movflags".into(), "+faststart".into()]);
-                    }
-                }
-                VideoFormat::Mp4H265 => {
-                    if let Some(kbps) = target_video_kbps {
-                        args.extend([
-                            "-c:v".into(),
-                            "libx265".into(),
-                            "-b:v".into(),
-                            format!("{}k", kbps),
-                            "-preset".into(),
-                            "medium".into(),
-                            "-tag:v".into(),
-                            "hvc1".into(),
-                        ]);
-                    } else if use_hw {
-                        if let Some(enc) = &hw.h265_hw_encoder {
-                            push_hw_video_codec(&mut args, enc, q, crf);
-                            if enc.contains("videotoolbox") {
-                                args.extend(["-tag:v".into(), "hvc1".into()]);
+                    VideoFormat::Mp4H265 => {
+                        if let Some(kbps) = target_video_kbps {
+                            args.extend([
+                                "-c:v".into(),
+                                "libx265".into(),
+                                "-b:v".into(),
+                                format!("{}k", kbps),
+                                "-preset".into(),
+                                "medium".into(),
+                                "-tag:v".into(),
+                                "hvc1".into(),
+                            ]);
+                        } else if use_hw {
+                            if let Some(enc) = &hw.h265_hw_encoder {
+                                push_hw_video_codec(&mut args, enc, q, crf);
+                                if enc.contains("videotoolbox") {
+                                    args.extend(["-tag:v".into(), "hvc1".into()]);
+                                }
+                            } else {
+                                args.extend([
+                                    "-c:v".into(),
+                                    "libx265".into(),
+                                    "-crf".into(),
+                                    (crf + 2).to_string(),
+                                    "-preset".into(),
+                                    "medium".into(),
+                                    "-tag:v".into(),
+                                    "hvc1".into(),
+                                ]);
                             }
                         } else {
                             args.extend([
@@ -1064,54 +1066,57 @@ fn build_ffmpeg_args(
                                 "hvc1".into(),
                             ]);
                         }
-                    } else {
-                        args.extend([
-                            "-c:v".into(),
-                            "libx265".into(),
-                            "-crf".into(),
-                            (crf + 2).to_string(),
-                            "-preset".into(),
-                            "medium".into(),
-                            "-tag:v".into(),
-                            "hvc1".into(),
-                        ]);
+                        args.extend(["-pix_fmt".into(), "yuv420p".into()]);
+                        push_audio(&mut args, "aac");
+                        args.extend(["-movflags".into(), "+faststart".into()]);
                     }
-                    args.extend(["-pix_fmt".into(), "yuv420p".into()]);
-                    push_audio(&mut args, "aac");
-                    args.extend(["-movflags".into(), "+faststart".into()]);
-                }
-                VideoFormat::WebmVp9 => {
-                    let vp9_crf = (42.0 - (q as f32 / 100.0) * 24.0).round() as u32;
-                    args.extend(["-c:v".into(), "libvpx-vp9".into()]);
-                    if let Some(kbps) = target_video_kbps {
-                        args.extend(["-b:v".into(), format!("{}k", kbps)]);
-                    } else {
-                        args.extend(["-crf".into(), vp9_crf.to_string(), "-b:v".into(), "0".into()]);
-                    }
-                    args.extend([
-                        "-row-mt".into(),
-                        "1".into(),
-                        "-deadline".into(),
-                        "good".into(),
-                        "-cpu-used".into(),
-                        "2".into(),
-                    ]);
-                    push_audio(&mut args, "libopus");
-                }
-                VideoFormat::WebmAv1 => {
-                    let av1_crf = (44.0 - (q as f32 / 100.0) * 24.0).round() as u32;
-                    if let Some(kbps) = target_video_kbps {
+                    VideoFormat::WebmVp9 => {
+                        let vp9_crf = (42.0 - (q as f32 / 100.0) * 24.0).round() as u32;
+                        args.extend(["-c:v".into(), "libvpx-vp9".into()]);
+                        if let Some(kbps) = target_video_kbps {
+                            args.extend(["-b:v".into(), format!("{}k", kbps)]);
+                        } else {
+                            args.extend([
+                                "-crf".into(),
+                                vp9_crf.to_string(),
+                                "-b:v".into(),
+                                "0".into(),
+                            ]);
+                        }
                         args.extend([
-                            "-c:v".into(),
-                            "libsvtav1".into(),
-                            "-b:v".into(),
-                            format!("{}k", kbps),
-                            "-preset".into(),
-                            "6".into(),
+                            "-row-mt".into(),
+                            "1".into(),
+                            "-deadline".into(),
+                            "good".into(),
+                            "-cpu-used".into(),
+                            "2".into(),
                         ]);
-                    } else if use_hw {
-                        if let Some(enc) = &hw.av1_hw_encoder {
-                            push_hw_video_codec(&mut args, enc, q, av1_crf);
+                        push_audio(&mut args, "libopus");
+                    }
+                    VideoFormat::WebmAv1 => {
+                        let av1_crf = (44.0 - (q as f32 / 100.0) * 24.0).round() as u32;
+                        if let Some(kbps) = target_video_kbps {
+                            args.extend([
+                                "-c:v".into(),
+                                "libsvtav1".into(),
+                                "-b:v".into(),
+                                format!("{}k", kbps),
+                                "-preset".into(),
+                                "6".into(),
+                            ]);
+                        } else if use_hw {
+                            if let Some(enc) = &hw.av1_hw_encoder {
+                                push_hw_video_codec(&mut args, enc, q, av1_crf);
+                            } else {
+                                args.extend([
+                                    "-c:v".into(),
+                                    "libsvtav1".into(),
+                                    "-crf".into(),
+                                    av1_crf.to_string(),
+                                    "-preset".into(),
+                                    "6".into(),
+                                ]);
+                            }
                         } else {
                             args.extend([
                                 "-c:v".into(),
@@ -1122,31 +1127,21 @@ fn build_ffmpeg_args(
                                 "6".into(),
                             ]);
                         }
-                    } else {
+                        push_audio(&mut args, "libopus");
+                    }
+                    VideoFormat::Avi => {
+                        let qscale =
+                            (12.0 - (q as f32 / 100.0) * 10.0).round().clamp(2.0, 12.0) as u32;
                         args.extend([
                             "-c:v".into(),
-                            "libsvtav1".into(),
-                            "-crf".into(),
-                            av1_crf.to_string(),
-                            "-preset".into(),
-                            "6".into(),
+                            "mpeg4".into(),
+                            "-q:v".into(),
+                            qscale.to_string(),
                         ]);
+                        push_audio(&mut args, "libmp3lame");
                     }
-                    push_audio(&mut args, "libopus");
+                    VideoFormat::Gif | VideoFormat::AnimatedWebp => unreachable!(),
                 }
-                VideoFormat::Avi => {
-                    let qscale =
-                        (12.0 - (q as f32 / 100.0) * 10.0).round().clamp(2.0, 12.0) as u32;
-                    args.extend([
-                        "-c:v".into(),
-                        "mpeg4".into(),
-                        "-q:v".into(),
-                        qscale.to_string(),
-                    ]);
-                    push_audio(&mut args, "libmp3lame");
-                }
-                VideoFormat::Gif | VideoFormat::AnimatedWebp => unreachable!(),
-            }
             }
         }
     }
@@ -1269,18 +1264,20 @@ where
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let frame_dir = std::env::temp_dir().join(format!(
-        "wandel_awebp_{}_{}",
-        std::process::id(),
-        unique
-    ));
+    let frame_dir =
+        std::env::temp_dir().join(format!("wandel_awebp_{}_{}", std::process::id(), unique));
     std::fs::create_dir_all(&frame_dir)?;
 
     let cleanup = || {
         let _ = std::fs::remove_dir_all(&frame_dir);
     };
 
-    let mut args: Vec<String> = vec!["-y".into(), "-hide_banner".into(), "-loglevel".into(), "error".into()];
+    let mut args: Vec<String> = vec![
+        "-y".into(),
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+    ];
     if let Some(start) = settings.trim_start_secs.filter(|&s| s > 0.0) {
         args.extend(["-ss".into(), format!("{:.3}", start)]);
     }
@@ -1602,10 +1599,7 @@ pub fn create_video_storyboard(
         ));
     }
 
-    let ext = output
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("png");
+    let ext = output.extension().and_then(|e| e.to_str()).unwrap_or("png");
     let fmt = crate::formats::ImageFormat::from_extension(ext)
         .unwrap_or(crate::formats::ImageFormat::Png);
 
@@ -1664,7 +1658,8 @@ pub fn extract_video_frames(
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let stage_dir = if ext == "webp" {
-        let d = std::env::temp_dir().join(format!("wandel_frames_{}_{}", std::process::id(), unique));
+        let d =
+            std::env::temp_dir().join(format!("wandel_frames_{}_{}", std::process::id(), unique));
         std::fs::create_dir_all(&d)?;
         d
     } else {
@@ -1917,7 +1912,15 @@ pub fn create_podcast_video(
     );
 
     let out = Command::new(ffmpeg_path)
-        .args(["-y", "-hide_banner", "-loglevel", "error", "-loop", "1", "-i"])
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-loop",
+            "1",
+            "-i",
+        ])
         .arg(cover_image)
         .arg("-i")
         .arg(audio_path)
@@ -1967,10 +1970,7 @@ pub fn split_media_segments(
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("media");
-    let ext = input
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("mp4");
+    let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
 
     let pattern = output_dir.join(format!("{}_part_%03d.{}", stem, ext));
     let out = Command::new(ffmpeg_path)

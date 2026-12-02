@@ -57,7 +57,10 @@ fn mcp_handshake_and_parallel_tool_calls() {
     let out_buf = Arc::new(Mutex::new(Vec::new()));
     let server = McpServer::new(None, None);
     server
-        .run_io(Cursor::new(input_stream.into_bytes()), SharedBuf(Arc::clone(&out_buf)))
+        .run_io(
+            Cursor::new(input_stream.into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
         .unwrap();
 
     let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
@@ -98,9 +101,9 @@ fn mcp_handshake_and_parallel_tool_calls() {
     assert!(qr_out.exists());
 
     // Progress notifications emitted for progressToken "tok-1"
-    assert!(messages
-        .iter()
-        .any(|m| m["method"] == "notifications/progress" && m["params"]["progressToken"] == "tok-1"));
+    assert!(messages.iter().any(
+        |m| m["method"] == "notifications/progress" && m["params"]["progressToken"] == "tok-1"
+    ));
 
     // Structured error response
     assert_eq!(by_id(15)["result"]["isError"], true);
@@ -246,10 +249,7 @@ fn mcp_pipeline_sandbox_and_dry_run() {
 
     // 3-step pipeline succeeded and produced final stamped PDF
     assert_eq!(by_id(3)["result"]["isError"], false);
-    assert_eq!(
-        by_id(3)["result"]["structuredContent"]["completedSteps"],
-        3
-    );
+    assert_eq!(by_id(3)["result"]["structuredContent"]["completedSteps"], 3);
     assert!(stamped_pdf.exists());
 }
 
@@ -292,7 +292,10 @@ fn mcp_exhaustive_protocol_and_error_paths() {
     let out_buf = Arc::new(Mutex::new(Vec::new()));
     let server = McpServer::new(None, None);
     server
-        .run_io(Cursor::new(lines.join("\n").into_bytes()), SharedBuf(Arc::clone(&out_buf)))
+        .run_io(
+            Cursor::new(lines.join("\n").into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
         .unwrap();
 
     let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
@@ -507,7 +510,10 @@ fn v35_mcp_full_engine_parity_and_schema() {
         let out_buf = Arc::new(Mutex::new(Vec::new()));
         let line = serde_json::to_string(&req).unwrap();
         server
-            .run_io(Cursor::new(line.into_bytes()), SharedBuf(Arc::clone(&out_buf)))
+            .run_io(
+                Cursor::new(line.into_bytes()),
+                SharedBuf(Arc::clone(&out_buf)),
+            )
             .unwrap();
         let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
         let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
@@ -551,7 +557,11 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "videoVignette",
         "replaceBgImage",
     ] {
-        assert!(convert_props.get(key).is_some(), "Missing wandel_convert schema key: {}", key);
+        assert!(
+            convert_props.get(key).is_some(),
+            "Missing wandel_convert schema key: {}",
+            key
+        );
     }
 
     let pdf_props = &tools
@@ -575,8 +585,20 @@ fn v35_mcp_full_engine_parity_and_schema() {
         pdf_actions.iter().any(|v| v == "header_footer"),
         "Missing 'header_footer' action in wandel_pdf_ops"
     );
-    for key in ["plan", "title", "author", "subject", "keywords", "threshold", "marginPt"] {
-        assert!(pdf_props.get(key).is_some(), "Missing wandel_pdf_ops schema key: {}", key);
+    for key in [
+        "plan",
+        "title",
+        "author",
+        "subject",
+        "keywords",
+        "threshold",
+        "marginPt",
+    ] {
+        assert!(
+            pdf_props.get(key).is_some(),
+            "Missing wandel_pdf_ops schema key: {}",
+            key
+        );
     }
 
     // 2-6. Verify all tool calls succeeded without error

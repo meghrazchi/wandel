@@ -924,14 +924,20 @@ pub fn compute_target_dimensions(
                     return None;
                 }
                 let ratio = max_w as f64 / src_w as f64;
-                (max_w.max(1), ((src_h as f64) * ratio).round().max(1.0) as u32)
+                (
+                    max_w.max(1),
+                    ((src_h as f64) * ratio).round().max(1.0) as u32,
+                )
             }
             (None, Some(max_h)) => {
                 if never_upscale && src_h <= max_h {
                     return None;
                 }
                 let ratio = max_h as f64 / src_h as f64;
-                (((src_w as f64) * ratio).round().max(1.0) as u32, max_h.max(1))
+                (
+                    ((src_w as f64) * ratio).round().max(1.0) as u32,
+                    max_h.max(1),
+                )
             }
             (Some(max_w), Some(max_h)) => {
                 let ratio_w = max_w as f64 / src_w as f64;
@@ -1076,9 +1082,18 @@ mod tests {
             Some((1920, 1080))
         );
 
-        assert_eq!(Preset::WebOptimized.to_settings().image.format, ImageFormat::Webp);
-        assert_eq!(Preset::HighQuality.to_settings().image.format, ImageFormat::Png);
-        assert_eq!(Preset::SmallSize.to_settings().image.format, ImageFormat::Avif);
+        assert_eq!(
+            Preset::WebOptimized.to_settings().image.format,
+            ImageFormat::Webp
+        );
+        assert_eq!(
+            Preset::HighQuality.to_settings().image.format,
+            ImageFormat::Png
+        );
+        assert_eq!(
+            Preset::SmallSize.to_settings().image.format,
+            ImageFormat::Avif
+        );
         assert_eq!(default_audio_target(), AudioFormat::Mp3);
     }
 }

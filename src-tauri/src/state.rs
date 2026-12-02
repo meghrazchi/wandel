@@ -15,8 +15,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(ffmpeg_path: Option<PathBuf>, ffprobe_path: Option<PathBuf>) -> Self {
-        let hardware =
-            wandel_core::probe_hardware(ffmpeg_path.as_deref(), ffprobe_path.as_deref());
+        let hardware = wandel_core::probe_hardware(ffmpeg_path.as_deref(), ffprobe_path.as_deref());
         Self {
             ffmpeg_path,
             ffprobe_path,

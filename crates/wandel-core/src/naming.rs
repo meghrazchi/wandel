@@ -93,10 +93,7 @@ impl OutputPathAllocator {
         }
 
         for idx in 1..10_000u32 {
-            let candidate = dir.join(format!(
-                "{}_wandel ({}).{}",
-                rendered_stem, idx, target_ext
-            ));
+            let candidate = dir.join(format!("{}_wandel ({}).{}", rendered_stem, idx, target_ext));
             if !is_taken(&candidate, &reserved) {
                 reserved.insert(candidate.clone());
                 return Ok(candidate);
@@ -128,7 +125,12 @@ fn today_iso_date() -> String {
     format!("{:04}-{:02}-{:02}", year, m, d)
 }
 
-fn render_template(template: &str, stem: &str, target_ext: &str, ctx: &NamingContext<'_>) -> String {
+fn render_template(
+    template: &str,
+    stem: &str,
+    target_ext: &str,
+    ctx: &NamingContext<'_>,
+) -> String {
     let idx_1 = ctx.index + 1;
     let w = ctx.width.map(|v| v.to_string()).unwrap_or_default();
     let h = ctx.height.map(|v| v.to_string()).unwrap_or_default();
@@ -212,6 +214,9 @@ mod tests {
         let out = alloc
             .allocate_with_context(&input, "webp", &settings, &ctx)
             .unwrap();
-        assert_eq!(out, out_root.join("vacation").join("005_beach_1920x1080.webp"));
+        assert_eq!(
+            out,
+            out_root.join("vacation").join("005_beach_1920x1080.webp")
+        );
     }
 }

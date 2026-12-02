@@ -121,11 +121,7 @@ impl McpServer {
                 JsonRpcResponse::ok(req_id, json!({ "resources": resource_definitions() }))
             }
             "resources/read" => {
-                let uri = req
-                    .params
-                    .get("uri")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
+                let uri = req.params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
                 if uri == "wandel://capabilities" {
                     let text = serde_json::to_string_pretty(&self.ctx.capabilities_json())
                         .unwrap_or_default();
@@ -155,7 +151,9 @@ impl McpServer {
                 let args = req.params.get("arguments").cloned().unwrap_or(Value::Null);
                 match get_prompt(name, &args) {
                     Some(p) => JsonRpcResponse::ok(req_id, p),
-                    None => JsonRpcResponse::err(req_id, -32602, format!("Unknown prompt: {}", name)),
+                    None => {
+                        JsonRpcResponse::err(req_id, -32602, format!("Unknown prompt: {}", name))
+                    }
                 }
             }
             "tools/call" => {
@@ -282,11 +280,7 @@ impl McpServer {
                     );
                 }
                 "resources/read" => {
-                    let uri = req
-                        .params
-                        .get("uri")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
+                    let uri = req.params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
                     let resp = if uri == "wandel://capabilities" {
                         let text = serde_json::to_string_pretty(&self.ctx.capabilities_json())
                             .unwrap_or_default();
@@ -320,9 +314,11 @@ impl McpServer {
                     let args = req.params.get("arguments").cloned().unwrap_or(Value::Null);
                     let resp = match get_prompt(name, &args) {
                         Some(p) => JsonRpcResponse::ok(req_id, p),
-                        None => {
-                            JsonRpcResponse::err(req_id, -32602, format!("Unknown prompt: {}", name))
-                        }
+                        None => JsonRpcResponse::err(
+                            req_id,
+                            -32602,
+                            format!("Unknown prompt: {}", name),
+                        ),
                     };
                     let _ = write_json_line(&writer, &resp);
                 }
@@ -393,7 +389,11 @@ impl McpServer {
                 other => {
                     let _ = write_json_line(
                         &writer,
-                        &JsonRpcResponse::err(req_id, -32601, format!("Method not found: {}", other)),
+                        &JsonRpcResponse::err(
+                            req_id,
+                            -32601,
+                            format!("Method not found: {}", other),
+                        ),
                     );
                 }
             }
