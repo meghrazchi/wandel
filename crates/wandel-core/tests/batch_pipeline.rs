@@ -3688,3 +3688,217 @@ fn v46_video_text_tiled_and_timed_watermark() {
         }
     }
 }
+
+#[test]
+fn v47_halation_chromatic_video_caption_and_pdf_bates() {
+    use image::Rgb;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        bates_number_pdf, inspect_pdf, merge_images_to_pdf, render_video_caption_png, PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Halation: bright white square in center of black canvas produces warm red glow around edges
+    let bright_src = dir.path().join("bright_box.png");
+    let buf = ImageBuffer::from_fn(48, 48, |x, y| {
+        if (18..30).contains(&x) && (18..30).contains(&y) {
+            Rgba([255, 255, 255, 255])
+        } else {
+            Rgba([10, 10, 10, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(buf).save(&bright_src).unwrap();
+
+    let hal_out = dir.path().join("halation.png");
+    convert_image(
+        &bright_src,
+        &hal_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            halation_strength: 0.9,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let hal_img = image::open(&hal_out).unwrap().to_rgba8();
+    let edge_glow = hal_img.get_pixel(16, 24).0;
+    assert!(
+        edge_glow[0] > edge_glow[2] + 10 && edge_glow[0] > 20,
+        "Expected warm red-amber halation bloom near bright edge, got {:?}",
+        edge_glow
+    );
+
+    // 2. Chromatic Aberration: white vertical bar splits into red/blue fringes horizontally
+    let ca_out = dir.path().join("chromatic.png");
+    convert_image(
+        &bright_src,
+        &ca_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            chromatic_aberration_px: 4,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ca_img = image::open(&ca_out).unwrap().to_rgba8();
+    // Left fringe (x=15) picks up shifted Blue from x=19; right fringe (x=32) picks up shifted Red from x=28
+    let left_fringe = ca_img.get_pixel(15, 24).0;
+    let right_fringe = ca_img.get_pixel(32, 24).0;
+    assert!(
+        left_fringe[2] > 200 && left_fringe[0] < 30,
+        "Expected blue left fringe, got {:?}",
+        left_fringe
+    );
+    assert!(
+        right_fringe[0] > 200 && right_fringe[2] < 30,
+        "Expected red right fringe, got {:?}",
+        right_fringe
+    );
+
+    // 3. Video caption bar PNG renders opaque bottom strip and transparent top
+    let cap_png = dir.path().join("video_caption.png");
+    render_video_caption_png(640, 360, "Wandel v4.7 Demo", &cap_png).unwrap();
+    let cap_img = image::open(&cap_png).unwrap().to_rgba8();
+    assert_eq!(cap_img.dimensions(), (640, 360));
+    assert_eq!(
+        cap_img.get_pixel(10, 10).0[3],
+        0,
+        "Top should remain transparent"
+    );
+    assert!(
+        cap_img.get_pixel(320, 350).0[3] > 150,
+        "Bottom caption banner should be visible"
+    );
+
+    // 4. Lossless Vector PDF Bates Numbering on 2-page PDF
+    let p1 = dir.path().join("b1.png");
+    let p2 = dir.path().join("b2.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([250, 250, 250])))
+        .save(&p1)
+        .unwrap();
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([245, 245, 245])))
+        .save(&p2)
+        .unwrap();
+    let src_pdf = dir.path().join("bates_src.pdf");
+    merge_images_to_pdf(
+        &[p1, p2],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let bates_pdf = dir.path().join("bates_out.pdf");
+    let (pages, bytes) = bates_number_pdf(&src_pdf, &bates_pdf, "EXHIBIT-", 100, 6).unwrap();
+    assert_eq!(pages, 2);
+    assert!(bytes > std::fs::metadata(&src_pdf).unwrap().len());
+    let (out_pages, _, _, _) = inspect_pdf(&bates_pdf);
+    assert_eq!(out_pages, Some(2));
+}
+
+#[test]
+fn v48_dehaze_gallery_border_and_pdf_logo_stamp() {
+    use image::{DynamicImage, ImageBuffer, Rgb, Rgba};
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        inspect_pdf, merge_images_to_pdf, stamp_pdf_image, ImageFormat, ImageSettings, PdfPageFit,
+        WatermarkPosition,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Atmospheric Dehaze increases contrast on a washed-out hazy photo
+    let hazy_src = dir.path().join("hazy.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(48, 48, |x, y| {
+        // Low-contrast misty gradient centered around gray ~175..210
+        let v = (175 + ((x + y) % 36)) as u8;
+        Rgb([v, v.saturating_sub(4), v.saturating_add(4)])
+    }))
+    .save(&hazy_src)
+    .unwrap();
+
+    let dehazed_out = dir.path().join("dehazed.png");
+    convert_image(
+        &hazy_src,
+        &dehazed_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            dehaze: 85.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let orig_img = image::open(&hazy_src).unwrap().to_rgb8();
+    let dehazed_img = image::open(&dehazed_out).unwrap().to_rgb8();
+    let orig_min = orig_img.pixels().map(|p| p[0]).min().unwrap();
+    let dehazed_min = dehazed_img.pixels().map(|p| p[0]).min().unwrap();
+    assert!(
+        dehazed_min < orig_min,
+        "Expected dehaze to deepen washed-out shadows ({} < {})",
+        dehazed_min,
+        orig_min
+    );
+
+    // 2. Solid Gallery Mat Border expands canvas by 2 * border_px with exact hex color
+    let border_out = dir.path().join("bordered.png");
+    convert_image(
+        &hazy_src,
+        &border_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            border_px: 12,
+            border_hex: Some("#112233".into()),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let bordered = image::open(&border_out).unwrap().to_rgba8();
+    assert_eq!(bordered.dimensions(), (48 + 24, 48 + 24));
+    assert_eq!(bordered.get_pixel(2, 2).0, [0x11, 0x22, 0x33, 255]);
+
+    // 3. Lossless PDF Logo / Signature Image Stamping with alpha /SMask
+    let page_img = dir.path().join("page.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([250, 250, 250])))
+        .save(&page_img)
+        .unwrap();
+    let src_pdf = dir.path().join("contract.pdf");
+    merge_images_to_pdf(
+        &[page_img],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let logo_png = dir.path().join("sig.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_fn(40, 20, |x, y| {
+        if (8..32).contains(&x) && (4..16).contains(&y) {
+            Rgba([20, 60, 180, 220])
+        } else {
+            Rgba([0, 0, 0, 0])
+        }
+    }))
+    .save(&logo_png)
+    .unwrap();
+
+    let stamped_pdf = dir.path().join("contract_signed.pdf");
+    let (pages, bytes) = stamp_pdf_image(
+        &src_pdf,
+        &logo_png,
+        &stamped_pdf,
+        22.0,
+        WatermarkPosition::BottomRight,
+    )
+    .unwrap();
+    assert_eq!(pages, 1);
+    assert!(bytes > std::fs::metadata(&src_pdf).unwrap().len());
+    let (out_pages, _, _, _) = inspect_pdf(&stamped_pdf);
+    assert_eq!(out_pages, Some(1));
+}

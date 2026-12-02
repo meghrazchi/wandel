@@ -536,6 +536,21 @@ pub struct ImageSettings {
     /// Optional split-toning `(shadow_hex, highlight_hex, strength 0.0..=1.0)`
     #[serde(default)]
     pub split_tone: Option<(String, String, f32)>,
+    /// 35mm analog film halation / warm highlight bloom strength (0.0..=1.0)
+    #[serde(default)]
+    pub halation_strength: f32,
+    /// Horizontal RGB chromatic aberration lens fringe offset in pixels (0..=12)
+    #[serde(default)]
+    pub chromatic_aberration_px: u32,
+    /// Atmospheric dehaze / black-point haze removal (-100.0..=100.0)
+    #[serde(default)]
+    pub dehaze: f32,
+    /// Optional uniform solid gallery mat border width in pixels (0..=80)
+    #[serde(default)]
+    pub border_px: u32,
+    /// Hex color for solid gallery mat border (default "#ffffff")
+    #[serde(default = "default_bg_hex")]
+    pub border_hex: Option<String>,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -630,6 +645,11 @@ impl Default for ImageSettings {
             grain_strength: 0.0,
             hue_shift: 0.0,
             split_tone: None,
+            halation_strength: 0.0,
+            chromatic_aberration_px: 0,
+            dehaze: 0.0,
+            border_px: 0,
+            border_hex: default_bg_hex(),
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -763,6 +783,27 @@ pub struct VideoSettings {
     /// One-click studio audio EQ curve (podcast, bass_boost, treble_boost, telephone)
     #[serde(default)]
     pub audio_eq: AudioEqPreset,
+    /// Optional bottom caption bar text rendered via pure-Rust SVG overlay on video
+    #[serde(default)]
+    pub caption_text: Option<String>,
+    /// Video brightness adjustment (-1.0..=1.0, default 0.0)
+    #[serde(default)]
+    pub brightness: f32,
+    /// Video contrast multiplier (0.2..=2.0, default 1.0)
+    #[serde(default = "default_one")]
+    pub contrast: f32,
+    /// Video saturation multiplier (0.0..=3.0, default 1.0)
+    #[serde(default = "default_one")]
+    pub saturation: f32,
+    /// Broadcast dynamic-range voice compressor (FFmpeg `acompressor`)
+    #[serde(default)]
+    pub audio_compress: bool,
+    /// Convert video to crisp monochrome black-and-white (`hue=s=0`)
+    #[serde(default)]
+    pub video_grayscale: bool,
+    /// Soft Gaussian B-roll blur sigma for video (0.0..=10.0)
+    #[serde(default)]
+    pub video_blur: f32,
 }
 
 fn default_speed() -> f32 {
@@ -817,6 +858,13 @@ impl Default for VideoSettings {
             video_vignette: false,
             flip_vertical: false,
             audio_eq: AudioEqPreset::None,
+            caption_text: None,
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            audio_compress: false,
+            video_grayscale: false,
+            video_blur: 0.0,
         }
     }
 }

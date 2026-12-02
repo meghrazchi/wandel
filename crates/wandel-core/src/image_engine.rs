@@ -742,6 +742,15 @@ pub fn apply_post_decode_pipeline(
     if settings.grain_strength > 0.01 {
         processed = apply_film_grain(processed, settings.grain_strength.clamp(0.0, 1.0));
     }
+    if settings.halation_strength > 0.01 {
+        processed = apply_halation(processed, settings.halation_strength.clamp(0.0, 1.0));
+    }
+    if settings.chromatic_aberration_px > 0 {
+        processed = apply_chromatic_aberration(processed, settings.chromatic_aberration_px.min(12));
+    }
+    if settings.dehaze > 0.5 {
+        processed = apply_dehaze(processed, settings.dehaze.clamp(0.0, 100.0));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -795,6 +804,10 @@ pub fn apply_post_decode_pipeline(
     }
     if settings.corner_radius_percent > 0.1 {
         processed = apply_rounded_corners(processed, settings.corner_radius_percent);
+    }
+    if settings.border_px > 0 {
+        let hex = settings.border_hex.as_deref().unwrap_or("#ffffff");
+        processed = apply_solid_border(processed, settings.border_px.min(400), hex);
     }
     if settings.frame_style != crate::settings::FrameStyle::Plain {
         processed = apply_frame_style(processed, settings.frame_style);
@@ -1951,6 +1964,139 @@ fn apply_film_grain(img: DynamicImage, strength: f32) -> DynamicImage {
     DynamicImage::ImageRgba8(rgba)
 }
 
+/// Applies 35mm film halation: isolates bright highlights (`luma > 0.72`), blurs them softly,
+/// and adds a warm red-amber cinematic bloom around bright light sources.
+fn apply_halation(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let src = img.into_rgba8();
+    let (w, h) = src.dimensions();
+    let src_raw = src.as_raw();
+    let mut hi_raw = vec![0u8; src_raw.len()];
+
+    hi_raw
+        .par_chunks_exact_mut(4)
+        .enumerate()
+        .for_each(|(i, dst)| {
+            let off = i * 4;
+            let r = src_raw[off] as f32 / 255.0;
+            let g = src_raw[off + 1] as f32 / 255.0;
+            let b = src_raw[off + 2] as f32 / 255.0;
+            let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+            if luma > 0.72 {
+                let excess = ((luma - 0.72) / 0.28).clamp(0.0, 1.0);
+                dst[0] = (excess * 255.0).round() as u8;
+                dst[1] = (excess * 110.0).round() as u8;
+                dst[2] = (excess * 30.0).round() as u8;
+                dst[3] = 255;
+            }
+        });
+
+    let hi_img = DynamicImage::ImageRgba8(
+        image::RgbaImage::from_raw(w, h, hi_raw).expect("halation buffer size"),
+    );
+    let sigma = ((w.min(h) as f32) * 0.012).clamp(2.0, 10.0);
+    let glow = hi_img.blur(sigma).into_rgba8();
+    let glow_raw = glow.as_raw();
+
+    let mut out = src;
+    let k = strength.clamp(0.0, 1.0) * 0.95;
+    out.as_mut()
+        .par_chunks_exact_mut(4)
+        .enumerate()
+        .for_each(|(i, px)| {
+            let off = i * 4;
+            px[0] = (px[0] as f32 + glow_raw[off] as f32 * k)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            px[1] = (px[1] as f32 + glow_raw[off + 1] as f32 * k)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            px[2] = (px[2] as f32 + glow_raw[off + 2] as f32 * k)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+        });
+    DynamicImage::ImageRgba8(out)
+}
+
+/// Applies horizontal RGB chromatic aberration by shifting Red right and Blue left by `offset_px`.
+fn apply_chromatic_aberration(img: DynamicImage, offset_px: u32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let src = img.into_rgba8();
+    let (w, h) = src.dimensions();
+    if w < 2 || h == 0 || offset_px == 0 {
+        return DynamicImage::ImageRgba8(src);
+    }
+    let off_i = offset_px.min(12) as i64;
+    let src_raw = src.as_raw();
+    let mut out_raw = vec![0u8; src_raw.len()];
+    let row_stride = (w as usize) * 4;
+
+    out_raw
+        .par_chunks_exact_mut(row_stride)
+        .enumerate()
+        .for_each(|(y, dst_row)| {
+            let src_row_off = y * row_stride;
+            for x in 0..w as usize {
+                let rx = (x as i64 - off_i).clamp(0, w as i64 - 1) as usize;
+                let bx = (x as i64 + off_i).clamp(0, w as i64 - 1) as usize;
+                let di = x * 4;
+                dst_row[di] = src_raw[src_row_off + rx * 4];
+                dst_row[di + 1] = src_raw[src_row_off + di + 1];
+                dst_row[di + 2] = src_raw[src_row_off + bx * 4 + 2];
+                dst_row[di + 3] = src_raw[src_row_off + di + 3];
+            }
+        });
+
+    DynamicImage::ImageRgba8(
+        image::RgbaImage::from_raw(w, h, out_raw).expect("chromatic buffer size"),
+    )
+}
+
+/// Pure-Rust parallel atmospheric dehaze: estimates atmospheric veil via per-pixel dark channel,
+/// subtracts haze when positive (or adds dreamy mist when negative), and restores local saturation.
+fn apply_dehaze(img: DynamicImage, dehaze: f32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let k = (dehaze.clamp(-100.0, 100.0) / 100.0) * 0.65;
+    let sat_boost = 1.0 + k * 0.35;
+    let mut rgba = img.into_rgba8();
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        let r = px[0] as f32 / 255.0;
+        let g = px[1] as f32 / 255.0;
+        let b = px[2] as f32 / 255.0;
+        let dark = r.min(g).min(b);
+        let t = (1.0 - k * dark * 0.85).clamp(0.32, 1.8);
+        let mut nr = ((r - 0.92 * (1.0 - t)) / t).clamp(0.0, 1.0);
+        let mut ng = ((g - 0.92 * (1.0 - t)) / t).clamp(0.0, 1.0);
+        let mut nb = ((b - 0.92 * (1.0 - t)) / t).clamp(0.0, 1.0);
+        let luma = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+        nr = (luma + (nr - luma) * sat_boost).clamp(0.0, 1.0);
+        ng = (luma + (ng - luma) * sat_boost).clamp(0.0, 1.0);
+        nb = (luma + (nb - luma) * sat_boost).clamp(0.0, 1.0);
+        px[0] = (nr * 255.0).round() as u8;
+        px[1] = (ng * 255.0).round() as u8;
+        px[2] = (nb * 255.0).round() as u8;
+    });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+/// Adds a uniform solid gallery mat border of `border_px` around all four edges of `img`.
+fn apply_solid_border(img: DynamicImage, border_px: u32, hex: &str) -> DynamicImage {
+    let b = border_px.min(80);
+    if b == 0 {
+        return img;
+    }
+    let rgba = img.into_rgba8();
+    let (w, h) = rgba.dimensions();
+    let [r, g, bl] = parse_hex_rgb(hex);
+    let mut canvas =
+        image::RgbaImage::from_pixel(w + b * 2, h + b * 2, image::Rgba([r, g, bl, 255]));
+    image::imageops::overlay(&mut canvas, &rgba, i64::from(b), i64::from(b));
+    DynamicImage::ImageRgba8(canvas)
+}
+
 fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {
     let rgb = img.to_rgb8();
     let mut luma_bins = [0u64; 64];
@@ -2426,6 +2572,81 @@ pub fn rasterize_svg_to_png(svg_path: &Path, max_edge_px: u32, dest_png: &Path) 
     decoded
         .save_with_format(dest_png, image::ImageFormat::Png)
         .map_err(|e| WandelError::ImageEncode(format!("SVG logo rasterize error: {}", e)))?;
+    Ok(())
+}
+
+/// Renders a crisp translucent bottom caption banner onto a transparent `width x height` PNG
+/// using pure-Rust `resvg` + cached system fonts for cross-platform video caption overlays.
+pub fn render_video_caption_png(
+    width: u32,
+    height: u32,
+    text: &str,
+    dest_png: &Path,
+) -> Result<()> {
+    let w = width.clamp(160, 3840);
+    let h = height.clamp(90, 2160);
+    let bar_h = ((h as f32) * 0.11).round().clamp(36.0, 108.0) as u32;
+    let bar_y = h.saturating_sub(bar_h);
+    let font_px = ((bar_h as f32) * 0.44).round().clamp(14.0, 44.0);
+    let escaped = text
+        .trim()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">
+            <rect x="0" y="{bar_y}" width="{w}" height="{bar_h}" fill="#09090b" fill-opacity="0.78"/>
+            <rect x="0" y="{bar_y}" width="{w}" height="2" fill="#6366f1" fill-opacity="0.9"/>
+            <text x="{cx:.1}" y="{cy:.1}" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="{fs:.1}" fill="#f4f4f5">{text}</text>
+        </svg>"##,
+        w = w,
+        h = h,
+        bar_y = bar_y,
+        bar_h = bar_h,
+        cx = w as f32 / 2.0,
+        cy = (bar_y as f32) + (bar_h as f32 + font_px * 0.72) / 2.0,
+        fs = font_px,
+        text = escaped,
+    );
+
+    let opt = resvg::usvg::Options {
+        fontdb: cached_fontdb(),
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(&svg, &opt)
+        .map_err(|e| WandelError::ImageEncode(format!("Video caption SVG error: {}", e)))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
+        .ok_or_else(|| WandelError::ImageEncode("Failed to allocate caption pixmap".into()))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+
+    // Un-premultiply RGBA for clean PNG output
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    for (dst, src) in rgba.chunks_exact_mut(4).zip(pixmap.data().chunks_exact(4)) {
+        let a = src[3];
+        if a == 0 {
+            continue;
+        }
+        let af = f32::from(a) / 255.0;
+        dst[0] = (f32::from(src[0]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[1] = (f32::from(src[1]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[2] = (f32::from(src[2]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[3] = a;
+    }
+
+    let img = image::RgbaImage::from_raw(w, h, rgba)
+        .ok_or_else(|| WandelError::ImageEncode("Caption RGBA buffer mismatch".into()))?;
+    if let Some(parent) = dest_png.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    DynamicImage::ImageRgba8(img)
+        .save_with_format(dest_png, image::ImageFormat::Png)
+        .map_err(|e| WandelError::ImageEncode(format!("Video caption PNG error: {}", e)))?;
     Ok(())
 }
 

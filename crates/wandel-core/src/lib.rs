@@ -17,19 +17,20 @@ pub use image_engine::{
     create_sprite_sheet, export_image_data_url, extract_color_palette, extract_gif_frames,
     find_duplicate_images, generate_filter_previews, generate_icon_pack, generate_image_preview,
     generate_lqip, generate_qr_svg, generate_responsive_set, generate_social_kit,
-    render_text_watermark_png, save_qr_code, split_image_grid, stitch_images, ColorSwatch,
-    ComparisonOptions, DataUrlExport, DuplicateGroup, FilterPreviewThumb, ImagePreview,
-    PixelDiffResult, ResponsiveSetResult, SpriteSheetResult,
+    render_text_watermark_png, render_video_caption_png, save_qr_code, split_image_grid,
+    stitch_images, ColorSwatch, ComparisonOptions, DataUrlExport, DuplicateGroup,
+    FilterPreviewThumb, ImagePreview, PixelDiffResult, ResponsiveSetResult, SpriteSheetResult,
 };
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{
-    compress_pdf, convert_pdf_dark_mode, convert_pdf_grayscale, convert_pdf_to_images,
-    convert_pdf_two_up, create_booklet_pdf, crop_pdf_margins, export_pdf_markdown_file,
-    export_pdf_text_file, extract_pdf_images, extract_pdf_text, inspect_pdf, interleave_pdfs,
-    merge_images_to_pdf, merge_pdfs, normalize_pdf_pages, number_pdf_pages, organize_pdf_pages,
-    remove_blank_pdf_pages, render_pdf_thumbnails, reorder_pdf_pages, rotate_pdf_pages,
-    scrub_pdf_metadata, search_pdf_text, set_pdf_metadata, split_pdf, stamp_pdf_header_footer,
-    stamp_pdf_text, tile_pdf_poster, PdfPagePlan, PdfPageThumb, PdfSearchMatch,
+    bates_number_pdf, compress_pdf, convert_pdf_dark_mode, convert_pdf_grayscale,
+    convert_pdf_to_images, convert_pdf_two_up, create_booklet_pdf, crop_pdf_margins,
+    export_pdf_markdown_file, export_pdf_text_file, extract_pdf_images, extract_pdf_text,
+    inspect_pdf, interleave_pdfs, merge_images_to_pdf, merge_pdfs, normalize_pdf_pages,
+    number_pdf_pages, organize_pdf_pages, remove_blank_pdf_pages, render_pdf_thumbnails,
+    reorder_pdf_pages, rotate_pdf_pages, scrub_pdf_metadata, search_pdf_text, set_pdf_metadata,
+    split_pdf, stamp_pdf_header_footer, stamp_pdf_image, stamp_pdf_text, tile_pdf_poster,
+    PdfPagePlan, PdfPageThumb, PdfSearchMatch,
 };
 pub use scheduler::{bundle_files_to_zip, run_batch, JobItem, ProgressEvent};
 pub use settings::{

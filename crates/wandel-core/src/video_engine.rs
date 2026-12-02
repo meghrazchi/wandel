@@ -359,6 +359,32 @@ where
         }
     }
 
+    // Render bottom video caption banner to a transparent RGBA PNG via pure-Rust resvg
+    let mut caption_png: Option<PathBuf> = None;
+    if is_regular_video {
+        if let Some(ref cap) = settings.caption_text {
+            if !cap.trim().is_empty() {
+                let (canvas_w, canvas_h) = settings
+                    .aspect_reframe
+                    .target_dimensions()
+                    .unwrap_or((1280, 720));
+                let tmp_cap_png = std::env::temp_dir().join(format!(
+                    "wandel_vid_cap_{}_{}.png",
+                    std::process::id(),
+                    unique_ns
+                ));
+                crate::image_engine::render_video_caption_png(
+                    canvas_w,
+                    canvas_h,
+                    cap,
+                    &tmp_cap_png,
+                )?;
+                temp_guard.0.push(tmp_cap_png.clone());
+                caption_png = Some(tmp_cap_png);
+            }
+        }
+    }
+
     let auto_crop_filter = if settings.auto_crop_black
         && !settings.remux_only
         && matches!(settings.target, VideoTarget::Video(_))
@@ -383,6 +409,7 @@ where
         auto_crop_filter.as_deref(),
         logo_wm_override.as_deref(),
         text_wm_png.as_deref(),
+        caption_png.as_deref(),
     );
 
     let first_attempt = run_ffmpeg_with_progress(
@@ -416,6 +443,7 @@ where
                 auto_crop_filter.as_deref(),
                 logo_wm_override.as_deref(),
                 text_wm_png.as_deref(),
+                caption_png.as_deref(),
             );
             run_ffmpeg_with_progress(
                 ffmpeg_path,
@@ -587,6 +615,7 @@ fn build_ffmpeg_args(
     auto_crop_filter: Option<&str>,
     logo_wm_override: Option<&Path>,
     text_wm_png: Option<&Path>,
+    caption_png: Option<&Path>,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-y".into(),
@@ -615,11 +644,14 @@ fn build_ffmpeg_args(
             .is_some_and(|w| w.image_path.is_file());
     let has_text_watermark = matches!(settings.target, VideoTarget::Video(_))
         && text_wm_png.is_some_and(|p| p.is_file());
+    let has_caption = matches!(settings.target, VideoTarget::Video(_))
+        && caption_png.is_some_and(|p| p.is_file());
 
     let mut next_input_idx = 1usize;
     let mut replace_audio_idx = None;
     let mut wm_input_idx = None;
     let mut twm_input_idx = None;
+    let mut cap_input_idx = None;
 
     if let Some(audio_path) = settings.replace_audio_path.as_ref().filter(|p| p.is_file()) {
         args.extend(["-i".into(), audio_path.to_string_lossy().into_owned()]);
@@ -640,12 +672,21 @@ fn build_ffmpeg_args(
         if let Some(tp) = text_wm_png {
             args.extend(["-i".into(), tp.to_string_lossy().into_owned()]);
             twm_input_idx = Some(next_input_idx);
+            next_input_idx += 1;
+        }
+    }
+
+    if has_caption {
+        if let Some(cp) = caption_png {
+            args.extend(["-i".into(), cp.to_string_lossy().into_owned()]);
+            cap_input_idx = Some(next_input_idx);
         }
     }
 
     let uses_filter_complex = matches!(settings.target, VideoTarget::Video(fmt) if !matches!(fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp))
         && (wm_input_idx.is_some()
             || twm_input_idx.is_some()
+            || cap_input_idx.is_some()
             || settings.aspect_reframe != VideoAspectReframe::None
             || settings.playback_mode == VideoPlaybackMode::Boomerang);
 
@@ -709,6 +750,12 @@ fn build_ffmpeg_args(
             }
             if let Some(eq_f) = settings.audio_eq.ffmpeg_filter() {
                 afilters.push(eq_f.to_string());
+            }
+            if settings.audio_compress {
+                afilters.push(
+                    "acompressor=threshold=-18dB:ratio=3:attack=15:release=150:makeup=3dB"
+                        .to_string(),
+                );
             }
             let speed = settings.speed.clamp(0.25, 4.0);
             if (speed - 1.0).abs() > 0.01 {
@@ -851,8 +898,28 @@ fn build_ffmpeg_args(
             if settings.video_vignette {
                 vfilters.push("vignette=PI/4".into());
             }
+            if settings.video_grayscale {
+                vfilters.push("hue=s=0".into());
+            }
+            if settings.video_blur > 0.1 {
+                vfilters.push(format!(
+                    "gblur=sigma={:.2}",
+                    settings.video_blur.clamp(0.1, 10.0)
+                ));
+            }
             if let Some(color_vf) = settings.color_filter.ffmpeg_filter() {
                 vfilters.push(color_vf.to_string());
+            }
+            if settings.brightness.abs() > 0.01
+                || (settings.contrast - 1.0).abs() > 0.01
+                || (settings.saturation - 1.0).abs() > 0.01
+            {
+                vfilters.push(format!(
+                    "eq=brightness={:.2}:contrast={:.2}:saturation={:.2}",
+                    settings.brightness.clamp(-1.0, 1.0),
+                    settings.contrast.clamp(0.2, 2.0),
+                    settings.saturation.clamp(0.0, 3.0)
+                ));
             }
             if let Some(lut_path) = settings.lut_path.as_ref().filter(|p| p.is_file()) {
                 let escaped = lut_path
@@ -890,7 +957,12 @@ fn build_ffmpeg_args(
             let has_reframe = settings.aspect_reframe != VideoAspectReframe::None;
             let has_boomerang = settings.playback_mode == VideoPlaybackMode::Boomerang;
 
-            if has_reframe || has_boomerang || wm_input_idx.is_some() || twm_input_idx.is_some() {
+            if has_reframe
+                || has_boomerang
+                || wm_input_idx.is_some()
+                || twm_input_idx.is_some()
+                || cap_input_idx.is_some()
+            {
                 let mut stages: Vec<String> = Vec::new();
                 let mut cur = "[0:v]".to_string();
 
@@ -993,6 +1065,15 @@ fn build_ffmpeg_args(
                     cur = "[vtwm]".to_string();
                 }
 
+                if let Some(cap_idx) = cap_input_idx {
+                    stages.push(format!(
+                        "[{cap}:v]{cur}scale2ref=w=iw:h=ih[capr][cbref];[cbref][capr]overlay=0:0[vcap]",
+                        cap = cap_idx,
+                        cur = cur,
+                    ));
+                    cur = "[vcap]".to_string();
+                }
+
                 if has_boomerang {
                     stages.push(format!(
                         "{cur}split[bm_f][bm_r];[bm_r]reverse[bm_rv];[bm_f][bm_rv]concat=n=2:v=1:a=0[vbm]"
@@ -1033,6 +1114,12 @@ fn build_ffmpeg_args(
                     }
                     if let Some(eq_f) = settings.audio_eq.ffmpeg_filter() {
                         afilters.push(eq_f.to_string());
+                    }
+                    if settings.audio_compress {
+                        afilters.push(
+                            "acompressor=threshold=-18dB:ratio=3:attack=15:release=150:makeup=3dB"
+                                .to_string(),
+                        );
                     }
                     if settings.playback_mode == VideoPlaybackMode::Reverse {
                         afilters.push("areverse".to_string());
@@ -1079,6 +1166,7 @@ fn build_ffmpeg_args(
                 && !has_boomerang
                 && wm_input_idx.is_none()
                 && twm_input_idx.is_none()
+                && cap_input_idx.is_none()
                 && matches!(
                     video_fmt,
                     VideoFormat::Mp4H264

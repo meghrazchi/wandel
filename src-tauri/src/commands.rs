@@ -1129,6 +1129,43 @@ pub async fn convert_pdf_grayscale(
 }
 
 #[tauri::command]
+pub async fn bates_number_pdf(
+    path: String,
+    output_path: String,
+    prefix: String,
+    start_num: u64,
+    digits: usize,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::bates_number_pdf(&input, &out, &prefix, start_num, digits)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn stamp_pdf_image(
+    path: String,
+    logo_path: String,
+    output_path: String,
+    scale_percent: f32,
+    position: wandel_core::WatermarkPosition,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let logo = PathBuf::from(logo_path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::stamp_pdf_image(&input, &logo, &out, scale_percent, position)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

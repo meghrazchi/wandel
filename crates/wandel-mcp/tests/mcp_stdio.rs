@@ -561,6 +561,18 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "videoTextWatermark",
         "watermarkStartSecs",
         "watermarkEndSecs",
+        "halationStrength",
+        "chromaticAberrationPx",
+        "videoCaption",
+        "videoBrightness",
+        "videoContrast",
+        "videoSaturation",
+        "dehaze",
+        "borderPx",
+        "borderHex",
+        "audioCompress",
+        "videoGrayscale",
+        "videoBlur",
         "replaceBgImage",
     ] {
         assert!(
@@ -594,6 +606,14 @@ fn v35_mcp_full_engine_parity_and_schema() {
     assert!(
         pdf_actions.iter().any(|v| v == "grayscale"),
         "Missing 'grayscale' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "bates_number"),
+        "Missing 'bates_number' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "stamp_logo"),
+        "Missing 'stamp_logo' action in wandel_pdf_ops"
     );
     for key in [
         "plan",

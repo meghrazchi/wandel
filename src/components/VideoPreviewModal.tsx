@@ -16,6 +16,7 @@ interface VideoPreviewModalProps {
   trimEndSecs: number | null;
   videoWatermark?: WatermarkSettings | null;
   videoTextWatermark?: TextWatermarkSettings | null;
+  videoCaption?: string | null;
   watermarkStartSecs?: number | null;
   watermarkEndSecs?: number | null;
   onUpdateWatermarkPos?: (kind: "logo" | "text", x: number, y: number) => void;
@@ -65,6 +66,7 @@ export function VideoPreviewModal({
   trimEndSecs,
   videoWatermark,
   videoTextWatermark,
+  videoCaption,
   watermarkStartSecs,
   watermarkEndSecs,
   onUpdateWatermarkPos,
@@ -324,6 +326,11 @@ export function VideoPreviewModal({
                 </>
               );
             })()}
+            {videoCaption && videoCaption.trim() && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 border-t-2 border-indigo-500/90 bg-zinc-950/80 px-3 py-1.5 text-center text-xs font-semibold text-zinc-100">
+                {videoCaption}
+              </div>
+            )}
           </div>
         </div>
 

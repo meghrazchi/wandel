@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v4.6](#whats-new-in-wandel-v46)
+- [What's New in Wandel v4.8](#whats-new-in-wandel-v48)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,11 +57,11 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v4.6
+## What's New in Wandel v4.8
 
-- **Video Watermark Studio (Logo, Text & Diagonal Tiled + Live Drag-to-Place):** Stamp PNG/SVG logos, positioned text, or diagonal repeating tiled watermarks onto videos with 100% cross-platform pure-Rust rendering, optional **Show From / Hide After (s)** time windows (`--watermark-start`, `--watermark-end`), and live drag-to-place positioning directly on the playing video in the Preview modal.
-- **Cinematic Split-Toning & Hue Shift:** Independently tint shadows and highlights (`--split-tone`) and rotate colors cleanly in HSL space (`--hue`) in pure Rust, alongside Analog Film Grain (`--grain`), Clarity (`--clarity`), Exposure/Shadows/Highlights, White Balance, and live **Luma / RGB** histograms.
-- **True `DeviceGray` Print-Saver PDF:** Convert color PDFs into crisp, dramatically smaller 8-bit grayscale PDFs (`wandel pdf-grayscale` / MCP `grayscale` / UI), alongside Lossless Vector Headers & Footers (`{n}/{total}`), Poster Tiling (`2x2` / `3x3`), A4/Letter Normalization, and Saddle-Stitch Booklets.
+- **Atmospheric Dehaze & Solid Gallery Mat Borders:** Cut through fog and low-contrast haze in pure Rust (`--dehaze`) and add clean solid-color gallery mat borders (`--border-px` / `--border-hex`), alongside 35mm Film Halation, RGB Chromatic Aberration, Split-Toning, Hue Shift, Film Grain, Clarity, and live **Luma / RGB** histograms.
+- **Broadcast Voice Compressor & Video Monochrome / B-Roll Blur:** Even out podcast and voiceover dynamics with FFmpeg `acompressor` (`--compress-audio`), render crisp monochrome grayscale video (`--video-grayscale`), or apply smooth Gaussian B-roll background blur (`--video-blur`), alongside Video Watermark Studio, Video Caption Bar, and Tone Sliders.
+- **Lossless PDF Logo & Signature Stamping:** Embed PNG, SVG, WebP, or JPG logos and handwritten signatures onto every PDF page with Flate-compressed 8-bit alpha `/SMask` (`wandel pdf-stamp-logo` / MCP `stamp_logo` / UI) while preserving all original vector text, fonts, and hyperlinks, alongside Legal Bates Numbering, Print-Saver Grayscale, Headers & Footers, Poster Tiling, and Saddle-Stitch Booklets.
 - **Studio Audio EQ Presets & Video Vertical Flip:** Apply one-click EQ curves (*Podcast, Bass+, Treble+, Phone* via `--audio-eq`), speed-independent pitch shifting (`--pitch`), video vertical flip (`--flip-v`), vignette (`--video-vignette`), smooth fades, black-bar auto-crop, and handheld stabilization.
 
 ---
@@ -233,7 +233,7 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 7-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.6.0`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.8.0`.
 
 ---
 

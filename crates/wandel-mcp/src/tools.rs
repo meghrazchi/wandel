@@ -684,6 +684,24 @@ where
     if let Some(hue) = args.get("hueShift").and_then(|v| v.as_f64()) {
         settings.image.hue_shift = (hue as f32).clamp(-180.0, 180.0);
     }
+    if let Some(hal) = args.get("halationStrength").and_then(|v| v.as_f64()) {
+        settings.image.halation_strength = (hal as f32).clamp(0.0, 1.0);
+    }
+    if let Some(ca) = args.get("chromaticAberrationPx").and_then(|v| v.as_u64()) {
+        settings.image.chromatic_aberration_px = (ca as u32).min(12);
+    }
+    if let Some(dh) = args.get("dehaze").and_then(|v| v.as_f64()) {
+        settings.image.dehaze = (dh as f32).clamp(0.0, 100.0);
+    }
+    if let Some(bp) = args.get("borderPx").and_then(|v| v.as_u64()) {
+        settings.image.border_px = (bp as u32).min(400);
+    }
+    if let Some(bh) = str_arg(args, "borderHex") {
+        let trimmed = bh.trim();
+        if !trimmed.is_empty() {
+            settings.image.border_hex = Some(trimmed.to_string());
+        }
+    }
     if let Some(st) = args.get("splitTone").and_then(|v| v.as_object()) {
         if let (Some(sh), Some(hi)) = (
             st.get("shadowHex").and_then(|v| v.as_str()),
@@ -891,6 +909,30 @@ where
     }
     if let Some(v) = args.get("flipV").and_then(|v| v.as_bool()) {
         settings.video.flip_vertical = v;
+    }
+    if let Some(cap) = str_arg(args, "videoCaption") {
+        let trimmed = cap.trim();
+        if !trimmed.is_empty() {
+            settings.video.caption_text = Some(trimmed.to_string());
+        }
+    }
+    if let Some(vb) = args.get("videoBrightness").and_then(|v| v.as_f64()) {
+        settings.video.brightness = (vb as f32).clamp(-1.0, 1.0);
+    }
+    if let Some(vc) = args.get("videoContrast").and_then(|v| v.as_f64()) {
+        settings.video.contrast = (vc as f32).clamp(0.2, 2.0);
+    }
+    if let Some(vs) = args.get("videoSaturation").and_then(|v| v.as_f64()) {
+        settings.video.saturation = (vs as f32).clamp(0.0, 3.0);
+    }
+    if let Some(v) = args.get("audioCompress").and_then(|v| v.as_bool()) {
+        settings.video.audio_compress = v;
+    }
+    if let Some(v) = args.get("videoGrayscale").and_then(|v| v.as_bool()) {
+        settings.video.video_grayscale = v;
+    }
+    if let Some(vb) = args.get("videoBlur").and_then(|v| v.as_f64()) {
+        settings.video.video_blur = (vb as f32).clamp(0.0, 20.0);
     }
     if let Some(eq) = str_arg(args, "audioEq") {
         settings.video.audio_eq = match eq {
@@ -1543,6 +1585,47 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::convert_pdf_grayscale(&input, &output, dpi, q)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes, "dpi": dpi, "quality": q })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "bates_number" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for bates_number");
+            };
+            let prefix = str_arg(args, "prefix").unwrap_or("DOC-");
+            let start_num = args.get("startNum").and_then(|v| v.as_u64()).unwrap_or(1);
+            let digits = args.get("digits").and_then(|v| v.as_u64()).unwrap_or(6) as usize;
+            wandel_core::bates_number_pdf(&input, &output, prefix, start_num, digits)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes, "prefix": prefix, "startNum": start_num })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "stamp_logo" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for stamp_logo");
+            };
+            let Some(logo_str) = str_arg(args, "logoPath") else {
+                return ToolCallOutcome::err("'logoPath' is required for stamp_logo");
+            };
+            let logo = PathBuf::from(logo_str);
+            if let Err(e) = ctx.validate_path(&logo) {
+                return ToolCallOutcome::err(e);
+            }
+            let scale = args
+                .get("scalePercent")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(18.0) as f32;
+            let pos = match str_arg(args, "position").unwrap_or("bottom_right") {
+                "top_left" => wandel_core::WatermarkPosition::TopLeft,
+                "top_right" => wandel_core::WatermarkPosition::TopRight,
+                "center" => wandel_core::WatermarkPosition::Center,
+                "bottom_left" => wandel_core::WatermarkPosition::BottomLeft,
+                _ => wandel_core::WatermarkPosition::BottomRight,
+            };
+            wandel_core::stamp_pdf_image(&input, &logo, &output, scale, pos)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes, "scalePercent": scale })
                 })
                 .map_err(|e| e.to_string())
         }

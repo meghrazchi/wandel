@@ -204,6 +204,9 @@ export function SettingsPanel({
     ((img.grainStrength ?? 0) > 0 ? 1 : 0) +
     ((img.hueShift ?? 0) !== 0 ? 1 : 0) +
     (img.splitTone ? 1 : 0) +
+    ((img.halationStrength ?? 0) > 0 ? 1 : 0) +
+    ((img.chromaticAberrationPx ?? 0) > 0 ? 1 : 0) +
+    ((img.dehaze ?? 0) > 0 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -214,6 +217,7 @@ export function SettingsPanel({
 
   const imgFrameCount =
     (img.cornerRadiusPercent > 0 ? 1 : 0) +
+    ((img.borderPx ?? 0) > 0 ? 1 : 0) +
     (img.framePaddingPx > 0 ? 1 : 0);
 
   const imgWatermarkCount =
@@ -238,12 +242,19 @@ export function SettingsPanel({
     (vid.autoCropBlack ? 1 : 0) +
     (vid.videoFade ? 1 : 0) +
     (vid.videoVignette ? 1 : 0) +
+    (vid.captionText?.trim() ? 1 : 0) +
+    ((vid.brightness ?? 0) !== 0 ? 1 : 0) +
+    ((vid.contrast ?? 1) !== 1 ? 1 : 0) +
+    ((vid.saturation ?? 1) !== 1 ? 1 : 0) +
+    (vid.videoGrayscale ? 1 : 0) +
+    ((vid.videoBlur ?? 0) > 0 ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
   const vidAudioCount =
     (vid.muteAudio ? 1 : 0) +
     (vid.denoiseAudio ? 1 : 0) +
+    (vid.audioCompress ? 1 : 0) +
     (vid.normalizeLoudness ? 1 : 0) +
     (vid.trimSilence ? 1 : 0) +
     (vid.audioGainDb !== 0 ? 1 : 0) +
@@ -1090,6 +1101,9 @@ export function SettingsPanel({
                 { label: "Clarity", min: -100, max: 100, step: 1, val: img.clarity ?? 0, set: (v: number) => updateImage({ clarity: v }), disp: `${img.clarity ?? 0}` },
                 { label: "Hue", min: -180, max: 180, step: 1, val: img.hueShift ?? 0, set: (v: number) => updateImage({ hueShift: v }), disp: `${img.hueShift ?? 0}°` },
                 { label: "Film Grain", min: 0, max: 100, step: 1, val: Math.round((img.grainStrength ?? 0) * 100), set: (v: number) => updateImage({ grainStrength: v / 100 }), disp: `${Math.round((img.grainStrength ?? 0) * 100)}%` },
+                { label: "Halation", min: 0, max: 100, step: 1, val: Math.round((img.halationStrength ?? 0) * 100), set: (v: number) => updateImage({ halationStrength: v / 100 }), disp: `${Math.round((img.halationStrength ?? 0) * 100)}%` },
+                { label: "Chromatic", min: 0, max: 12, step: 1, val: img.chromaticAberrationPx ?? 0, set: (v: number) => updateImage({ chromaticAberrationPx: v }), disp: `${img.chromaticAberrationPx ?? 0}px` },
+                { label: "Dehaze", min: 0, max: 100, step: 1, val: Math.round(img.dehaze ?? 0), set: (v: number) => updateImage({ dehaze: v }), disp: `${Math.round(img.dehaze ?? 0)}` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1194,6 +1208,30 @@ export function SettingsPanel({
                 className="flex-1 accent-indigo-600"
               />
               <span className="w-8 text-right">{img.cornerRadiusPercent}%</span>
+            </div>
+            <div className="flex items-center gap-2 text-[10px] text-zinc-500">
+              <span className="w-20">Gallery Mat</span>
+              <input
+                type="range"
+                min={0}
+                max={200}
+                step={4}
+                disabled={disabled}
+                value={img.borderPx ?? 0}
+                onChange={(e) =>
+                  updateImage({ borderPx: Number(e.target.value) })
+                }
+                className="flex-1 accent-indigo-600"
+              />
+              <input
+                type="color"
+                disabled={disabled}
+                title="Gallery border color"
+                value={img.borderHex ?? "#ffffff"}
+                onChange={(e) => updateImage({ borderHex: e.target.value })}
+                className="h-4 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+              />
+              <span className="w-8 text-right">{img.borderPx ?? 0}px</span>
             </div>
             <div className="flex items-center gap-2 text-[10px] text-zinc-500">
               <span className="w-20">Frame Pad</span>
@@ -1927,6 +1965,84 @@ export function SettingsPanel({
                       )}
                     </div>
                   </div>
+                  {/* Video Tone Sliders & Bottom Caption Bar */}
+                  <div className="space-y-1.5 pt-1">
+                    {[
+                      {
+                        label: "Bright",
+                        min: -50,
+                        max: 50,
+                        step: 1,
+                        val: Math.round((vid.brightness ?? 0) * 100),
+                        set: (v: number) => updateVideo({ brightness: v / 100 }),
+                        disp: `${Math.round((vid.brightness ?? 0) * 100)}`,
+                      },
+                      {
+                        label: "Contrast",
+                        min: 50,
+                        max: 180,
+                        step: 2,
+                        val: Math.round((vid.contrast ?? 1) * 100),
+                        set: (v: number) => updateVideo({ contrast: v / 100 }),
+                        disp: `${Math.round((vid.contrast ?? 1) * 100)}%`,
+                      },
+                      {
+                        label: "Saturate",
+                        min: 0,
+                        max: 200,
+                        step: 2,
+                        val: Math.round((vid.saturation ?? 1) * 100),
+                        set: (v: number) => updateVideo({ saturation: v / 100 }),
+                        disp: `${Math.round((vid.saturation ?? 1) * 100)}%`,
+                      },
+                      {
+                        label: "B-Roll Blur",
+                        min: 0,
+                        max: 20,
+                        step: 0.5,
+                        val: vid.videoBlur ?? 0,
+                        set: (v: number) => updateVideo({ videoBlur: v }),
+                        disp: `${vid.videoBlur ?? 0}`,
+                      },
+                    ].map((s) => (
+                      <div key={s.label} className="flex items-center gap-2 text-[10px] text-zinc-500">
+                        <span className="w-14">{s.label}</span>
+                        <input
+                          type="range"
+                          min={s.min}
+                          max={s.max}
+                          step={s.step}
+                          disabled={disabled}
+                          value={s.val}
+                          onChange={(e) => s.set(Number(e.target.value))}
+                          className="flex-1 accent-indigo-600"
+                        />
+                        <span className="w-8 text-right">{s.disp}</span>
+                      </div>
+                    ))}
+                    <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                      <span>Monochrome Grayscale</span>
+                      <input
+                        type="checkbox"
+                        checked={vid.videoGrayscale ?? false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoGrayscale: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-indigo-600"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      placeholder="Bottom video caption bar (e.g. Demo v4.8)..."
+                      value={vid.captionText ?? ""}
+                      onChange={(e) =>
+                        updateVideo({ captionText: e.target.value || null })
+                      }
+                      className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-900"
+                    />
+                  </div>
                 </div>
               </SectionAccordion>
             )}
@@ -2071,6 +2187,18 @@ export function SettingsPanel({
                   disabled={disabled}
                   onChange={(e) =>
                     updateVideo({ denoiseAudio: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Voice Compressor (Broadcast)</span>
+                <input
+                  type="checkbox"
+                  checked={vid.audioCompress ?? false}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateVideo({ audioCompress: e.target.checked })
                   }
                   className="h-3.5 w-3.5 accent-indigo-600"
                 />

@@ -2531,6 +2531,364 @@ pub fn convert_pdf_grayscale(
     Ok((count, final_bytes.len() as u64))
 }
 
+/// Losslessly stamps sequential legal/archival Bates numbers (e.g. `DOC-000001`, `DOC-000002`, ...)
+/// in the bottom-right corner of every page of a PDF without rasterizing selectable vector text.
+/// Returns `(page_count, output_bytes)`.
+pub fn bates_number_pdf(
+    input: &Path,
+    output: &Path,
+    prefix: &str,
+    start_num: u64,
+    digits: usize,
+) -> Result<(usize, u64)> {
+    use lopdf::{Dictionary, Object, Stream};
+
+    let width = digits.clamp(1, 12);
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let total = pages.len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let mut font_dict = Dictionary::new();
+    font_dict.set("Type", Object::Name(b"Font".to_vec()));
+    font_dict.set("Subtype", Object::Name(b"Type1".to_vec()));
+    font_dict.set("BaseFont", Object::Name(b"Courier-Bold".to_vec()));
+    let font_id = doc.add_object(Object::Dictionary(font_dict));
+
+    for (idx, (_, &page_id)) in pages.iter().enumerate() {
+        let pw = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"MediaBox").ok())
+            .and_then(|mb| mb.as_array().ok())
+            .and_then(|arr| {
+                if arr.len() >= 4 {
+                    let x0 = arr[0]
+                        .as_float()
+                        .or_else(|_| arr[0].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let x1 = arr[2]
+                        .as_float()
+                        .or_else(|_| arr[2].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    Some((x1 - x0).abs().max(72.0))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(595.28);
+
+        let num = start_num.saturating_add(idx as u64);
+        let label = format!("{}{:0width$}", prefix, num, width = width);
+        let escaped = label
+            .replace('\\', "\\\\")
+            .replace('(', "\\(")
+            .replace(')', "\\)");
+
+        let font_size = 10.0f32;
+        let approx_w = (label.chars().count() as f32) * font_size * 0.6;
+        let x = (pw - approx_w - 20.0).max(12.0);
+        let y = 16.0f32;
+
+        let ops = format!(
+            "q\n0.15 0.15 0.15 rg\nBT\n/WandelBatesFont {:.1} Tf\n1 0 0 1 {:.1} {:.1} Tm\n({}) Tj\nET\nQ\n",
+            font_size, x, y, escaped
+        );
+        let stream_id = doc.add_object(Object::Stream(Stream::new(
+            Dictionary::new(),
+            ops.into_bytes(),
+        )));
+
+        let existing_res_ref = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"Resources").ok())
+            .and_then(|r| r.as_reference().ok());
+
+        if let Some(res_id) = existing_res_ref {
+            let font_ref = doc
+                .get_object(res_id)
+                .ok()
+                .and_then(|o| o.as_dict().ok())
+                .and_then(|d| d.get(b"Font").ok())
+                .and_then(|f| f.as_reference().ok());
+            if let Some(fid) = font_ref {
+                if let Ok(Ok(fdict)) = doc.get_object_mut(fid).map(|o| o.as_dict_mut()) {
+                    fdict.set("WandelBatesFont", Object::Reference(font_id));
+                }
+            } else if let Ok(Ok(rdict)) = doc.get_object_mut(res_id).map(|o| o.as_dict_mut()) {
+                let mut fdict = rdict
+                    .get(b"Font")
+                    .ok()
+                    .and_then(|f| f.as_dict().ok())
+                    .cloned()
+                    .unwrap_or_default();
+                fdict.set("WandelBatesFont", Object::Reference(font_id));
+                rdict.set("Font", Object::Dictionary(fdict));
+            }
+        } else if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            let mut rdict = pdict
+                .get(b"Resources")
+                .ok()
+                .and_then(|r| r.as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            let mut fdict = rdict
+                .get(b"Font")
+                .ok()
+                .and_then(|f| f.as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            fdict.set("WandelBatesFont", Object::Reference(font_id));
+            rdict.set("Font", Object::Dictionary(fdict));
+            pdict.set("Resources", Object::Dictionary(rdict));
+        }
+
+        if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            let new_contents = match pdict.get(b"Contents").ok().cloned() {
+                Some(Object::Array(mut arr)) => {
+                    arr.push(Object::Reference(stream_id));
+                    Object::Array(arr)
+                }
+                Some(other) => Object::Array(vec![other, Object::Reference(stream_id)]),
+                None => Object::Reference(stream_id),
+            };
+            pdict.set("Contents", new_contents);
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output).map_err(|e| {
+        WandelError::ImageEncode(format!("Failed to save Bates-numbered PDF: {}", e))
+    })?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((total, size))
+}
+
+/// Losslessly stamps a PNG, SVG, WebP, or JPEG logo/signature image onto every page of a PDF
+/// using an embedded `/XObject` `/Image` with a Flate-compressed 8-bit `/SMask` alpha channel,
+/// preserving all original vector text, fonts, and hyperlinks.
+pub fn stamp_pdf_image(
+    input: &Path,
+    logo_path: &Path,
+    output: &Path,
+    scale_percent: f32,
+    position: crate::settings::WatermarkPosition,
+) -> Result<(usize, u64)> {
+    use lopdf::{Dictionary, Object, Stream};
+
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let total = pages.len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let decoded = crate::image_engine::decode_image(
+        logo_path,
+        &crate::settings::ResizeMode::Original,
+        true,
+        None,
+    )?;
+    let rgba = decoded.to_rgba8();
+    let (img_w, img_h) = rgba.dimensions();
+    if img_w == 0 || img_h == 0 {
+        return Err(WandelError::ImageDecode(
+            "Logo image has zero dimensions".into(),
+        ));
+    }
+
+    let pixel_count = (img_w as usize) * (img_h as usize);
+    let mut rgb_bytes = Vec::with_capacity(pixel_count * 3);
+    let mut alpha_bytes = Vec::with_capacity(pixel_count);
+    let mut has_alpha = false;
+    for px in rgba.pixels() {
+        rgb_bytes.push(px[0]);
+        rgb_bytes.push(px[1]);
+        rgb_bytes.push(px[2]);
+        alpha_bytes.push(px[3]);
+        if px[3] < 255 {
+            has_alpha = true;
+        }
+    }
+
+    let smask_id = if has_alpha {
+        let mut smask_dict = Dictionary::new();
+        smask_dict.set("Type", Object::Name(b"XObject".to_vec()));
+        smask_dict.set("Subtype", Object::Name(b"Image".to_vec()));
+        smask_dict.set("Width", Object::Integer(img_w as i64));
+        smask_dict.set("Height", Object::Integer(img_h as i64));
+        smask_dict.set("ColorSpace", Object::Name(b"DeviceGray".to_vec()));
+        smask_dict.set("BitsPerComponent", Object::Integer(8));
+        let mut smask_stream = Stream::new(smask_dict, alpha_bytes);
+        let _ = smask_stream.compress();
+        Some(doc.add_object(Object::Stream(smask_stream)))
+    } else {
+        None
+    };
+
+    let mut img_dict = Dictionary::new();
+    img_dict.set("Type", Object::Name(b"XObject".to_vec()));
+    img_dict.set("Subtype", Object::Name(b"Image".to_vec()));
+    img_dict.set("Width", Object::Integer(img_w as i64));
+    img_dict.set("Height", Object::Integer(img_h as i64));
+    img_dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
+    img_dict.set("BitsPerComponent", Object::Integer(8));
+    if let Some(sid) = smask_id {
+        img_dict.set("SMask", Object::Reference(sid));
+    }
+    let mut img_stream = Stream::new(img_dict, rgb_bytes);
+    let _ = img_stream.compress();
+    let img_xobj_id = doc.add_object(Object::Stream(img_stream));
+
+    let frac = (scale_percent.clamp(2.0, 95.0)) / 100.0;
+    let aspect = (img_h as f32) / (img_w as f32);
+
+    for (_, &page_id) in pages.iter() {
+        let (pw, ph) = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"MediaBox").ok())
+            .and_then(|mb| mb.as_array().ok())
+            .and_then(|arr| {
+                if arr.len() >= 4 {
+                    let x0 = arr[0]
+                        .as_float()
+                        .or_else(|_| arr[0].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let y0 = arr[1]
+                        .as_float()
+                        .or_else(|_| arr[1].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let x1 = arr[2]
+                        .as_float()
+                        .or_else(|_| arr[2].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let y1 = arr[3]
+                        .as_float()
+                        .or_else(|_| arr[3].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    Some(((x1 - x0).abs().max(72.0), (y1 - y0).abs().max(72.0)))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or((595.28, 841.89));
+
+        let mut draw_w = pw * frac;
+        let mut draw_h = draw_w * aspect;
+        if draw_h > ph * 0.85 {
+            draw_h = ph * 0.85;
+            draw_w = draw_h / aspect;
+        }
+        let margin = 20.0f32;
+        let (x, y) = match position {
+            crate::settings::WatermarkPosition::TopLeft => (margin, ph - draw_h - margin),
+            crate::settings::WatermarkPosition::TopCenter => {
+                ((pw - draw_w) * 0.5, ph - draw_h - margin)
+            }
+            crate::settings::WatermarkPosition::TopRight => {
+                (pw - draw_w - margin, ph - draw_h - margin)
+            }
+            crate::settings::WatermarkPosition::MiddleLeft => (margin, (ph - draw_h) * 0.5),
+            crate::settings::WatermarkPosition::Center => {
+                ((pw - draw_w) * 0.5, (ph - draw_h) * 0.5)
+            }
+            crate::settings::WatermarkPosition::MiddleRight => {
+                (pw - draw_w - margin, (ph - draw_h) * 0.5)
+            }
+            crate::settings::WatermarkPosition::BottomLeft => (margin, margin),
+            crate::settings::WatermarkPosition::BottomCenter => ((pw - draw_w) * 0.5, margin),
+            crate::settings::WatermarkPosition::BottomRight
+            | crate::settings::WatermarkPosition::Custom => (pw - draw_w - margin, margin),
+        };
+
+        let ops = format!(
+            "q\n{:.2} 0 0 {:.2} {:.2} {:.2} cm\n/WandelLogoXObj Do\nQ\n",
+            draw_w, draw_h, x, y
+        );
+        let stream_id = doc.add_object(Object::Stream(Stream::new(
+            Dictionary::new(),
+            ops.into_bytes(),
+        )));
+
+        let existing_res_ref = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"Resources").ok())
+            .and_then(|r| r.as_reference().ok());
+
+        if let Some(res_id) = existing_res_ref {
+            let xobj_ref = doc
+                .get_object(res_id)
+                .ok()
+                .and_then(|o| o.as_dict().ok())
+                .and_then(|d| d.get(b"XObject").ok())
+                .and_then(|x| x.as_reference().ok());
+            if let Some(xid) = xobj_ref {
+                if let Ok(Ok(xdict)) = doc.get_object_mut(xid).map(|o| o.as_dict_mut()) {
+                    xdict.set("WandelLogoXObj", Object::Reference(img_xobj_id));
+                }
+            } else if let Ok(Ok(rdict)) = doc.get_object_mut(res_id).map(|o| o.as_dict_mut()) {
+                let mut xdict = rdict
+                    .get(b"XObject")
+                    .ok()
+                    .and_then(|x| x.as_dict().ok())
+                    .cloned()
+                    .unwrap_or_default();
+                xdict.set("WandelLogoXObj", Object::Reference(img_xobj_id));
+                rdict.set("XObject", Object::Dictionary(xdict));
+            }
+        } else if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            let mut rdict = pdict
+                .get(b"Resources")
+                .ok()
+                .and_then(|r| r.as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            let mut xdict = rdict
+                .get(b"XObject")
+                .ok()
+                .and_then(|x| x.as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            xdict.set("WandelLogoXObj", Object::Reference(img_xobj_id));
+            rdict.set("XObject", Object::Dictionary(xdict));
+            pdict.set("Resources", Object::Dictionary(rdict));
+        }
+
+        if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            let new_contents = match pdict.get(b"Contents").ok().cloned() {
+                Some(Object::Array(mut arr)) => {
+                    arr.push(Object::Reference(stream_id));
+                    Object::Array(arr)
+                }
+                Some(other) => Object::Array(vec![other, Object::Reference(stream_id)]),
+                None => Object::Reference(stream_id),
+            };
+            pdict.set("Contents", new_contents);
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save stamped PDF: {}", e)))?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((total, size))
+}
+
 /// Losslessly sets document properties (`/Title`, `/Author`, `/Subject`, `/Keywords`) in a PDF's
 /// `/Info` dictionary without altering or re-encoding any page content.
 pub fn set_pdf_metadata(

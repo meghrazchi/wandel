@@ -411,6 +411,50 @@ enum Commands {
         #[arg(long)]
         watermark_end: Option<f64>,
 
+        /// 35mm analog film halation / warm highlight bloom for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        halation: f32,
+
+        /// Horizontal RGB chromatic aberration lens fringe offset in pixels (0..=12)
+        #[arg(long, default_value_t = 0)]
+        chromatic_aberration: u32,
+
+        /// Video brightness adjustment (-1.0..=1.0, default 0.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        video_brightness: f32,
+
+        /// Video contrast multiplier (0.2..=2.0, default 1.0)
+        #[arg(long, default_value_t = 1.0)]
+        video_contrast: f32,
+
+        /// Video saturation multiplier (0.0..=3.0, default 1.0)
+        #[arg(long, default_value_t = 1.0)]
+        video_saturation: f32,
+
+        /// Atmospheric dehaze / haze removal for images (0..=100)
+        #[arg(long, default_value_t = 0.0)]
+        dehaze: f32,
+
+        /// Solid gallery mat border thickness in pixels around images (0..=400)
+        #[arg(long, default_value_t = 0)]
+        border_px: u32,
+
+        /// Solid gallery mat border hex color (e.g. #ffffff or #111111)
+        #[arg(long)]
+        border_hex: Option<String>,
+
+        /// Broadcast voice/audio dynamic range compressor (FFmpeg acompressor)
+        #[arg(long)]
+        compress_audio: bool,
+
+        /// Render video in monochrome grayscale (hue=s=0)
+        #[arg(long)]
+        video_grayscale: bool,
+
+        /// Gaussian blur sigma for B-roll/privacy video backgrounds (0.0..=20.0)
+        #[arg(long, default_value_t = 0.0)]
+        video_blur: f32,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -948,6 +992,38 @@ enum Commands {
         /// JPEG quality (30..=95, default 80)
         #[arg(short = 'q', long, default_value_t = 80)]
         quality: u8,
+    },
+
+    /// Losslessly stamp sequential legal/archival Bates numbers on every page of a PDF
+    PdfBates {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Prefix string (e.g. "DOC-" or "EXHIBIT-")
+        #[arg(long, default_value = "DOC-")]
+        prefix: String,
+        /// Starting sequence number (default 1)
+        #[arg(long, default_value_t = 1)]
+        start: u64,
+        /// Zero-padding digit width (1..=12, default 6)
+        #[arg(long, default_value_t = 6)]
+        digits: usize,
+    },
+
+    /// Losslessly stamp a PNG, SVG, WebP, or JPG logo/signature image onto every page of a PDF
+    PdfStampLogo {
+        input: PathBuf,
+        /// Path to logo or signature image (PNG, SVG, WebP, JPG)
+        #[arg(long)]
+        logo: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Logo width as percentage of page width (2..=95, default 18)
+        #[arg(long, default_value_t = 18.0)]
+        scale: f32,
+        /// Position: top-left, top-right, center, bottom-left, bottom-right
+        #[arg(long, default_value = "bottom-right")]
+        pos: String,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2159,6 +2235,54 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::PdfBates {
+            input,
+            output,
+            prefix,
+            start,
+            digits,
+        } => match wandel_core::bates_number_pdf(&input, &output, &prefix, start, digits) {
+            Ok((pages, bytes)) => println!(
+                "Bates-numbered {} PDF page(s) ({}{:0width$}..) -> {} ({:.1} KB)",
+                pages,
+                prefix,
+                start,
+                output.display(),
+                bytes as f64 / 1024.0,
+                width = digits.clamp(1, 12)
+            ),
+            Err(e) => {
+                eprintln!("PDF Bates numbering failed: {}", e);
+                std::process::exit(1);
+            }
+        },
+        Commands::PdfStampLogo {
+            input,
+            logo,
+            output,
+            scale,
+            pos,
+        } => {
+            let position = match pos.to_ascii_lowercase().as_str() {
+                "top-left" | "top_left" | "tl" => wandel_core::WatermarkPosition::TopLeft,
+                "top-right" | "top_right" | "tr" => wandel_core::WatermarkPosition::TopRight,
+                "center" | "c" => wandel_core::WatermarkPosition::Center,
+                "bottom-left" | "bottom_left" | "bl" => wandel_core::WatermarkPosition::BottomLeft,
+                _ => wandel_core::WatermarkPosition::BottomRight,
+            };
+            match wandel_core::stamp_pdf_image(&input, &logo, &output, scale, position) {
+                Ok((pages, bytes)) => println!(
+                    "Stamped logo onto {} PDF page(s) -> {} ({:.1} KB)",
+                    pages,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF logo stamping failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2300,6 +2424,17 @@ fn run() {
             audio_eq,
             watermark_start,
             watermark_end,
+            halation,
+            chromatic_aberration,
+            video_brightness,
+            video_contrast,
+            video_saturation,
+            dehaze,
+            border_px,
+            border_hex,
+            compress_audio,
+            video_grayscale,
+            video_blur,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2373,7 +2508,19 @@ fn run() {
                     }
                 };
             }
-            settings.image.caption_text = caption;
+            settings.image.caption_text = caption.clone();
+            settings.video.caption_text = caption;
+            settings.image.halation_strength = halation.clamp(0.0, 1.0);
+            settings.image.chromatic_aberration_px = chromatic_aberration.min(12);
+            settings.video.brightness = video_brightness.clamp(-1.0, 1.0);
+            settings.video.contrast = video_contrast.clamp(0.2, 2.0);
+            settings.video.saturation = video_saturation.clamp(0.0, 3.0);
+            settings.image.dehaze = dehaze.clamp(0.0, 100.0);
+            settings.image.border_px = border_px.min(400);
+            settings.image.border_hex = border_hex;
+            settings.video.audio_compress = compress_audio;
+            settings.video.video_grayscale = video_grayscale;
+            settings.video.video_blur = video_blur.clamp(0.0, 20.0);
             settings.image.grayscale = grayscale;
             settings.image.sharpen = sharpen;
             settings.image.blur_sigma = blur.clamp(0.0, 20.0);

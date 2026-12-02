@@ -764,6 +764,98 @@ export default function App() {
     }
   }, []);
 
+  const handleBatesPdf = useCallback(async (item: QueueItem) => {
+    const prefix = window.prompt(
+      "Bates number prefix (e.g. DOC- or EXHIBIT-):",
+      "DOC-"
+    );
+    if (prefix === null) return;
+    const startStr = window.prompt("Starting sequence number:", "1");
+    if (startStr === null) return;
+    const startNum = Math.max(0, Number.parseInt(startStr, 10) || 1);
+
+    const dest = await save({
+      title: "Save Bates-Numbered PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_bates.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Stamping lossless vector Bates numbers...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("bates_number_pdf", {
+        path: item.path,
+        outputPath: dest,
+        prefix,
+        startNum,
+        digits: 6,
+      });
+      setBatchSummary(
+        `Bates-numbered ${pages} page${pages === 1 ? "" : "s"} (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Bates numbering failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleStampPdfLogo = useCallback(async (item: QueueItem) => {
+    const selected = await open({
+      title: "Select Logo or Signature Image",
+      multiple: false,
+      filters: [
+        {
+          name: "Images",
+          extensions: ["png", "svg", "webp", "jpg", "jpeg"],
+        },
+      ],
+    });
+    if (!selected || Array.isArray(selected)) return;
+
+    const posInput = window.prompt(
+      "Placement (bottom_right, bottom_left, top_right, top_left, center):",
+      "bottom_right"
+    );
+    if (posInput === null) return;
+    const posNorm = posInput.trim().toLowerCase().replace(/-/g, "_");
+    const position =
+      posNorm === "top_left" ||
+      posNorm === "top_right" ||
+      posNorm === "center" ||
+      posNorm === "bottom_left" ||
+      posNorm === "bottom_right"
+        ? posNorm
+        : "bottom_right";
+
+    const scaleStr = window.prompt("Logo width (% of page width, 2 to 95):", "18");
+    if (scaleStr === null) return;
+    const scalePercent = Math.min(95, Math.max(2, Number.parseFloat(scaleStr) || 18));
+
+    const dest = await save({
+      title: "Save Stamped PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_stamped.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Losslessly stamping logo onto PDF...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("stamp_pdf_image", {
+        path: item.path,
+        logoPath: selected,
+        outputPath: dest,
+        scalePercent,
+        position,
+      });
+      setBatchSummary(
+        `Stamped logo onto ${pages} page${pages === 1 ? "" : "s"} (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF logo stamp failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -2600,6 +2692,8 @@ export default function App() {
               onPosterTilePdf={handlePosterTilePdf}
               onHeaderFooterPdf={handleHeaderFooterPdf}
               onGrayscalePdf={handleGrayscalePdf}
+              onBatesPdf={handleBatesPdf}
+              onStampPdfLogo={handleStampPdfLogo}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}
@@ -2754,6 +2848,7 @@ export default function App() {
           trimEndSecs={settings.video.trimEndSecs}
           videoWatermark={settings.video.watermark}
           videoTextWatermark={settings.video.textWatermark}
+          videoCaption={settings.video.captionText}
           watermarkStartSecs={settings.video.watermarkStartSecs}
           watermarkEndSecs={settings.video.watermarkEndSecs}
           onUpdateWatermarkPos={(kind, x, y) =>

@@ -240,6 +240,8 @@ pub fn run() {
             commands::tile_pdf_poster,
             commands::stamp_pdf_header_footer,
             commands::convert_pdf_grayscale,
+            commands::bates_number_pdf,
+            commands::stamp_pdf_image,
             commands::stitch_images,
             commands::set_pdf_metadata,
             commands::remove_blank_pdf_pages,

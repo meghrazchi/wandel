@@ -248,6 +248,11 @@ export interface ImageSettings {
   grainStrength?: number;
   hueShift?: number;
   splitTone?: [string, string, number] | null;
+  halationStrength?: number;
+  chromaticAberrationPx?: number;
+  dehaze?: number;
+  borderPx?: number;
+  borderHex?: string | null;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -306,6 +311,13 @@ export interface VideoSettings {
   videoVignette?: boolean;
   flipVertical?: boolean;
   audioEq?: AudioEqPreset;
+  captionText?: string | null;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  audioCompress?: boolean;
+  videoGrayscale?: boolean;
+  videoBlur?: number;
 }
 
 export interface DataUrlExport {
@@ -559,6 +571,11 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     grainStrength: 0,
     hueShift: 0,
     splitTone: null,
+    halationStrength: 0,
+    chromaticAberrationPx: 0,
+    dehaze: 0,
+    borderPx: 0,
+    borderHex: "#ffffff",
     backgroundHex: "#ffffff",
     watermark: null,
     textWatermark: null,
@@ -616,6 +633,13 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     videoVignette: false,
     flipVertical: false,
     audioEq: "none",
+    captionText: null,
+    brightness: 0,
+    contrast: 1,
+    saturation: 1,
+    audioCompress: false,
+    videoGrayscale: false,
+    videoBlur: 0,
   },
   pdf: {
     dpi: 150,
