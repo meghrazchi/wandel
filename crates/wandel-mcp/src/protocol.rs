@@ -205,6 +205,17 @@ pub fn tool_definitions() -> Value {
                     "highlights": { "type": "number", "minimum": -100, "maximum": 100, "default": 0, "description": "Highlight tone recovery (-100 to +100)." },
                     "clarity": { "type": "number", "minimum": -100, "maximum": 100, "default": 0, "description": "Midtone local contrast / clarity (-100 to +100)." },
                     "grainStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Analog monochrome film grain strength (0.0 to 1.0)." },
+                    "hueShift": { "type": "number", "minimum": -180.0, "maximum": 180.0, "default": 0.0, "description": "Hue rotation in degrees (-180 to +180)." },
+                    "splitTone": {
+                        "type": "object",
+                        "description": "Cinematic split-toning (shadowHex, highlightHex, optional strength 0.0..=1.0).",
+                        "properties": {
+                            "shadowHex": { "type": "string" },
+                            "highlightHex": { "type": "string" },
+                            "strength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.5 }
+                        },
+                        "required": ["shadowHex", "highlightHex"]
+                    },
                     "backgroundHex": { "type": "string", "description": "Hex fill color for transparent pixels when encoding to JPG/BMP (default #ffffff)." },
                     "filter": { "type": "string", "enum": ["none", "clarendon", "juno", "valencia", "gingham", "lark", "ludwig", "lofi", "xpro2", "sierra", "aden", "g6_brew", "smooth_retouch", "cozy", "super8", "s5_tonal", "manga", "time_warp", "sepia", "warm", "cool", "vintage", "bw", "invert"] },
                     "filterIntensity": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 1.0, "description": "Filter blend strength from 0.0 (original) to 1.0 (full effect)." },
@@ -270,6 +281,7 @@ pub fn tool_definitions() -> Value {
                     "autoCropBlack": { "type": "boolean", "default": false, "description": "Automatically detect and crop black letterbox/pillarbox bars via FFmpeg cropdetect." },
                     "audioPitchSemitones": { "type": "number", "minimum": -12.0, "maximum": 12.0, "default": 0.0, "description": "Speed-independent audio pitch shift in semitones (-12 to +12)." },
                     "videoVignette": { "type": "boolean", "default": false, "description": "Apply subtle cinematic dark vignette to video." },
+                    "audioEq": { "type": "string", "enum": ["none", "podcast", "bass_boost", "treble_boost", "telephone"], "default": "none", "description": "One-click studio audio EQ curve." },
                     "pdfDpi": { "type": "integer", "minimum": 72, "maximum": 300, "default": 150, "description": "Rasterization DPI when converting PDF pages to images." },
                     "pdfPageRange": { "type": "string", "description": "1-based page range when converting PDF pages to images (e.g. '1-3,5')." },
                     "bundleZip": { "type": "boolean", "default": false },
@@ -357,7 +369,8 @@ pub fn tool_definitions() -> Value {
                             "booklet",
                             "normalize_size",
                             "poster_tile",
-                            "header_footer"
+                            "header_footer",
+                            "grayscale"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },

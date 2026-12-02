@@ -681,6 +681,19 @@ where
     if let Some(gr) = args.get("grainStrength").and_then(|v| v.as_f64()) {
         settings.image.grain_strength = (gr as f32).clamp(0.0, 1.0);
     }
+    if let Some(hue) = args.get("hueShift").and_then(|v| v.as_f64()) {
+        settings.image.hue_shift = (hue as f32).clamp(-180.0, 180.0);
+    }
+    if let Some(st) = args.get("splitTone").and_then(|v| v.as_object()) {
+        if let (Some(sh), Some(hi)) = (
+            st.get("shadowHex").and_then(|v| v.as_str()),
+            st.get("highlightHex").and_then(|v| v.as_str()),
+        ) {
+            let strength = st.get("strength").and_then(|v| v.as_f64()).unwrap_or(0.5) as f32;
+            settings.image.split_tone =
+                Some((sh.to_string(), hi.to_string(), strength.clamp(0.0, 1.0)));
+        }
+    }
     if let Some(bg) = str_arg(args, "backgroundHex") {
         settings.image.background_hex = Some(bg.to_string());
     }
@@ -841,6 +854,19 @@ where
     }
     if let Some(v) = args.get("videoVignette").and_then(|v| v.as_bool()) {
         settings.video.video_vignette = v;
+    }
+    if let Some(v) = args.get("flipV").and_then(|v| v.as_bool()) {
+        settings.video.flip_vertical = v;
+    }
+    if let Some(eq) = str_arg(args, "audioEq") {
+        settings.video.audio_eq = match eq {
+            "none" => wandel_core::AudioEqPreset::None,
+            "podcast" => wandel_core::AudioEqPreset::Podcast,
+            "bass_boost" | "bass" => wandel_core::AudioEqPreset::BassBoost,
+            "treble_boost" | "treble" => wandel_core::AudioEqPreset::TrebleBoost,
+            "telephone" | "phone" => wandel_core::AudioEqPreset::Telephone,
+            other => return ToolCallOutcome::err(format!("Unknown audioEq '{}'", other)),
+        };
     }
     if let Some(v) = args.get("normalizeAudio").and_then(|v| v.as_bool()) {
         settings.video.normalize_loudness = v;
@@ -1471,6 +1497,18 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::stamp_pdf_header_footer(&input, &output, header, footer)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "grayscale" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for grayscale");
+            };
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
+            let q = args.get("quality").and_then(|v| v.as_u64()).unwrap_or(80) as u8;
+            wandel_core::convert_pdf_grayscale(&input, &output, dpi, q)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes, "dpi": dpi, "quality": q })
                 })
                 .map_err(|e| e.to_string())
         }

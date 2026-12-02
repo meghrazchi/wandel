@@ -239,6 +239,7 @@ pub fn run() {
             commands::normalize_pdf_pages,
             commands::tile_pdf_poster,
             commands::stamp_pdf_header_footer,
+            commands::convert_pdf_grayscale,
             commands::stitch_images,
             commands::set_pdf_metadata,
             commands::remove_blank_pdf_pages,

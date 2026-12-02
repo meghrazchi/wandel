@@ -731,6 +731,14 @@ pub fn apply_post_decode_pipeline(
     if settings.clarity.abs() > 0.5 {
         processed = apply_clarity(processed, settings.clarity.clamp(-100.0, 100.0));
     }
+    if settings.hue_shift.abs() > 0.5 {
+        processed = apply_hue_shift(processed, settings.hue_shift.clamp(-180.0, 180.0));
+    }
+    if let Some((ref sh_hex, ref hi_hex, strength)) = settings.split_tone {
+        if strength > 0.01 {
+            processed = apply_split_tone(processed, sh_hex, hi_hex, strength.clamp(0.0, 1.0));
+        }
+    }
     if settings.grain_strength > 0.01 {
         processed = apply_film_grain(processed, settings.grain_strength.clamp(0.0, 1.0));
     }
@@ -1806,6 +1814,109 @@ fn apply_clarity(img: DynamicImage, clarity: f32) -> DynamicImage {
                 px[c] = (orig + (orig - low) * k).round().clamp(0.0, 255.0) as u8;
             }
         });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+/// Rotates pixel hues by `degrees` (`-180.0..=180.0`) in HSL space across CPU cores.
+fn apply_hue_shift(img: DynamicImage, degrees: f32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let shift = degrees / 360.0;
+    let mut rgba = img.into_rgba8();
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        let r = px[0] as f32 / 255.0;
+        let g = px[1] as f32 / 255.0;
+        let b = px[2] as f32 / 255.0;
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let d = max - min;
+        if d <= 1e-5 {
+            return;
+        }
+        let l = (max + min) * 0.5;
+        let s = if l > 0.5 {
+            d / (2.0 - max - min)
+        } else {
+            d / (max + min)
+        };
+        let mut h = if (max - r).abs() <= 1e-6 {
+            (g - b) / d + if g < b { 6.0 } else { 0.0 }
+        } else if (max - g).abs() <= 1e-6 {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        h = (h / 6.0 + shift).rem_euclid(1.0);
+
+        let hue_to_rgb = |p: f32, q: f32, mut t: f32| -> f32 {
+            if t < 0.0 {
+                t += 1.0;
+            }
+            if t > 1.0 {
+                t -= 1.0;
+            }
+            if t < 1.0 / 6.0 {
+                p + (q - p) * 6.0 * t
+            } else if t < 0.5 {
+                q
+            } else if t < 2.0 / 3.0 {
+                p + (q - p) * (2.0 / 3.0 - t) * 6.0
+            } else {
+                p
+            }
+        };
+
+        let q = if l < 0.5 {
+            l * (1.0 + s)
+        } else {
+            l + s - l * s
+        };
+        let p = 2.0 * l - q;
+        px[0] = (hue_to_rgb(p, q, h + 1.0 / 3.0) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[1] = (hue_to_rgb(p, q, h) * 255.0).round().clamp(0.0, 255.0) as u8;
+        px[2] = (hue_to_rgb(p, q, h - 1.0 / 3.0) * 255.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+    });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+/// Applies cinematic split-toning by tinting shadows toward `shadow_hex` and highlights toward
+/// `highlight_hex` with overall blend `strength` (`0.0..=1.0`).
+fn apply_split_tone(
+    img: DynamicImage,
+    shadow_hex: &str,
+    highlight_hex: &str,
+    strength: f32,
+) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let [sr, sg, sb] = parse_hex_rgb(shadow_hex);
+    let [hr, hg, hb] = parse_hex_rgb(highlight_hex);
+    let k = strength.clamp(0.0, 1.0) * 0.55;
+
+    let mut rgba = img.into_rgba8();
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        let r = px[0] as f32;
+        let g = px[1] as f32;
+        let b = px[2] as f32;
+        let luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+        let sh_w = (1.0 - luma) * (1.0 - luma) * k;
+        let hi_w = luma * luma * k;
+        let base_w = (1.0 - sh_w - hi_w).max(0.0);
+
+        px[0] = (r * base_w + sr as f32 * sh_w + hr as f32 * hi_w)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[1] = (g * base_w + sg as f32 * sh_w + hg as f32 * hi_w)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[2] = (b * base_w + sb as f32 * sh_w + hb as f32 * hi_w)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+    });
     DynamicImage::ImageRgba8(rgba)
 }
 

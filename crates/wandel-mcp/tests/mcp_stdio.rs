@@ -549,12 +549,15 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "highlights",
         "clarity",
         "grainStrength",
+        "hueShift",
+        "splitTone",
         "stabilize",
         "reframeCrop",
         "videoFade",
         "autoCropBlack",
         "audioPitchSemitones",
         "videoVignette",
+        "audioEq",
         "replaceBgImage",
     ] {
         assert!(
@@ -584,6 +587,10 @@ fn v35_mcp_full_engine_parity_and_schema() {
     assert!(
         pdf_actions.iter().any(|v| v == "header_footer"),
         "Missing 'header_footer' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "grayscale"),
+        "Missing 'grayscale' action in wandel_pdf_ops"
     );
     for key in [
         "plan",

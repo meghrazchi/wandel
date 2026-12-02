@@ -3475,3 +3475,112 @@ fn v44_clarity_film_grain_and_pdf_header_footer() {
     let (hf_count, _, _, _) = inspect_pdf(&hf_pdf);
     assert_eq!(hf_count, Some(2));
 }
+
+#[test]
+fn v45_hue_split_tone_audio_eq_and_grayscale_pdf() {
+    use image::Rgb;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        convert_pdf_grayscale, inspect_pdf, merge_images_to_pdf, AudioEqPreset, PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Hue shift +120 deg rotates pure red (240, 20, 20) -> pure green (~20, ~240, ~20)
+    let red_src = dir.path().join("red.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(24, 24, Rgba([240, 20, 20, 255])))
+        .save(&red_src)
+        .unwrap();
+
+    let hue_out = dir.path().join("hue120.png");
+    convert_image(
+        &red_src,
+        &hue_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            hue_shift: 120.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let hue_px = image::open(&hue_out)
+        .unwrap()
+        .to_rgba8()
+        .get_pixel(12, 12)
+        .0;
+    assert!(
+        hue_px[1] > 210 && hue_px[0] < 45 && hue_px[2] < 45,
+        "Expected green after +120 hue shift, got {:?}",
+        hue_px
+    );
+
+    // 2. Split-toning: dark shadows tinted blue (#0040ff), bright highlights tinted amber (#ffaa00)
+    let split_src = dir.path().join("split_src.png");
+    let buf = ImageBuffer::from_fn(40, 20, |x, _| {
+        if x < 20 {
+            Rgba([30, 30, 30, 255])
+        } else {
+            Rgba([225, 225, 225, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(buf).save(&split_src).unwrap();
+
+    let split_out = dir.path().join("split_out.png");
+    convert_image(
+        &split_src,
+        &split_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            split_tone: Some(("#0040ff".into(), "#ffaa00".into(), 0.8)),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let sp_img = image::open(&split_out).unwrap().to_rgba8();
+    let shadow_px = sp_img.get_pixel(10, 10).0;
+    let high_px = sp_img.get_pixel(30, 10).0;
+    assert!(
+        shadow_px[2] > shadow_px[0] + 40,
+        "Expected blue shadow tint, got {:?}",
+        shadow_px
+    );
+    assert!(
+        high_px[0] > high_px[2] + 40,
+        "Expected warm amber highlight tint, got {:?}",
+        high_px
+    );
+
+    // 3. Audio EQ preset filter strings
+    assert!(AudioEqPreset::None.ffmpeg_filter().is_none());
+    assert!(AudioEqPreset::Podcast.ffmpeg_filter().is_some());
+    assert!(AudioEqPreset::BassBoost.ffmpeg_filter().is_some());
+    assert!(AudioEqPreset::Telephone.ffmpeg_filter().is_some());
+
+    // 4. Pure-Rust DeviceGray print-saver PDF
+    let p1 = dir.path().join("c1.png");
+    let p2 = dir.path().join("c2.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([220, 60, 80])))
+        .save(&p1)
+        .unwrap();
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([40, 180, 110])))
+        .save(&p2)
+        .unwrap();
+    let color_pdf = dir.path().join("color.pdf");
+    merge_images_to_pdf(
+        &[p1, p2],
+        &color_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let gray_pdf = dir.path().join("gray.pdf");
+    let (pages, bytes) = convert_pdf_grayscale(&color_pdf, &gray_pdf, 96, 80).unwrap();
+    assert_eq!(pages, 2);
+    assert!(bytes > 0);
+    let (gray_count, _, _, _) = inspect_pdf(&gray_pdf);
+    assert_eq!(gray_count, Some(2));
+}

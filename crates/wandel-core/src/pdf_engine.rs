@@ -2403,6 +2403,134 @@ pub fn stamp_pdf_header_footer(
     Ok((total, size))
 }
 
+/// Converts every page of a PDF to crisp true 8-bit `DeviceGray` (monochrome print-saver)
+/// in parallel via `hayro` + `rayon` + `pdf-writer`, dramatically shrinking color PDFs.
+/// Returns `(page_count, output_bytes)`.
+pub fn convert_pdf_grayscale(
+    input: &Path,
+    output: &Path,
+    dpi: u16,
+    quality: u8,
+) -> Result<(usize, u64)> {
+    use hayro::hayro_interpret::InterpreterSettings;
+    use hayro::hayro_syntax::Pdf as HayroPdf;
+    use hayro::vello_cpu::color::palette::css::WHITE;
+    use hayro::{PixmapSettings, RenderCache, RenderSettings};
+    use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref};
+    use rayon::prelude::*;
+
+    let bytes = Arc::new(std::fs::read(input)?);
+    let pdf = HayroPdf::new(Arc::clone(&bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let total_pages = pdf.pages().len();
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("PDF contains no pages".into()));
+    }
+
+    let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
+    let q = quality.clamp(30, 95);
+
+    let pages: Result<Vec<PreparedPdfPage>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
+                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+            let page = thread_pdf
+                .pages()
+                .get(idx)
+                .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            );
+            let gray = pixmap_to_dynamic_image(pixmap)?.to_luma8();
+            let (w, h) = gray.dimensions();
+
+            let mut jpeg_bytes = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, q);
+            enc.set_progressive(false);
+            enc.encode(
+                gray.as_raw(),
+                w as u16,
+                h as u16,
+                jpeg_encoder::ColorType::Luma,
+            )
+            .map_err(|e| WandelError::ImageEncode(format!("Grayscale PDF JPEG error: {}", e)))?;
+
+            Ok(PreparedPdfPage {
+                jpeg_bytes,
+                width_px: w,
+                height_px: h,
+            })
+        })
+        .collect();
+    let pages = pages?;
+    let count = pages.len();
+
+    let mut out_pdf = Pdf::new();
+    let catalog_id = Ref::new(1);
+    let page_tree_id = Ref::new(2);
+    let mut next_id = 3i32;
+    let mut page_ids = Vec::with_capacity(count);
+    let mut page_triples = Vec::with_capacity(count);
+
+    for _ in &pages {
+        let p_id = Ref::new(next_id);
+        let img_id = Ref::new(next_id + 1);
+        let content_id = Ref::new(next_id + 2);
+        next_id += 3;
+        page_ids.push(p_id);
+        page_triples.push((p_id, img_id, content_id));
+    }
+
+    out_pdf.catalog(catalog_id).pages(page_tree_id);
+    out_pdf
+        .pages(page_tree_id)
+        .kids(page_ids.iter().copied())
+        .count(page_ids.len() as i32);
+
+    for (pg, (page_id, img_id, content_id)) in pages.iter().zip(page_triples) {
+        let w = (pg.width_px as f32) / scale;
+        let h = (pg.height_px as f32) / scale;
+        let mut page = out_pdf.page(page_id);
+        page.media_box(Rect::new(0.0, 0.0, w, h));
+        page.parent(page_tree_id);
+        page.contents(content_id);
+        page.resources().x_objects().pair(Name(b"Im0"), img_id);
+        page.finish();
+
+        let mut img_xobj = out_pdf.image_xobject(img_id, &pg.jpeg_bytes);
+        img_xobj.filter(Filter::DctDecode);
+        img_xobj.width(pg.width_px as i32);
+        img_xobj.height(pg.height_px as i32);
+        img_xobj.color_space().device_gray();
+        img_xobj.bits_per_component(8);
+        img_xobj.finish();
+
+        let mut content = Content::new();
+        content.save_state();
+        content.transform([w, 0.0, 0.0, h, 0.0, 0.0]);
+        content.x_object(Name(b"Im0"));
+        content.restore_state();
+        out_pdf.stream(content_id, &content.finish());
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let final_bytes = out_pdf.finish();
+    std::fs::write(output, &final_bytes)?;
+    Ok((count, final_bytes.len() as u64))
+}
+
 /// Losslessly sets document properties (`/Title`, `/Author`, `/Subject`, `/Keywords`) in a PDF's
 /// `/Info` dictionary without altering or re-encoding any page content.
 pub fn set_pdf_metadata(

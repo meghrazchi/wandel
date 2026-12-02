@@ -29,6 +29,7 @@ import {
 import {
   AUDIO_OUTPUT_FORMATS,
   AspectCrop,
+  AudioEqPreset,
   AudioFormat,
   ConversionSettings,
   CustomPreset,
@@ -201,6 +202,8 @@ export function SettingsPanel({
     ((img.highlights ?? 0) !== 0 ? 1 : 0) +
     ((img.clarity ?? 0) !== 0 ? 1 : 0) +
     ((img.grainStrength ?? 0) > 0 ? 1 : 0) +
+    ((img.hueShift ?? 0) !== 0 ? 1 : 0) +
+    (img.splitTone ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -228,6 +231,7 @@ export function SettingsPanel({
     (vid.aspectReframe !== "none" ? 1 : 0) +
     (vid.rotate > 0 ? 1 : 0) +
     (vid.flipHorizontal ? 1 : 0) +
+    (vid.flipVertical ? 1 : 0) +
     (vid.deinterlace ? 1 : 0) +
     (vid.videoSharpen ? 1 : 0) +
     (vid.stabilize ? 1 : 0) +
@@ -244,6 +248,7 @@ export function SettingsPanel({
     (vid.trimSilence ? 1 : 0) +
     (vid.audioGainDb !== 0 ? 1 : 0) +
     ((vid.audioPitchSemitones ?? 0) !== 0 ? 1 : 0) +
+    (vid.audioEq && vid.audioEq !== "none" ? 1 : 0) +
     (vid.fadeInSecs != null ? 1 : 0) +
     (vid.fadeOutSecs != null ? 1 : 0) +
     (vid.subtitlePath ? 1 : 0) +
@@ -307,6 +312,9 @@ export function SettingsPanel({
             : []),
           ...(img.duotone
             ? [{ label: "Duotone", clear: () => updateImage({ duotone: null }) }]
+            : []),
+          ...(img.splitTone
+            ? [{ label: "Split-Tone", clear: () => updateImage({ splitTone: null }) }]
             : []),
         ]
       : [
@@ -1006,6 +1014,42 @@ export function SettingsPanel({
                 })}
               </div>
 
+              <div className="mb-1 text-[10px] font-semibold text-zinc-500">
+                Split-Toning (Shadows / Highlights)
+              </div>
+              <div className="mb-2.5 grid grid-cols-5 gap-1">
+                {(
+                  [
+                    { label: "Off", val: null },
+                    { label: "Teal/Org", val: ["#0ea5e9", "#f59e0b", 0.55] as [string, string, number] },
+                    { label: "Indigo", val: ["#312e81", "#fbbf24", 0.5] as [string, string, number] },
+                    { label: "Rose/Mnt", val: ["#be123c", "#34d399", 0.5] as [string, string, number] },
+                    { label: "Cyber", val: ["#0284c7", "#ec4899", 0.6] as [string, string, number] },
+                  ] as const
+                ).map((st) => {
+                  const isActive =
+                    (st.val === null && !img.splitTone) ||
+                    (st.val !== null &&
+                      img.splitTone?.[0] === st.val[0] &&
+                      img.splitTone?.[1] === st.val[1]);
+                  return (
+                    <button
+                      key={st.label}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => updateImage({ splitTone: st.val })}
+                      className={`rounded-md py-1 text-[10px] font-semibold transition cursor-pointer ${
+                        isActive
+                          ? "bg-indigo-600 text-white"
+                          : "border border-zinc-200 bg-white text-zinc-600 hover:border-indigo-400 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <FilterGallery
                 activeFilter={img.filterPreset}
                 intensity={img.filterIntensity ?? 1}
@@ -1032,6 +1076,7 @@ export function SettingsPanel({
                 { label: "Shadows", min: -100, max: 100, step: 1, val: img.shadows ?? 0, set: (v: number) => updateImage({ shadows: v }), disp: `${img.shadows ?? 0}` },
                 { label: "Highlights", min: -100, max: 100, step: 1, val: img.highlights ?? 0, set: (v: number) => updateImage({ highlights: v }), disp: `${img.highlights ?? 0}` },
                 { label: "Clarity", min: -100, max: 100, step: 1, val: img.clarity ?? 0, set: (v: number) => updateImage({ clarity: v }), disp: `${img.clarity ?? 0}` },
+                { label: "Hue", min: -180, max: 180, step: 1, val: img.hueShift ?? 0, set: (v: number) => updateImage({ hueShift: v }), disp: `${img.hueShift ?? 0}°` },
                 { label: "Film Grain", min: 0, max: 100, step: 1, val: Math.round((img.grainStrength ?? 0) * 100), set: (v: number) => updateImage({ grainStrength: v / 100 }), disp: `${Math.round((img.grainStrength ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
@@ -1709,6 +1754,21 @@ export function SettingsPanel({
                     type="button"
                     disabled={disabled}
                     onClick={() =>
+                      updateVideo({ flipVertical: !vid.flipVertical })
+                    }
+                    className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer ${
+                      vid.flipVertical
+                        ? "border-indigo-500 bg-indigo-600 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                    }`}
+                  >
+                    <FlipVertical2 className="h-3 w-3" />
+                    Flip V
+                  </button>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() =>
                       updateVideo({ deinterlace: !vid.deinterlace })
                     }
                     className={`rounded-lg border py-1.5 text-[11px] font-semibold cursor-pointer ${
@@ -2033,6 +2093,36 @@ export function SettingsPanel({
                   {(vid.audioPitchSemitones ?? 0) > 0 ? "+" : ""}
                   {vid.audioPitchSemitones ?? 0}
                 </span>
+              </div>
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold text-zinc-500">
+                  Audio EQ Preset
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {(
+                    [
+                      { id: "none", label: "Flat" },
+                      { id: "podcast", label: "Podcast" },
+                      { id: "bass_boost", label: "Bass+" },
+                      { id: "treble_boost", label: "Treble+" },
+                      { id: "telephone", label: "Phone" },
+                    ] as { id: AudioEqPreset; label: string }[]
+                  ).map((eq) => (
+                    <button
+                      key={eq.id}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => updateVideo({ audioEq: eq.id })}
+                      className={`rounded-md py-1 text-[10px] font-semibold cursor-pointer ${
+                        (vid.audioEq ?? "none") === eq.id
+                          ? "bg-indigo-600 text-white"
+                          : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                      }`}
+                    >
+                      {eq.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               {vid.target.kind === "audio" && (
                 <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">

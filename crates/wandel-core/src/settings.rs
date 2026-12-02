@@ -67,6 +67,35 @@ pub enum FrameGradient {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum AudioEqPreset {
+    #[default]
+    None,
+    Podcast,
+    BassBoost,
+    TrebleBoost,
+    Telephone,
+}
+
+impl AudioEqPreset {
+    pub fn ffmpeg_filter(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Podcast => Some(
+                "highpass=f=85,equalizer=f=200:t=q:w=1:g=-2,equalizer=f=3200:t=q:w=1.2:g=3.5,lowpass=f=14000",
+            ),
+            Self::BassBoost => Some(
+                "equalizer=f=90:t=q:w=1:g=6,equalizer=f=200:t=q:w=1.2:g=2.5",
+            ),
+            Self::TrebleBoost => Some(
+                "equalizer=f=6000:t=q:w=1:g=4.5,equalizer=f=12000:t=q:w=1.2:g=3",
+            ),
+            Self::Telephone => Some("highpass=f=350,lowpass=f=3200"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum VideoColorFilter {
     #[default]
     None,
@@ -501,6 +530,12 @@ pub struct ImageSettings {
     /// Analog monochrome film grain strength (0.0..=1.0)
     #[serde(default)]
     pub grain_strength: f32,
+    /// Hue rotation in degrees (-180.0..=180.0)
+    #[serde(default)]
+    pub hue_shift: f32,
+    /// Optional split-toning `(shadow_hex, highlight_hex, strength 0.0..=1.0)`
+    #[serde(default)]
+    pub split_tone: Option<(String, String, f32)>,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -593,6 +628,8 @@ impl Default for ImageSettings {
             highlights: 0.0,
             clarity: 0.0,
             grain_strength: 0.0,
+            hue_shift: 0.0,
+            split_tone: None,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -711,6 +748,12 @@ pub struct VideoSettings {
     /// Apply subtle cinematic dark vignette to video (`vignette=PI/4`)
     #[serde(default)]
     pub video_vignette: bool,
+    /// Flip video vertically (`vflip`)
+    #[serde(default)]
+    pub flip_vertical: bool,
+    /// One-click studio audio EQ curve (podcast, bass_boost, treble_boost, telephone)
+    #[serde(default)]
+    pub audio_eq: AudioEqPreset,
 }
 
 fn default_speed() -> f32 {
@@ -760,6 +803,8 @@ impl Default for VideoSettings {
             auto_crop_black: false,
             audio_pitch_semitones: 0.0,
             video_vignette: false,
+            flip_vertical: false,
+            audio_eq: AudioEqPreset::None,
         }
     }
 }

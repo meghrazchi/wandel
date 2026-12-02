@@ -618,6 +618,9 @@ fn build_ffmpeg_args(
             if settings.denoise_audio {
                 afilters.push("highpass=f=80,lowpass=f=12000,afftdn=nf=-25".to_string());
             }
+            if let Some(eq_f) = settings.audio_eq.ffmpeg_filter() {
+                afilters.push(eq_f.to_string());
+            }
             let speed = settings.speed.clamp(0.25, 4.0);
             if (speed - 1.0).abs() > 0.01 {
                 let mut rem = speed;
@@ -741,6 +744,9 @@ fn build_ffmpeg_args(
             }
             if settings.flip_horizontal {
                 vfilters.push("hflip".into());
+            }
+            if settings.flip_vertical {
+                vfilters.push("vflip".into());
             }
             if let Some(fps) = settings.max_fps.filter(|&f| f > 0) {
                 vfilters.push(format!("fps={}", fps));
@@ -912,6 +918,9 @@ fn build_ffmpeg_args(
                     let mut afilters = Vec::new();
                     if settings.denoise_audio {
                         afilters.push("highpass=f=80,lowpass=f=12000,afftdn=nf=-25".to_string());
+                    }
+                    if let Some(eq_f) = settings.audio_eq.ffmpeg_filter() {
+                        afilters.push(eq_f.to_string());
                     }
                     if settings.playback_mode == VideoPlaybackMode::Reverse {
                         afilters.push("areverse".to_string());

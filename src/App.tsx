@@ -739,6 +739,31 @@ export default function App() {
     }
   }, []);
 
+  const handleGrayscalePdf = useCallback(async (item: QueueItem) => {
+    const dest = await save({
+      title: "Save Grayscale Print-Saver PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_gray.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Converting PDF to 8-bit DeviceGray print-saver...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("convert_pdf_grayscale", {
+        path: item.path,
+        outputPath: dest,
+        dpi: 150,
+        quality: 80,
+      });
+      setBatchSummary(
+        `Saved Grayscale PDF (${pages} page${pages === 1 ? "" : "s"}, ${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Grayscale PDF failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -2574,6 +2599,7 @@ export default function App() {
               onNormalizePdf={handleNormalizePdf}
               onPosterTilePdf={handlePosterTilePdf}
               onHeaderFooterPdf={handleHeaderFooterPdf}
+              onGrayscalePdf={handleGrayscalePdf}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}

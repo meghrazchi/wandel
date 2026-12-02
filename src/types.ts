@@ -189,6 +189,13 @@ export interface DuplicateGroup {
 
 export type FrameStyle = "plain" | "browser_light" | "browser_dark" | "polaroid";
 
+export type AudioEqPreset =
+  | "none"
+  | "podcast"
+  | "bass_boost"
+  | "treble_boost"
+  | "telephone";
+
 export type VideoColorFilter =
   | "none"
   | "cinematic"
@@ -239,6 +246,8 @@ export interface ImageSettings {
   highlights?: number;
   clarity?: number;
   grainStrength?: number;
+  hueShift?: number;
+  splitTone?: [string, string, number] | null;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -292,6 +301,8 @@ export interface VideoSettings {
   autoCropBlack?: boolean;
   audioPitchSemitones?: number;
   videoVignette?: boolean;
+  flipVertical?: boolean;
+  audioEq?: AudioEqPreset;
 }
 
 export interface DataUrlExport {
@@ -543,6 +554,8 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     highlights: 0,
     clarity: 0,
     grainStrength: 0,
+    hueShift: 0,
+    splitTone: null,
     backgroundHex: "#ffffff",
     watermark: null,
     textWatermark: null,
@@ -595,6 +608,8 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     autoCropBlack: false,
     audioPitchSemitones: 0,
     videoVignette: false,
+    flipVertical: false,
+    audioEq: "none",
   },
   pdf: {
     dpi: 150,

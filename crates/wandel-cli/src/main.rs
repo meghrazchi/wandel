@@ -391,6 +391,18 @@ enum Commands {
         #[arg(long)]
         video_vignette: bool,
 
+        /// Hue rotation in degrees for images (-180.0..=180.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        hue: f32,
+
+        /// Split-toning as shadow_hex,highlight_hex[,strength] (e.g. #0ea5e9,#f59e0b,0.5)
+        #[arg(long)]
+        split_tone: Option<String>,
+
+        /// Studio audio EQ preset (podcast, bass_boost, treble_boost, telephone)
+        #[arg(long)]
+        audio_eq: Option<String>,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -915,6 +927,19 @@ enum Commands {
         /// Optional bottom footer text (supports {n} and {total})
         #[arg(long)]
         footer: Option<String>,
+    },
+
+    /// Convert a color PDF into a crisp, smaller true 8-bit DeviceGray print-saver PDF
+    PdfGrayscale {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Rasterization DPI (72..=240, default 150)
+        #[arg(long, default_value_t = 150)]
+        dpi: u16,
+        /// JPEG quality (30..=95, default 80)
+        #[arg(short = 'q', long, default_value_t = 80)]
+        quality: u8,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2109,6 +2134,23 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::PdfGrayscale {
+            input,
+            output,
+            dpi,
+            quality,
+        } => match wandel_core::convert_pdf_grayscale(&input, &output, dpi, quality) {
+            Ok((pages, bytes)) => println!(
+                "Converted {} PDF page(s) to DeviceGray -> {} ({:.1} KB)",
+                pages,
+                output.display(),
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF grayscale conversion failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2245,6 +2287,9 @@ fn run() {
             grain,
             pitch,
             video_vignette,
+            hue,
+            split_tone,
+            audio_eq,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2334,12 +2379,42 @@ fn run() {
             settings.image.highlights = highlights.clamp(-100.0, 100.0);
             settings.image.clarity = clarity.clamp(-100.0, 100.0);
             settings.image.grain_strength = grain.clamp(0.0, 1.0);
+            settings.image.hue_shift = hue.clamp(-180.0, 180.0);
+            if let Some(st) = split_tone.as_deref() {
+                let parts: Vec<&str> = st.split(',').map(str::trim).collect();
+                if parts.len() >= 2 {
+                    let strength = parts
+                        .get(2)
+                        .and_then(|s| s.parse::<f32>().ok())
+                        .unwrap_or(0.5)
+                        .clamp(0.0, 1.0);
+                    settings.image.split_tone =
+                        Some((parts[0].to_string(), parts[1].to_string(), strength));
+                }
+            }
+            settings.video.flip_vertical = flip_v;
             settings.video.stabilize = stabilize;
             settings.video.reframe_crop = reframe_crop;
             settings.video.video_fade = video_fade;
             settings.video.auto_crop_black = auto_crop_black;
             settings.video.audio_pitch_semitones = pitch.clamp(-12.0, 12.0);
             settings.video.video_vignette = video_vignette;
+            if let Some(eq) = audio_eq.as_deref() {
+                settings.video.audio_eq = match eq.to_ascii_lowercase().as_str() {
+                    "none" => wandel_core::AudioEqPreset::None,
+                    "podcast" => wandel_core::AudioEqPreset::Podcast,
+                    "bass_boost" | "bass" => wandel_core::AudioEqPreset::BassBoost,
+                    "treble_boost" | "treble" => wandel_core::AudioEqPreset::TrebleBoost,
+                    "telephone" | "phone" => wandel_core::AudioEqPreset::Telephone,
+                    other => {
+                        eprintln!(
+                            "Unknown --audio-eq '{}'. Use: podcast, bass_boost, treble_boost, or telephone.",
+                            other
+                        );
+                        std::process::exit(1);
+                    }
+                };
+            }
             settings.image.corner_radius_percent = corner_radius.clamp(0.0, 50.0);
             if let Some(bg) = bg_hex {
                 settings.image.background_hex = Some(bg);

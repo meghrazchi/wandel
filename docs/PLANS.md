@@ -43,6 +43,7 @@ This document tracks Wandel's completed milestones from `v1.0.0` through `v2.2.0
 | **v4.2 (`v42`)** | Pure-Rust White Balance (`temperature` & `tint`) sliders + live **Luma / RGB** 64-bin channel histogram toggle in `PreviewModal`, Handheld Video Stabilization (`deshake`) & Full-Frame Center-Crop Video Reframing (`--reframe-crop`), and Pure-Rust PDF Page Size Normalizer to uniform A4 / US Letter (`wandel pdf-normalize` / MCP `normalize_size` / UI). |
 | **v4.3 (`v43`)** | Pro Tone Recovery (`exposure` EV, `shadows` & `highlights` luminance-weighted recovery across Core/UI/CLI/MCP), Video Smooth Fade-In/Fade-Out (`--video-fade`) & Automatic Black-Bar Crop (`--auto-crop-black` via FFmpeg `cropdetect`), and Pure-Rust PDF Poster Tiler (`2x2` / `3x3` printable wall posters via `wandel pdf-poster` / MCP `poster_tile` / UI). |
 | **v4.4 (`v44`)** | Pure-Rust Analog Film Grain (`--grain`) & Midtone Clarity (`--clarity`), Lossless Vector PDF Header & Footer Stamping with `{n}`/`{total}` tokens (`wandel pdf-header-footer` / MCP `header_footer` / UI), and Speed-Independent Audio Pitch Shift (`--pitch` semitones) + Video Cinematic Vignette (`--video-vignette`). |
+| **v4.5 (`v45`)** | Pure-Rust HSL Hue Shift (`--hue`) & Cinematic Split-Toning (`--split-tone` shadow/highlight color tinting), True 8-Bit `DeviceGray` Print-Saver PDF Converter (`wandel pdf-grayscale` / MCP `grayscale` / UI), and One-Click Studio Audio EQ Presets (`podcast`, `bass_boost`, `treble_boost`, `telephone`) + Video Vertical Flip (`vflip`). |
 
 ---
 
