@@ -216,6 +216,19 @@ pub fn tool_definitions() -> Value {
                     "colorSplashHue": { "type": "number", "minimum": 0.0, "maximum": 360.0, "description": "Optional selective color splash target hue in degrees (0 to 360); desaturates all other hues." },
                     "colorSplashTolerance": { "type": "number", "minimum": 5.0, "maximum": 90.0, "default": 28.0, "description": "Hue tolerance window in degrees (5 to 90) for colorSplashHue." },
                     "posterizeLevels": { "type": "integer", "minimum": 0, "maximum": 16, "default": 0, "description": "Posterize bit-depth quantization levels (0 = off, 2 to 16)." },
+                    "ortonGlow": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Orton dreamy photographic glow strength (0.0 to 1.0)." },
+                    "sketchStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Charcoal ink edge-detection sketch blend strength (0.0 to 1.0)." },
+                    "customCrop": {
+                        "type": "object",
+                        "description": "Flexible normalized crop region for images ({x, y, width, height} in 0.0..=1.0).",
+                        "properties": {
+                            "x": { "type": "number", "minimum": 0.0, "maximum": 0.95 },
+                            "y": { "type": "number", "minimum": 0.0, "maximum": 0.95 },
+                            "width": { "type": "number", "minimum": 0.05, "maximum": 1.0 },
+                            "height": { "type": "number", "minimum": 0.05, "maximum": 1.0 }
+                        },
+                        "required": ["x", "y", "width", "height"]
+                    },
                     "splitTone": {
                         "type": "object",
                         "description": "Cinematic split-toning (shadowHex, highlightHex, optional strength 0.0..=1.0).",
@@ -323,6 +336,20 @@ pub fn tool_definitions() -> Value {
                     "videoDenoise": { "type": "boolean", "default": false, "description": "Apply spatial-temporal low-light video denoiser (hqdn3d)." },
                     "cinemaBars": { "type": "boolean", "default": false, "description": "Add 2.39:1 anamorphic widescreen cinema letterbox bars." },
                     "audioStereoWiden": { "type": "boolean", "default": false, "description": "Apply stereo field widener (extrastereo=m=1.6)." },
+                    "videoGamma": { "type": "number", "minimum": 0.2, "maximum": 3.0, "default": 1.0, "description": "Video midtone gamma curve adjustment (0.2 to 3.0)." },
+                    "videoDeflicker": { "type": "boolean", "default": false, "description": "Apply built-in FFmpeg LED/timelapse luminance deflicker filter." },
+                    "audioLimiter": { "type": "boolean", "default": false, "description": "Apply broadcast brickwall peak limiter (alimiter) to prevent clipping." },
+                    "videoCrop": {
+                        "type": "object",
+                        "description": "Flexible normalized crop region for videos ({x, y, width, height} in 0.0..=1.0).",
+                        "properties": {
+                            "x": { "type": "number", "minimum": 0.0, "maximum": 0.95 },
+                            "y": { "type": "number", "minimum": 0.0, "maximum": 0.95 },
+                            "width": { "type": "number", "minimum": 0.05, "maximum": 1.0 },
+                            "height": { "type": "number", "minimum": 0.05, "maximum": 1.0 }
+                        },
+                        "required": ["x", "y", "width", "height"]
+                    },
                     "pdfDpi": { "type": "integer", "minimum": 72, "maximum": 300, "default": 150, "description": "Rasterization DPI when converting PDF pages to images." },
                     "pdfPageRange": { "type": "string", "description": "1-based page range when converting PDF pages to images (e.g. '1-3,5')." },
                     "bundleZip": { "type": "boolean", "default": false },
@@ -415,7 +442,9 @@ pub fn tool_definitions() -> Value {
                             "bates_number",
                             "stamp_logo",
                             "add_margins",
-                            "stamp_qr"
+                            "stamp_qr",
+                            "strip_annotations",
+                            "crop_box"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
@@ -460,6 +489,17 @@ pub fn tool_definitions() -> Value {
                     "topPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 0.0, "description": "Top margin in PDF points for action='add_margins'." },
                     "bottomPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 0.0, "description": "Bottom margin in PDF points for action='add_margins'." },
                     "sizePt": { "type": "number", "minimum": 36.0, "maximum": 220.0, "default": 72.0, "description": "QR code width/height in PDF points for action='stamp_qr'." },
+                    "cropBox": {
+                        "type": "object",
+                        "description": "Normalized top-left crop region ({x, y, width, height} in 0.0..=1.0) for action='crop_box'.",
+                        "properties": {
+                            "x": { "type": "number", "minimum": 0.0, "maximum": 0.95 },
+                            "y": { "type": "number", "minimum": 0.0, "maximum": 0.95 },
+                            "width": { "type": "number", "minimum": 0.05, "maximum": 1.0 },
+                            "height": { "type": "number", "minimum": 0.05, "maximum": 1.0 }
+                        },
+                        "required": ["x", "y", "width", "height"]
+                    },
                     "caseSensitive": { "type": "boolean", "default": false, "description": "Case-sensitive matching for action='search'." },
                     "reverseEven": { "type": "boolean", "default": false, "description": "Reverse the even PDF pages when interleaving a duplex scan." }
                 },

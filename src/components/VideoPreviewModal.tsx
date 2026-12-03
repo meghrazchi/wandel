@@ -1,25 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Camera, Check, Move, Pause, Play, RotateCcw, Scissors, X } from "lucide-react";
+import { Camera, Check, Crop, Move, Pause, Play, RotateCcw, Scissors, X } from "lucide-react";
 import {
+  NormalizedCrop,
   QueueItem,
   TextWatermarkSettings,
   WatermarkPosition,
   WatermarkSettings,
   formatDuration,
 } from "../types";
+import {
+  CropAspectLock,
+  CropGuideMode,
+  CropToolbar,
+  InteractiveCropOverlay,
+} from "./InteractiveCropBox";
 
 interface VideoPreviewModalProps {
   item: QueueItem;
   trimStartSecs: number | null;
   trimEndSecs: number | null;
+  initialCropMode?: boolean;
+  videoCrop?: NormalizedCrop | null;
   videoWatermark?: WatermarkSettings | null;
   videoTextWatermark?: TextWatermarkSettings | null;
   videoCaption?: string | null;
   watermarkStartSecs?: number | null;
   watermarkEndSecs?: number | null;
   onUpdateWatermarkPos?: (kind: "logo" | "text", x: number, y: number) => void;
+  onApplyVideoCrop?: (crop: NormalizedCrop | null) => void;
   onApplyTrim: (start: number | null, end: number | null) => void;
   onClose: () => void;
 }
@@ -64,12 +74,15 @@ export function VideoPreviewModal({
   item,
   trimStartSecs,
   trimEndSecs,
+  initialCropMode = false,
+  videoCrop,
   videoWatermark,
   videoTextWatermark,
   videoCaption,
   watermarkStartSecs,
   watermarkEndSecs,
   onUpdateWatermarkPos,
+  onApplyVideoCrop,
   onApplyTrim,
   onClose,
 }: VideoPreviewModalProps) {
@@ -78,6 +91,17 @@ export function VideoPreviewModal({
   const draggingWmRef = useRef(false);
   const [duration, setDuration] = useState<number>(item.durationSecs ?? 0);
   const [currentTime, setCurrentTime] = useState<number>(trimStartSecs ?? 0);
+  const [cropMode, setCropMode] = useState(initialCropMode);
+  const [cropBox, setCropBox] = useState<NormalizedCrop>(
+    videoCrop ?? { x: 0.1, y: 0.1, width: 0.8, height: 0.8 }
+  );
+  const [cropAspectLock, setCropAspectLock] = useState<CropAspectLock>("free");
+  const [cropSizeLocked, setCropSizeLocked] = useState(false);
+  const [cropGuideMode, setCropGuideMode] = useState<CropGuideMode>("thirds");
+  const [videoDims, setVideoDims] = useState<{ w: number; h: number }>({
+    w: item.width ?? 1280,
+    h: item.height ?? 720,
+  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [dragWmMode, setDragWmMode] = useState(false);
   const [start, setStart] = useState<number>(trimStartSecs ?? 0);
@@ -99,6 +123,9 @@ export function VideoPreviewModal({
   const handleLoadedMetadata = () => {
     const v = videoRef.current;
     if (!v || !Number.isFinite(v.duration)) return;
+    if (v.videoWidth > 0 && v.videoHeight > 0) {
+      setVideoDims({ w: v.videoWidth, h: v.videoHeight });
+    }
     setDuration(v.duration);
     if (!trimEndSecs || trimEndSecs > v.duration) {
       setEnd(v.duration);
@@ -185,11 +212,31 @@ export function VideoPreviewModal({
                 {snapshotStatus}
               </span>
             )}
+            {onApplyVideoCrop && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCropMode((v) => !v);
+                  setDragWmMode(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  cropMode || videoCrop
+                    ? "border-indigo-500 bg-indigo-600 text-white"
+                    : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                }`}
+              >
+                <Crop className="h-3.5 w-3.5" />
+                {cropMode ? "Cropping" : videoCrop ? "Edit Crop" : "Crop Video"}
+              </button>
+            )}
             {(videoWatermark || (videoTextWatermark && !videoTextWatermark.tiled)) &&
               onUpdateWatermarkPos && (
                 <button
                   type="button"
-                  onClick={() => setDragWmMode((v) => !v)}
+                  onClick={() => {
+                    setDragWmMode((v) => !v);
+                    setCropMode(false);
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                     dragWmMode
                       ? "border-indigo-500 bg-indigo-600 text-white"
@@ -254,11 +301,23 @@ export function VideoPreviewModal({
               onLoadedMetadata={handleLoadedMetadata}
               onTimeUpdate={handleTimeUpdate}
               onEnded={() => setIsPlaying(false)}
-              onClick={dragWmMode ? undefined : togglePlay}
+              onClick={dragWmMode || cropMode ? undefined : togglePlay}
               className={`max-h-[54vh] max-w-full rounded-lg ${
-                dragWmMode ? "cursor-crosshair" : "cursor-pointer"
+                dragWmMode || cropMode ? "cursor-crosshair" : "cursor-pointer"
               }`}
             />
+            {cropMode && (
+              <InteractiveCropOverlay
+                crop={cropBox}
+                onChange={setCropBox}
+                mediaWidth={videoDims.w}
+                mediaHeight={videoDims.h}
+                aspectLock={cropAspectLock}
+                sizeLocked={cropSizeLocked}
+                guideMode={cropGuideMode}
+                evenAlign={true}
+              />
+            )}
             {(() => {
               const wmVisible =
                 (watermarkStartSecs == null || currentTime >= watermarkStartSecs) &&
@@ -406,36 +465,81 @@ export function VideoPreviewModal({
           </div>
 
           <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setStart(0);
-                setEnd(duration);
-                onApplyTrim(null, null);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Trim
-            </button>
+            {cropMode && onApplyVideoCrop ? (
+              <div className="w-full space-y-2.5">
+                <CropToolbar
+                  crop={cropBox}
+                  onChange={setCropBox}
+                  mediaWidth={videoDims.w}
+                  mediaHeight={videoDims.h}
+                  aspectLock={cropAspectLock}
+                  onAspectLockChange={setCropAspectLock}
+                  sizeLocked={cropSizeLocked}
+                  onSizeLockedChange={setCropSizeLocked}
+                  guideMode={cropGuideMode}
+                  onGuideModeChange={setCropGuideMode}
+                  evenAlign={true}
+                />
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onApplyVideoCrop(null);
+                      setCropMode(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Clear Video Crop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onApplyVideoCrop(cropBox);
+                      setCropMode(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500 cursor-pointer"
+                  >
+                    <Crop className="h-3.5 w-3.5" />
+                    <Check className="h-3.5 w-3.5" />
+                    Apply Video Crop
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStart(0);
+                    setEnd(duration);
+                    onApplyTrim(null, null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset Trim
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                const s = start > 0.05 ? Number(start.toFixed(2)) : null;
-                const e =
-                  duration > 0 && effectiveEnd < duration - 0.05
-                    ? Number(effectiveEnd.toFixed(2))
-                    : null;
-                onApplyTrim(s, e);
-                onClose();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500 cursor-pointer"
-            >
-              <Scissors className="h-3.5 w-3.5" />
-              <Check className="h-3.5 w-3.5" />
-              Apply Trim Range
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const s = start > 0.05 ? Number(start.toFixed(2)) : null;
+                    const e =
+                      duration > 0 && effectiveEnd < duration - 0.05
+                        ? Number(effectiveEnd.toFixed(2))
+                        : null;
+                    onApplyTrim(s, e);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500 cursor-pointer"
+                >
+                  <Scissors className="h-3.5 w-3.5" />
+                  <Check className="h-3.5 w-3.5" />
+                  Apply Trim Range
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

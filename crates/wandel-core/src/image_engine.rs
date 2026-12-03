@@ -768,6 +768,12 @@ pub fn apply_post_decode_pipeline(
     if settings.posterize_levels >= 2 {
         processed = apply_posterize(processed, settings.posterize_levels.clamp(2, 16));
     }
+    if settings.orton_glow > 0.01 {
+        processed = apply_orton_glow(processed, settings.orton_glow.clamp(0.0, 1.0));
+    }
+    if settings.sketch_strength > 0.01 {
+        processed = apply_ink_sketch(processed, settings.sketch_strength.clamp(0.0, 1.0));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -2309,6 +2315,107 @@ fn apply_posterize(img: DynamicImage, levels: u8) -> DynamicImage {
     });
 
     DynamicImage::ImageRgba8(rgba)
+}
+
+/// Pure-Rust parallel Orton Dreamy Glow: blends a soft Gaussian-blurred, slightly brightened
+/// screen layer over the crisp original for luminous landscape and portrait glow.
+fn apply_orton_glow(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let s = strength.clamp(0.0, 1.0);
+    if s <= 0.01 {
+        return img;
+    }
+    let sigma = 4.0 + s * 8.0;
+    let blurred = img.blur(sigma).to_rgba8();
+    let mut out = img.to_rgba8();
+    let blur_raw = blurred.as_raw();
+    let blend = s * 0.65;
+
+    out.as_mut()
+        .par_chunks_exact_mut(4)
+        .enumerate()
+        .for_each(|(i, px)| {
+            let off = i * 4;
+            for c in 0..3 {
+                let base = px[c] as f32 / 255.0;
+                let glow = (blur_raw[off + c] as f32 / 255.0 * 1.15).min(1.0);
+                // Screen blend preserves crisp detail while lifting dreamy highlights
+                let screened = 1.0 - (1.0 - base) * (1.0 - glow);
+                let mixed = base * (1.0 - blend) + screened * blend;
+                px[c] = (mixed * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        });
+
+    DynamicImage::ImageRgba8(out)
+}
+
+/// Pure-Rust parallel Charcoal Ink Sketch: 3x3 Sobel luminance edge detection mapped to crisp
+/// charcoal ink on warm paper (`#faf8f5`), blended linearly by `strength`.
+fn apply_ink_sketch(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let s = strength.clamp(0.0, 1.0);
+    if s <= 0.01 {
+        return img;
+    }
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 3 || h < 3 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let wu = w as usize;
+    let hu = h as usize;
+    let src_raw = rgba.as_raw();
+
+    // Precompute luminance plane
+    let mut luma = vec![0.0f32; wu * hu];
+    for (idx, dst) in luma.iter_mut().enumerate() {
+        let o = idx * 4;
+        *dst = 0.299 * src_raw[o] as f32
+            + 0.587 * src_raw[o + 1] as f32
+            + 0.114 * src_raw[o + 2] as f32;
+    }
+
+    let stride = wu * 4;
+    let mut out_raw = src_raw.to_vec();
+    let paper = [250.0f32, 248.0f32, 245.0f32];
+    let ink = [26.0f32, 26.0f32, 30.0f32];
+
+    out_raw
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let ym = y.saturating_sub(1);
+            let yp = (y + 1).min(hu - 1);
+            for x in 0..wu {
+                let xm = x.saturating_sub(1);
+                let xp = (x + 1).min(wu - 1);
+                let tl = luma[ym * wu + xm];
+                let tc = luma[ym * wu + x];
+                let tr = luma[ym * wu + xp];
+                let ml = luma[y * wu + xm];
+                let mr = luma[y * wu + xp];
+                let bl = luma[yp * wu + xm];
+                let bc = luma[yp * wu + x];
+                let br = luma[yp * wu + xp];
+
+                let gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+                let gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+                let mag = ((gx * gx + gy * gy).sqrt() / 220.0).clamp(0.0, 1.0);
+                // Smooth contrast curve so flat areas stay clean paper and edges become bold ink
+                let edge = mag.powf(0.85);
+
+                let dst_o = x * 4;
+                for c in 0..3 {
+                    let sketched = paper[c] * (1.0 - edge) + ink[c] * edge;
+                    let orig = row[dst_o + c] as f32;
+                    row[dst_o + c] =
+                        (orig * (1.0 - s) + sketched * s).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+
+    let out_img = image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(rgba);
+    DynamicImage::ImageRgba8(out_img)
 }
 
 fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {

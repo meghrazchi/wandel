@@ -24,13 +24,13 @@ pub use image_engine::{
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{
     add_pdf_margins, bates_number_pdf, compress_pdf, convert_pdf_dark_mode, convert_pdf_grayscale,
-    convert_pdf_to_images, convert_pdf_two_up, create_booklet_pdf, crop_pdf_margins,
+    convert_pdf_to_images, convert_pdf_two_up, create_booklet_pdf, crop_pdf_box, crop_pdf_margins,
     export_pdf_markdown_file, export_pdf_text_file, extract_pdf_images, extract_pdf_text,
     inspect_pdf, interleave_pdfs, merge_images_to_pdf, merge_pdfs, normalize_pdf_pages,
     number_pdf_pages, organize_pdf_pages, remove_blank_pdf_pages, render_pdf_thumbnails,
     reorder_pdf_pages, rotate_pdf_pages, scrub_pdf_metadata, search_pdf_text, set_pdf_metadata,
     split_pdf, stamp_pdf_header_footer, stamp_pdf_image, stamp_pdf_qr, stamp_pdf_text,
-    tile_pdf_poster, PdfPagePlan, PdfPageThumb, PdfSearchMatch,
+    strip_pdf_annotations, tile_pdf_poster, PdfPagePlan, PdfPageThumb, PdfSearchMatch,
 };
 pub use scheduler::{bundle_files_to_zip, run_batch, JobItem, ProgressEvent};
 pub use settings::{

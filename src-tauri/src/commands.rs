@@ -1203,6 +1203,38 @@ pub async fn stamp_pdf_qr(
 }
 
 #[tauri::command]
+pub async fn strip_pdf_annotations(
+    path: String,
+    output_path: String,
+) -> Result<(usize, usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::strip_pdf_annotations(&input, &out))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn crop_pdf_box(
+    path: String,
+    output_path: String,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::crop_pdf_box(&input, &out, x, y, width, height)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

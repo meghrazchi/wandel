@@ -566,6 +566,12 @@ pub struct ImageSettings {
     /// Optional posterize bit-depth quantization levels (0 = off, 2..=16)
     #[serde(default)]
     pub posterize_levels: u8,
+    /// Orton dreamy photographic glow strength (0.0..=1.0)
+    #[serde(default)]
+    pub orton_glow: f32,
+    /// Charcoal ink edge-detection sketch blend strength (0.0..=1.0)
+    #[serde(default)]
+    pub sketch_strength: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -674,6 +680,8 @@ impl Default for ImageSettings {
             color_splash_hue: None,
             color_splash_tolerance: 28.0,
             posterize_levels: 0,
+            orton_glow: 0.0,
+            sketch_strength: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -846,6 +854,18 @@ pub struct VideoSettings {
     /// Stereo field widener (`extrastereo=m=1.6`)
     #[serde(default)]
     pub audio_stereo_widen: bool,
+    /// Video midtone gamma curve adjustment (0.2..=3.0, default 1.0)
+    #[serde(default = "default_one")]
+    pub video_gamma: f32,
+    /// Built-in FFmpeg LED/timelapse luminance deflicker filter (`deflicker`)
+    #[serde(default)]
+    pub video_deflicker: bool,
+    /// Broadcast brickwall peak limiter (`alimiter=limit=0.95:attack=5:release=50`)
+    #[serde(default)]
+    pub audio_limiter: bool,
+    /// Optional flexible custom crop region (normalized 0.0..=1.0)
+    #[serde(default)]
+    pub custom_crop: Option<NormalizedCrop>,
 }
 
 fn default_loop_count() -> u32 {
@@ -917,6 +937,10 @@ impl Default for VideoSettings {
             video_denoise: false,
             cinema_bars: false,
             audio_stereo_widen: false,
+            video_gamma: 1.0,
+            video_deflicker: false,
+            audio_limiter: false,
+            custom_crop: None,
         }
     }
 }

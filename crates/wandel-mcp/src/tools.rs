@@ -717,6 +717,27 @@ where
     if let Some(pl) = args.get("posterizeLevels").and_then(|v| v.as_u64()) {
         settings.image.posterize_levels = (pl as u8).min(16);
     }
+    if let Some(og) = args.get("ortonGlow").and_then(|v| v.as_f64()) {
+        settings.image.orton_glow = (og as f32).clamp(0.0, 1.0);
+    }
+    if let Some(sk) = args.get("sketchStrength").and_then(|v| v.as_f64()) {
+        settings.image.sketch_strength = (sk as f32).clamp(0.0, 1.0);
+    }
+    if let Some(cc) = args.get("customCrop").and_then(|v| v.as_object()) {
+        if let (Some(x), Some(y), Some(w), Some(h)) = (
+            cc.get("x").and_then(|v| v.as_f64()),
+            cc.get("y").and_then(|v| v.as_f64()),
+            cc.get("width").and_then(|v| v.as_f64()),
+            cc.get("height").and_then(|v| v.as_f64()),
+        ) {
+            settings.image.custom_crop = Some(wandel_core::NormalizedCrop {
+                x: (x as f32).clamp(0.0, 0.95),
+                y: (y as f32).clamp(0.0, 0.95),
+                width: (w as f32).clamp(0.05, 1.0),
+                height: (h as f32).clamp(0.05, 1.0),
+            });
+        }
+    }
     if let Some(st) = args.get("splitTone").and_then(|v| v.as_object()) {
         if let (Some(sh), Some(hi)) = (
             st.get("shadowHex").and_then(|v| v.as_str()),
@@ -966,6 +987,30 @@ where
     }
     if let Some(v) = args.get("audioStereoWiden").and_then(|v| v.as_bool()) {
         settings.video.audio_stereo_widen = v;
+    }
+    if let Some(vg) = args.get("videoGamma").and_then(|v| v.as_f64()) {
+        settings.video.video_gamma = (vg as f32).clamp(0.2, 3.0);
+    }
+    if let Some(v) = args.get("videoDeflicker").and_then(|v| v.as_bool()) {
+        settings.video.video_deflicker = v;
+    }
+    if let Some(v) = args.get("audioLimiter").and_then(|v| v.as_bool()) {
+        settings.video.audio_limiter = v;
+    }
+    if let Some(vc) = args.get("videoCrop").and_then(|v| v.as_object()) {
+        if let (Some(x), Some(y), Some(w), Some(h)) = (
+            vc.get("x").and_then(|v| v.as_f64()),
+            vc.get("y").and_then(|v| v.as_f64()),
+            vc.get("width").and_then(|v| v.as_f64()),
+            vc.get("height").and_then(|v| v.as_f64()),
+        ) {
+            settings.video.custom_crop = Some(wandel_core::NormalizedCrop {
+                x: (x as f32).clamp(0.0, 0.95),
+                y: (y as f32).clamp(0.0, 0.95),
+                width: (w as f32).clamp(0.05, 1.0),
+                height: (h as f32).clamp(0.05, 1.0),
+            });
+        }
     }
     if let Some(eq) = str_arg(args, "audioEq") {
         settings.video.audio_eq = match eq {
@@ -1694,6 +1739,35 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::stamp_pdf_qr(&input, &output, text, size_pt, pos)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes, "sizePt": size_pt })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "strip_annotations" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for strip_annotations");
+            };
+            wandel_core::strip_pdf_annotations(&input, &output)
+                .map(|(pages, removed, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "annotationsRemoved": removed, "bytes": bytes })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "crop_box" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for crop_box");
+            };
+            let Some(cb) = args.get("cropBox").and_then(|v| v.as_object()) else {
+                return ToolCallOutcome::err(
+                    "'cropBox' ({x, y, width, height}) is required for crop_box",
+                );
+            };
+            let x = cb.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let y = cb.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let width = cb.get("width").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+            let height = cb.get("height").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+            wandel_core::crop_pdf_box(&input, &output, x, y, width, height)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes })
                 })
                 .map_err(|e| e.to_string())
         }

@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v5.0](#whats-new-in-wandel-v50)
+- [What's New in Wandel v5.3](#whats-new-in-wandel-v53)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,12 +57,12 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v5.0
+## What's New in Wandel v5.3
 
-- **Selective Color Splash & Posterize Quantizer:** Keep one chosen hue in vibrant full color while smoothly desaturating everything else to crisp monochrome (`--color-splash` / `--color-splash-tolerance`), plus pure-Rust parallel **Posterize** (`--posterize 2..16`), Horizon Leveling (`--straighten`), Tilt-Shift Depth Blur (`--tilt-shift`), Atmospheric Dehaze, and Solid Gallery Mat Borders.
-- **Low-Light Video Denoise, 2.39:1 Cinema Bars & Stereo Widener:** Clean noisy footage with FFmpeg `hqdn3d` (`--video-denoise`), frame trailers with 2.39:1 anamorphic letterbox bars (`--cinema-bars`), and widen audio soundstages (`--stereo-widen`), alongside Video Loop Multiplier (`--loop-count`), Analog Film Grain (`--video-grain`), 80 Hz Rumble Filter (`--audio-highpass`), and Broadcast Voice Compressor (`--compress-audio`).
-- **Lossless PDF QR Code Stamping:** Embed scannable QR codes (for verification links, invoices, or tickets) onto every PDF page as Flate-compressed 8-bit `DeviceGray` `/XObject`s (`wandel pdf-stamp-qr` / MCP `stamp_qr` / UI) while preserving all original vector text, fonts, and hyperlinks, alongside Lossless PDF Binding Margins (`wandel pdf-margins`), Logo/Signature Stamping (`wandel pdf-stamp-logo`), and Legal Bates Numbering.
-- **Studio Audio EQ Presets & Video Vertical Flip:** Apply one-click EQ curves (*Podcast, Bass+, Treble+, Phone* via `--audio-eq`), speed-independent pitch shifting (`--pitch`), video vertical flip (`--flip-v`), vignette (`--video-vignette`), smooth fades, black-bar auto-crop, and handheld stabilization.
+- **Pro Visual Crop & Exact-Size Framing (Image, Video & PDF):** Configure flexible cropping directly from **Image** and **Video** settings with one-click **Open Visual Crop on Screen**, **Target Pixel Size presets** (`1920x1080`, `1280x720`, `1080x1920`, `1080x1080`, `1080x1350`, `1200x628`, `800x600`), **Lock Fixed Size** mode, 8 drag handles, **Arrow-key nudging** (`1px` / `Shift+Arrow = 10px`), **magnetic center/edge snapping** (hold `Alt` to bypass), **Thirds / Golden Ratio / Crosshair** guides, even-pixel (`2px`) video alignment, exact `X/Y/W/H px` inputs, CLI `--crop-box` / `--video-crop`, MCP `customCrop` / `videoCrop`, and **Lossless PDF Region Crop** (`wandel pdf-crop-box`).
+- **Orton Dreamy Glow, Charcoal Ink Sketch & Selective Color Splash:** Add luminous Orton glow (`--orton-glow`), pure-Rust parallel Sobel ink outlines (`--sketch`), Selective Color Splash (`--color-splash`), Posterize (`--posterize`), Horizon Leveling (`--straighten`), Tilt-Shift Depth Blur (`--tilt-shift`), Atmospheric Dehaze, and Solid Gallery Mat Borders.
+- **Video Midtone Gamma, Deflicker, Cinema Bars & Broadcast Peak Limiter:** Fine-tune video midtones (`--video-gamma`), smooth LED/timelapse flicker (`--deflicker`), clean low-light noise (`--video-denoise`), frame 2.39:1 cinema bars (`--cinema-bars`), widen stereo (`--stereo-widen`), and prevent audio clipping with a brickwall peak limiter (`--audio-limiter`).
+- **Lossless PDF Privacy & Stamping Suite:** Strip all comments and annotations (`wandel pdf-strip-annots`), stamp scannable QR codes (`wandel pdf-stamp-qr`), add binding/note margins (`wandel pdf-margins`), stamp PNG/SVG logos, and apply legal Bates numbering with zero text rasterization.
 
 ---
 
@@ -233,7 +233,7 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 7-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v5.0.0`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v5.3.0`.
 
 ---
 

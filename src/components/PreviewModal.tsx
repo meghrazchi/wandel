@@ -8,10 +8,17 @@ import {
   QueueItem,
   formatBytes,
 } from "../types";
+import {
+  CropAspectLock,
+  CropGuideMode,
+  CropToolbar,
+  InteractiveCropOverlay,
+} from "./InteractiveCropBox";
 
 interface PreviewModalProps {
   item: QueueItem;
   settings: ImageSettings;
+  initialMode?: "compare" | "crop" | "redact" | "watermark";
   onApplyCustomCrop: (crop: NormalizedCrop | null) => void;
   onApplyBlurRegions: (regions: NormalizedCrop[]) => void;
   onApplyWatermarkPlacement?: (placement: {
@@ -25,6 +32,7 @@ interface PreviewModalProps {
 export function PreviewModal({
   item,
   settings,
+  initialMode = "compare",
   onApplyCustomCrop,
   onApplyBlurRegions,
   onApplyWatermarkPlacement,
@@ -35,10 +43,13 @@ export function PreviewModal({
   const [error, setError] = useState<string | null>(null);
   const [splitPercent, setSplitPercent] = useState(50);
   const [histMode, setHistMode] = useState<"luma" | "rgb">("luma");
-  const [mode, setMode] = useState<"compare" | "crop" | "redact" | "watermark">("compare");
+  const [mode, setMode] = useState<"compare" | "crop" | "redact" | "watermark">(initialMode);
   const [crop, setCrop] = useState<NormalizedCrop>(
     settings.customCrop ?? { x: 0.1, y: 0.1, width: 0.8, height: 0.8 }
   );
+  const [cropAspectLock, setCropAspectLock] = useState<CropAspectLock>("free");
+  const [cropSizeLocked, setCropSizeLocked] = useState(false);
+  const [cropGuideMode, setCropGuideMode] = useState<CropGuideMode>("thirds");
   const [blurRegions, setBlurRegions] = useState<NormalizedCrop[]>(
     settings.blurRegions ?? []
   );
@@ -207,17 +218,17 @@ export function PreviewModal({
               <img
                 src={preview.originalDataUrl}
                 alt="Crop target"
-                className="block max-h-[60vh] max-w-full object-contain opacity-45"
+                className="block max-h-[60vh] max-w-full object-contain"
                 draggable={false}
               />
-              <div
-                className="pointer-events-none absolute border-2 border-indigo-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
-                style={{
-                  left: `${crop.x * 100}%`,
-                  top: `${crop.y * 100}%`,
-                  width: `${crop.width * 100}%`,
-                  height: `${crop.height * 100}%`,
-                }}
+              <InteractiveCropOverlay
+                crop={crop}
+                onChange={setCrop}
+                mediaWidth={preview.originalWidth}
+                mediaHeight={preview.originalHeight}
+                aspectLock={cropAspectLock}
+                sizeLocked={cropSizeLocked}
+                guideMode={cropGuideMode}
               />
             </div>
           ) : preview && mode === "redact" ? (
@@ -386,62 +397,18 @@ export function PreviewModal({
         {/* Footer / Visual Crop & Redact Controls */}
         {mode === "crop" ? (
           <div className="space-y-2.5 border-t border-zinc-200 bg-zinc-50 px-5 py-3 dark:border-zinc-800 dark:bg-zinc-900/80">
-            <div className="grid grid-cols-2 gap-3 text-[11px] text-zinc-500 sm:grid-cols-4">
-              <label className="flex flex-col gap-1">
-                <span>Left ({Math.round(crop.x * 100)}%)</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={85}
-                  value={Math.round(crop.x * 100)}
-                  onChange={(e) => {
-                    const x = Number(e.target.value) / 100;
-                    setCrop((c) => ({ ...c, x, width: Math.min(c.width, 1 - x) }));
-                  }}
-                  className="accent-indigo-600"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span>Top ({Math.round(crop.y * 100)}%)</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={85}
-                  value={Math.round(crop.y * 100)}
-                  onChange={(e) => {
-                    const y = Number(e.target.value) / 100;
-                    setCrop((c) => ({ ...c, y, height: Math.min(c.height, 1 - y) }));
-                  }}
-                  className="accent-indigo-600"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span>Width ({Math.round(crop.width * 100)}%)</span>
-                <input
-                  type="range"
-                  min={10}
-                  max={Math.round((1 - crop.x) * 100)}
-                  value={Math.round(crop.width * 100)}
-                  onChange={(e) =>
-                    setCrop((c) => ({ ...c, width: Number(e.target.value) / 100 }))
-                  }
-                  className="accent-indigo-600"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span>Height ({Math.round(crop.height * 100)}%)</span>
-                <input
-                  type="range"
-                  min={10}
-                  max={Math.round((1 - crop.y) * 100)}
-                  value={Math.round(crop.height * 100)}
-                  onChange={(e) =>
-                    setCrop((c) => ({ ...c, height: Number(e.target.value) / 100 }))
-                  }
-                  className="accent-indigo-600"
-                />
-              </label>
-            </div>
+            <CropToolbar
+              crop={crop}
+              onChange={setCrop}
+              mediaWidth={preview?.originalWidth ?? 0}
+              mediaHeight={preview?.originalHeight ?? 0}
+              aspectLock={cropAspectLock}
+              onAspectLockChange={setCropAspectLock}
+              sizeLocked={cropSizeLocked}
+              onSizeLockedChange={setCropSizeLocked}
+              guideMode={cropGuideMode}
+              onGuideModeChange={setCropGuideMode}
+            />
             <div className="flex items-center justify-between pt-1">
               <button
                 type="button"

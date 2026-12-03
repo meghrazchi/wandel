@@ -4150,3 +4150,267 @@ fn v50_color_splash_posterize_and_pdf_qr_stamp() {
     let (out_pages, _, _, _) = inspect_pdf(&qr_pdf);
     assert_eq!(out_pages, Some(1));
 }
+
+#[test]
+fn v51_orton_sketch_and_strip_pdf_annotations() {
+    use image::{DynamicImage, ImageBuffer, Rgb};
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        inspect_pdf, merge_images_to_pdf, strip_pdf_annotations, ImageFormat, ImageSettings,
+        PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Orton Dreamy Glow lifts luminance smoothly on a midtone scene
+    let mid_src = dir.path().join("midtone.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(48, 48, Rgb([100, 120, 140])))
+        .save(&mid_src)
+        .unwrap();
+
+    let orton_out = dir.path().join("orton.png");
+    convert_image(
+        &mid_src,
+        &orton_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            orton_glow: 0.9,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let orton_img = image::open(&orton_out).unwrap().to_rgb8();
+    let px = orton_img.get_pixel(24, 24).0;
+    assert!(
+        px[0] > 120 && px[1] > 140,
+        "Orton glow should lift midtone luminance via screen blend, got {:?}",
+        px
+    );
+
+    // 2. Charcoal Ink Sketch turns flat areas light paper and darkens sharp high-contrast edges
+    let step_src = dir.path().join("step.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(48, 48, |x, _y| {
+        if x < 24 {
+            Rgb([20, 20, 20])
+        } else {
+            Rgb([240, 240, 240])
+        }
+    }))
+    .save(&step_src)
+    .unwrap();
+
+    let sketch_out = dir.path().join("sketch.png");
+    convert_image(
+        &step_src,
+        &sketch_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            sketch_strength: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let sk_img = image::open(&sketch_out).unwrap().to_rgb8();
+    let flat_px = sk_img.get_pixel(6, 24).0[0];
+    let edge_px = sk_img.get_pixel(24, 24).0[0];
+    assert!(
+        flat_px > 230 && edge_px < 120,
+        "Expected light paper on flat region ({}) and dark ink on edge ({})",
+        flat_px,
+        edge_px
+    );
+
+    // 3. Lossless PDF Annotation Stripper removes injected /Annots entries
+    let page_img = dir.path().join("ann_page.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([250, 250, 250])))
+        .save(&page_img)
+        .unwrap();
+    let base_pdf = dir.path().join("annotated.pdf");
+    merge_images_to_pdf(
+        &[page_img],
+        &base_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    // Inject 2 dummy /Annots dictionaries onto page 1
+    let mut doc = lopdf::Document::load(&base_pdf).unwrap();
+    let page_id = *doc.get_pages().values().next().unwrap();
+    let mut a1 = lopdf::Dictionary::new();
+    a1.set("Subtype", lopdf::Object::Name(b"Text".to_vec()));
+    let a1_id = doc.add_object(lopdf::Object::Dictionary(a1));
+    let mut a2 = lopdf::Dictionary::new();
+    a2.set("Subtype", lopdf::Object::Name(b"Link".to_vec()));
+    let a2_id = doc.add_object(lopdf::Object::Dictionary(a2));
+    doc.get_object_mut(page_id)
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .set(
+            "Annots",
+            lopdf::Object::Array(vec![
+                lopdf::Object::Reference(a1_id),
+                lopdf::Object::Reference(a2_id),
+            ]),
+        );
+    doc.save(&base_pdf).unwrap();
+
+    let clean_pdf = dir.path().join("clean_annots.pdf");
+    let (pages, removed, bytes) = strip_pdf_annotations(&base_pdf, &clean_pdf).unwrap();
+    assert_eq!(pages, 1);
+    assert_eq!(removed, 2);
+    assert!(bytes > 0);
+    let (out_pages, _, _, _) = inspect_pdf(&clean_pdf);
+    assert_eq!(out_pages, Some(1));
+    let clean_doc = lopdf::Document::load(&clean_pdf).unwrap();
+    let clean_pid = *clean_doc.get_pages().values().next().unwrap();
+    assert!(
+        clean_doc
+            .get_object(clean_pid)
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"Annots")
+            .is_err(),
+        "Expected /Annots to be removed"
+    );
+}
+
+#[test]
+fn v52_flexible_crop_image_video_and_pdf_box() {
+    use image::{DynamicImage, ImageBuffer, Rgb};
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        crop_pdf_box, inspect_pdf, merge_images_to_pdf, ImageFormat, ImageSettings, NormalizedCrop,
+        PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Flexible Image Custom Crop extracts exact sub-region dimensions and pixel color
+    let quad_src = dir.path().join("quad.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(100, 100, |x, y| {
+        if (20..80).contains(&x) && (10..60).contains(&y) {
+            Rgb([40, 210, 90])
+        } else {
+            Rgb([20, 20, 20])
+        }
+    }))
+    .save(&quad_src)
+    .unwrap();
+
+    let cropped_img_out = dir.path().join("quad_crop.png");
+    convert_image(
+        &quad_src,
+        &cropped_img_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            custom_crop: Some(NormalizedCrop {
+                x: 0.2,
+                y: 0.1,
+                width: 0.6,
+                height: 0.5,
+            }),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ci = image::open(&cropped_img_out).unwrap().to_rgb8();
+    assert_eq!(ci.dimensions(), (60, 50));
+    assert_eq!(ci.get_pixel(30, 25).0, [40, 210, 90]);
+
+    // 2. Flexible Video Custom Crop via FFmpeg (even-aligned output dimensions)
+    if let Some(ffmpeg) = find_bin("ffmpeg") {
+        let clip = dir.path().join("vcrop_src.mp4");
+        let st = Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=0.6:size=160x120:rate=15",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(st.success());
+
+        let vout = dir.path().join("vcrop_out.mp4");
+        let vsettings = wandel_core::VideoSettings {
+            use_hardware_accel: false,
+            custom_crop: Some(NormalizedCrop {
+                x: 0.25,
+                y: 0.25,
+                width: 0.5,
+                height: 0.5,
+            }),
+            ..Default::default()
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let bytes = wandel_core::video_engine::convert_video(
+            &clip,
+            &vout,
+            &vsettings,
+            Some(0.6),
+            &wandel_core::HardwareCapabilities::default(),
+            &ffmpeg,
+            2,
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+        assert!(bytes > 0);
+    }
+
+    // 3. Lossless PDF Custom Region Crop updates MediaBox & CropBox accurately
+    let page_img = dir.path().join("crop_page.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([245, 245, 245])))
+        .save(&page_img)
+        .unwrap();
+    let src_pdf = dir.path().join("pdf_crop_src.pdf");
+    merge_images_to_pdf(
+        &[page_img],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let cropped_pdf = dir.path().join("pdf_crop_out.pdf");
+    let (pages, bytes) = crop_pdf_box(&src_pdf, &cropped_pdf, 0.1, 0.2, 0.5, 0.5).unwrap();
+    assert_eq!(pages, 1);
+    assert!(bytes > 0);
+    let (out_pages, _, _, _) = inspect_pdf(&cropped_pdf);
+    assert_eq!(out_pages, Some(1));
+
+    let doc = lopdf::Document::load(&cropped_pdf).unwrap();
+    let pid = *doc.get_pages().values().next().unwrap();
+    let mb = doc
+        .get_object(pid)
+        .unwrap()
+        .as_dict()
+        .unwrap()
+        .get(b"MediaBox")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    let x0 = mb[0].as_float().unwrap();
+    let y0 = mb[1].as_float().unwrap();
+    let x1 = mb[2].as_float().unwrap();
+    let y1 = mb[3].as_float().unwrap();
+    assert!(((x1 - x0) - 595.28 * 0.5).abs() < 1.5);
+    assert!(((y1 - y0) - 841.89 * 0.5).abs() < 1.5);
+}

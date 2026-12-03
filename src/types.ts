@@ -258,6 +258,8 @@ export interface ImageSettings {
   colorSplashHue?: number | null;
   colorSplashTolerance?: number;
   posterizeLevels?: number;
+  ortonGlow?: number;
+  sketchStrength?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -329,6 +331,10 @@ export interface VideoSettings {
   videoDenoise?: boolean;
   cinemaBars?: boolean;
   audioStereoWiden?: boolean;
+  videoGamma?: number;
+  videoDeflicker?: boolean;
+  audioLimiter?: boolean;
+  customCrop?: NormalizedCrop | null;
 }
 
 export interface DataUrlExport {
@@ -592,6 +598,8 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     colorSplashHue: null,
     colorSplashTolerance: 28,
     posterizeLevels: 0,
+    ortonGlow: 0,
+    sketchStrength: 0,
     backgroundHex: "#ffffff",
     watermark: null,
     textWatermark: null,
@@ -662,6 +670,10 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     videoDenoise: false,
     cinemaBars: false,
     audioStereoWiden: false,
+    videoGamma: 1,
+    videoDeflicker: false,
+    audioLimiter: false,
+    customCrop: null,
   },
   pdf: {
     dpi: 150,

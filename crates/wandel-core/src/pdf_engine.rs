@@ -3166,6 +3166,140 @@ pub fn stamp_pdf_qr(
     Ok((total, size))
 }
 
+/// Losslessly strips all `/Annots` entries (sticky notes, review comments, highlights,
+/// form widgets, and embedded URI links) from every page of a PDF without altering or
+/// re-encoding any page text, fonts, or images.
+/// Returns `(pages_processed, annotations_removed, output_bytes)`.
+pub fn strip_pdf_annotations(input: &Path, output: &Path) -> Result<(usize, usize, u64)> {
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let total = pages.len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let mut removed_count = 0usize;
+    for &page_id in pages.values() {
+        let count_on_page = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"Annots").ok())
+            .map(|ann| match ann {
+                lopdf::Object::Array(arr) => arr.len(),
+                lopdf::Object::Reference(rid) => doc
+                    .get_object(*rid)
+                    .ok()
+                    .and_then(|o| o.as_array().ok())
+                    .map(|arr| arr.len())
+                    .unwrap_or(1),
+                _ => 1,
+            })
+            .unwrap_or(0);
+
+        if count_on_page > 0 {
+            if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+                pdict.remove(b"Annots");
+                removed_count += count_on_page;
+            }
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save sanitized PDF: {}", e)))?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((total, removed_count, size))
+}
+
+/// Losslessly crops every page of a PDF to a normalized top-left-origin rectangle
+/// `(x, y, width, height)` in `0.0..=1.0` by updating `/MediaBox` and `/CropBox` in PDF
+/// coordinates, preserving all vector text, fonts, and hyperlinks without rasterization.
+pub fn crop_pdf_box(
+    input: &Path,
+    output: &Path,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> Result<(usize, u64)> {
+    use lopdf::Object;
+
+    let nx = x.clamp(0.0, 0.95);
+    let ny = y.clamp(0.0, 0.95);
+    let nw = width.clamp(0.05, 1.0 - nx);
+    let nh = height.clamp(0.05, 1.0 - ny);
+
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let total = pages.len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let parse_box = |arr: &[Object]| -> Option<[f32; 4]> {
+        if arr.len() < 4 {
+            return None;
+        }
+        let get = |obj: &Object| -> Option<f32> {
+            obj.as_float()
+                .or_else(|_| obj.as_i64().map(|v| v as f32))
+                .ok()
+        };
+        Some([get(&arr[0])?, get(&arr[1])?, get(&arr[2])?, get(&arr[3])?])
+    };
+
+    for &page_id in pages.values() {
+        let base = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| {
+                d.get(b"CropBox")
+                    .ok()
+                    .or_else(|| d.get(b"MediaBox").ok())
+                    .and_then(|b| b.as_array().ok())
+                    .and_then(|arr| parse_box(arr))
+            })
+            .unwrap_or([0.0, 0.0, 595.28, 841.89]);
+
+        let pw = (base[2] - base[0]).abs().max(72.0);
+        let ph = (base[3] - base[1]).abs().max(72.0);
+        let left = base[0].min(base[2]);
+        let bottom = base[1].min(base[3]);
+
+        // Convert top-left normalized (nx, ny, nw, nh) into PDF bottom-left coordinates
+        let new_x0 = left + pw * nx;
+        let new_x1 = left + pw * (nx + nw);
+        let new_y1 = bottom + ph * (1.0 - ny);
+        let new_y0 = bottom + ph * (1.0 - ny - nh);
+
+        let box_arr = vec![
+            Object::Real(new_x0),
+            Object::Real(new_y0),
+            Object::Real(new_x1),
+            Object::Real(new_y1),
+        ];
+
+        if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            pdict.set("CropBox", Object::Array(box_arr.clone()));
+            pdict.set("MediaBox", Object::Array(box_arr));
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save cropped PDF: {}", e)))?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((total, size))
+}
+
 /// Losslessly sets document properties (`/Title`, `/Author`, `/Subject`, `/Keywords`) in a PDF's
 /// `/Info` dictionary without altering or re-encoding any page content.
 pub fn set_pdf_metadata(

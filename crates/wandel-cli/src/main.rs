@@ -499,6 +499,34 @@ enum Commands {
         #[arg(long)]
         stereo_widen: bool,
 
+        /// Orton dreamy photographic glow strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        orton_glow: f32,
+
+        /// Charcoal ink edge-detection sketch blend strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        sketch: f32,
+
+        /// Video midtone gamma curve adjustment (0.2..=3.0, default 1.0)
+        #[arg(long, default_value_t = 1.0)]
+        video_gamma: f32,
+
+        /// LED/timelapse luminance deflicker filter for video
+        #[arg(long)]
+        deflicker: bool,
+
+        /// Broadcast brickwall peak limiter for audio (alimiter)
+        #[arg(long)]
+        audio_limiter: bool,
+
+        /// Flexible custom crop box (normalized x,y,width,height in 0..1, e.g. 0.1,0.1,0.8,0.8)
+        #[arg(long)]
+        crop_box: Option<String>,
+
+        /// Flexible custom crop box specifically for video (normalized x,y,width,height in 0..1)
+        #[arg(long)]
+        video_crop: Option<String>,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -1103,6 +1131,23 @@ enum Commands {
         /// Position: top-left, top-right, center, bottom-left, bottom-right
         #[arg(long, default_value = "bottom-right")]
         pos: String,
+    },
+
+    /// Losslessly strip all comments, sticky notes, highlights, and link annotations from a PDF
+    PdfStripAnnots {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+    },
+
+    /// Losslessly crop every page of a PDF to a normalized region (x,y,width,height in 0..1)
+    PdfCropBox {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Normalized top-left crop box 'x,y,width,height' (0.0..=1.0, e.g. 0.1,0.1,0.8,0.8)
+        #[arg(long = "box")]
+        crop_box: String,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2412,6 +2457,56 @@ fn run() {
                 }
             }
         }
+        Commands::PdfStripAnnots { input, output } => {
+            match wandel_core::strip_pdf_annotations(&input, &output) {
+                Ok((pages, removed, bytes)) => println!(
+                    "Stripped {} annotation(s) across {} PDF page(s) -> {} ({:.1} KB)",
+                    removed,
+                    pages,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF annotation stripping failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfCropBox {
+            input,
+            output,
+            crop_box,
+        } => {
+            let parts: Vec<f32> = crop_box
+                .split(',')
+                .filter_map(|s| s.trim().parse::<f32>().ok())
+                .collect();
+            if parts.len() != 4 {
+                eprintln!(
+                    "Invalid --box '{}'. Expected 4 comma-separated floats 'x,y,width,height' in 0..1.",
+                    crop_box
+                );
+                std::process::exit(1);
+            }
+            match wandel_core::crop_pdf_box(
+                &input, &output, parts[0], parts[1], parts[2], parts[3],
+            ) {
+                Ok((pages, bytes)) => println!(
+                    "Cropped {} PDF page(s) to box ({:.2},{:.2},{:.2},{:.2}) -> {} ({:.1} KB)",
+                    pages,
+                    parts[0],
+                    parts[1],
+                    parts[2],
+                    parts[3],
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF region crop failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2575,6 +2670,13 @@ fn run() {
             video_denoise,
             cinema_bars,
             stereo_widen,
+            orton_glow,
+            sketch,
+            video_gamma,
+            deflicker,
+            audio_limiter,
+            crop_box,
+            video_crop,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2672,6 +2774,52 @@ fn run() {
             settings.video.video_denoise = video_denoise;
             settings.video.cinema_bars = cinema_bars;
             settings.video.audio_stereo_widen = stereo_widen;
+            settings.image.orton_glow = orton_glow.clamp(0.0, 1.0);
+            settings.image.sketch_strength = sketch.clamp(0.0, 1.0);
+            settings.video.video_gamma = video_gamma.clamp(0.2, 3.0);
+            settings.video.video_deflicker = deflicker;
+            settings.video.audio_limiter = audio_limiter;
+            let parse_norm_crop = |spec: &str| -> Option<wandel_core::NormalizedCrop> {
+                let p: Vec<f32> = spec
+                    .split(',')
+                    .filter_map(|s| s.trim().parse::<f32>().ok())
+                    .collect();
+                if p.len() == 4 {
+                    Some(wandel_core::NormalizedCrop {
+                        x: p[0].clamp(0.0, 0.95),
+                        y: p[1].clamp(0.0, 0.95),
+                        width: p[2].clamp(0.05, 1.0),
+                        height: p[3].clamp(0.05, 1.0),
+                    })
+                } else {
+                    None
+                }
+            };
+            if let Some(ref c) = crop_box {
+                if let Some(nc) = parse_norm_crop(c) {
+                    settings.image.custom_crop = Some(nc);
+                    if video_crop.is_none() {
+                        settings.video.custom_crop = Some(nc);
+                    }
+                } else {
+                    eprintln!(
+                        "Invalid --crop-box '{}'. Expected 'x,y,width,height' in 0..1.",
+                        c
+                    );
+                    std::process::exit(1);
+                }
+            }
+            if let Some(ref vc) = video_crop {
+                if let Some(nc) = parse_norm_crop(vc) {
+                    settings.video.custom_crop = Some(nc);
+                } else {
+                    eprintln!(
+                        "Invalid --video-crop '{}'. Expected 'x,y,width,height' in 0..1.",
+                        vc
+                    );
+                    std::process::exit(1);
+                }
+            }
             settings.image.grayscale = grayscale;
             settings.image.sharpen = sharpen;
             settings.image.blur_sigma = blur.clamp(0.0, 20.0);

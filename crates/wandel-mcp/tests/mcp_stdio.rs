@@ -584,6 +584,13 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "videoDenoise",
         "cinemaBars",
         "audioStereoWiden",
+        "ortonGlow",
+        "sketchStrength",
+        "videoGamma",
+        "videoDeflicker",
+        "audioLimiter",
+        "customCrop",
+        "videoCrop",
         "replaceBgImage",
     ] {
         assert!(
@@ -633,6 +640,14 @@ fn v35_mcp_full_engine_parity_and_schema() {
     assert!(
         pdf_actions.iter().any(|v| v == "stamp_qr"),
         "Missing 'stamp_qr' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "strip_annotations"),
+        "Missing 'strip_annotations' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "crop_box"),
+        "Missing 'crop_box' action in wandel_pdf_ops"
     );
     for key in [
         "plan",

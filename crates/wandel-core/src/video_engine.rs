@@ -806,6 +806,9 @@ fn build_ffmpeg_args(
             if settings.normalize_loudness {
                 afilters.push("loudnorm".to_string());
             }
+            if settings.audio_limiter {
+                afilters.push("alimiter=limit=0.95:attack=5:release=50".to_string());
+            }
             if !afilters.is_empty() {
                 args.extend(["-af".into(), afilters.join(",")]);
             }
@@ -872,6 +875,16 @@ fn build_ffmpeg_args(
             if let Some(crop_f) = auto_crop_filter {
                 vfilters.push(crop_f.to_string());
             }
+            if let Some(cc) = settings.custom_crop {
+                let cx = cc.x.clamp(0.0, 0.95);
+                let cy = cc.y.clamp(0.0, 0.95);
+                let cw = cc.width.clamp(0.05, 1.0 - cx);
+                let ch = cc.height.clamp(0.05, 1.0 - cy);
+                vfilters.push(format!(
+                    "crop=max(2\\,trunc(iw*{:.5}/2)*2):max(2\\,trunc(ih*{:.5}/2)*2):trunc(iw*{:.5}/2)*2:trunc(ih*{:.5}/2)*2",
+                    cw, ch, cx, cy
+                ));
+            }
             if settings.deinterlace {
                 vfilters.push("yadif=mode=0:parity=-1:deint=1".into());
             }
@@ -930,18 +943,23 @@ fn build_ffmpeg_args(
                         .into(),
                 );
             }
+            if settings.video_deflicker {
+                vfilters.push("deflicker".into());
+            }
             if let Some(color_vf) = settings.color_filter.ffmpeg_filter() {
                 vfilters.push(color_vf.to_string());
             }
             if settings.brightness.abs() > 0.01
                 || (settings.contrast - 1.0).abs() > 0.01
                 || (settings.saturation - 1.0).abs() > 0.01
+                || (settings.video_gamma - 1.0).abs() > 0.01
             {
                 vfilters.push(format!(
-                    "eq=brightness={:.2}:contrast={:.2}:saturation={:.2}",
+                    "eq=brightness={:.2}:contrast={:.2}:saturation={:.2}:gamma={:.2}",
                     settings.brightness.clamp(-1.0, 1.0),
                     settings.contrast.clamp(0.2, 2.0),
-                    settings.saturation.clamp(0.0, 3.0)
+                    settings.saturation.clamp(0.0, 3.0),
+                    settings.video_gamma.clamp(0.2, 3.0)
                 ));
             }
             if let Some(lut_path) = settings.lut_path.as_ref().filter(|p| p.is_file()) {
@@ -1175,6 +1193,9 @@ fn build_ffmpeg_args(
                         ));
                     }
                     push_pitch_shift_filters(&mut afilters, settings.audio_pitch_semitones);
+                    if settings.audio_limiter {
+                        afilters.push("alimiter=limit=0.95:attack=5:release=50".to_string());
+                    }
                     if !afilters.is_empty() {
                         args.extend(["-af".into(), afilters.join(",")]);
                     }

@@ -124,6 +124,7 @@ export default function App() {
   const [dataUrlItem, setDataUrlItem] = useState<QueueItem | null>(null);
   const [watchFolders, setWatchFolders] = useState<WatchFolderInfo[]>([]);
   const [previewItem, setPreviewItem] = useState<QueueItem | null>(null);
+  const [previewInitialCrop, setPreviewInitialCrop] = useState(false);
   const [hardware, setHardware] = useState<HardwareCapabilities | null>(null);
   const [locale, setLocale] = useState<Locale>(() => {
     return localStorage.getItem("wandel-locale") === "de" ? "de" : "en";
@@ -944,6 +945,77 @@ export default function App() {
       await revealItemInDir(dest);
     } catch (err) {
       setBatchSummary(`PDF QR stamp failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleStripPdfAnnots = useCallback(async (item: QueueItem) => {
+    const dest = await save({
+      title: "Save Sanitized PDF (No Annotations)",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_clean_annots.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Losslessly stripping PDF comments and annotations...");
+    try {
+      const [pages, removed, bytes] = await invoke<[number, number, number]>(
+        "strip_pdf_annotations",
+        {
+          path: item.path,
+          outputPath: dest,
+        }
+      );
+      setBatchSummary(
+        `Stripped ${removed} annotation${removed === 1 ? "" : "s"} across ${pages} page${pages === 1 ? "" : "s"} (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF annotation stripping failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleCropPdfBox = useCallback(async (item: QueueItem) => {
+    const raw = window.prompt(
+      "Custom PDF region crop (top-left x,y,width,height as 0..1 or percentages, e.g. '10%,10%,80%,80%' or '0.1,0.1,0.8,0.8'):",
+      "10%,10%,80%,80%"
+    );
+    if (raw === null) return;
+    const nums = raw.split(",").map((s) => {
+      const t = s.trim();
+      if (t.endsWith("%")) {
+        return (Number.parseFloat(t.slice(0, -1)) || 0) / 100;
+      }
+      return Number.parseFloat(t) || 0;
+    });
+    if (nums.length !== 4) {
+      setBatchSummary("Expected 4 values: x,y,width,height");
+      return;
+    }
+    const [x, y, width, height] = nums;
+
+    const dest = await save({
+      title: "Save Region-Cropped PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_cropped.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Losslessly cropping PDF page region...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("crop_pdf_box", {
+        path: item.path,
+        outputPath: dest,
+        x,
+        y,
+        width,
+        height,
+      });
+      setBatchSummary(
+        `Cropped ${pages} PDF page${pages === 1 ? "" : "s"} (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF region crop failed: ${String(err)}`);
     }
   }, []);
 
@@ -2787,6 +2859,8 @@ export default function App() {
               onStampPdfLogo={handleStampPdfLogo}
               onAddPdfMargins={handleAddPdfMargins}
               onStampPdfQr={handleStampPdfQr}
+              onStripPdfAnnots={handleStripPdfAnnots}
+              onCropPdfBox={handleCropPdfBox}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}
@@ -2849,6 +2923,13 @@ export default function App() {
             onPickVideoWatermark={handlePickVideoWatermark}
             onPickSubtitle={handlePickSubtitle}
             onPickReplaceAudio={handlePickReplaceAudio}
+            onOpenVisualCrop={(kind) => {
+              const target = items.find((i) => i.mediaKind === kind);
+              if (target) {
+                setPreviewInitialCrop(true);
+                setPreviewItem(target);
+              }
+            }}
           />
           <div className="shrink-0">
             <WandelButton
@@ -2870,6 +2951,7 @@ export default function App() {
               ? { ...settings.image, format: previewItem.overrideImageFormat }
               : settings.image
           }
+          initialMode={previewInitialCrop ? "crop" : "compare"}
           onApplyCustomCrop={(customCrop) =>
             setSettings((prev) => ({
               ...prev,
@@ -2911,7 +2993,10 @@ export default function App() {
               },
             }))
           }
-          onClose={() => setPreviewItem(null)}
+          onClose={() => {
+            setPreviewInitialCrop(false);
+            setPreviewItem(null);
+          }}
         />
       )}
 
@@ -2930,7 +3015,10 @@ export default function App() {
               },
             }))
           }
-          onClose={() => setPreviewItem(null)}
+          onClose={() => {
+            setPreviewInitialCrop(false);
+            setPreviewItem(null);
+          }}
         />
       )}
 
@@ -2939,11 +3027,19 @@ export default function App() {
           item={previewItem}
           trimStartSecs={settings.video.trimStartSecs}
           trimEndSecs={settings.video.trimEndSecs}
+          initialCropMode={previewInitialCrop}
+          videoCrop={settings.video.customCrop}
           videoWatermark={settings.video.watermark}
           videoTextWatermark={settings.video.textWatermark}
           videoCaption={settings.video.captionText}
           watermarkStartSecs={settings.video.watermarkStartSecs}
           watermarkEndSecs={settings.video.watermarkEndSecs}
+          onApplyVideoCrop={(customCrop) =>
+            setSettings((prev) => ({
+              ...prev,
+              video: { ...prev.video, customCrop },
+            }))
+          }
           onUpdateWatermarkPos={(kind, x, y) =>
             setSettings((prev) => ({
               ...prev,
@@ -2981,7 +3077,10 @@ export default function App() {
               },
             }))
           }
-          onClose={() => setPreviewItem(null)}
+          onClose={() => {
+            setPreviewInitialCrop(false);
+            setPreviewItem(null);
+          }}
         />
       )}
 

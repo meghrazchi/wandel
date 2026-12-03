@@ -78,6 +78,7 @@ interface SettingsPanelProps {
   onPickVideoWatermark: () => void;
   onPickSubtitle: () => void;
   onPickReplaceAudio: () => void;
+  onOpenVisualCrop?: (kind: "image" | "video") => void;
 }
 
 type SectionId =
@@ -119,6 +120,7 @@ export function SettingsPanel({
   onPickVideoWatermark,
   onPickSubtitle,
   onPickReplaceAudio,
+  onOpenVisualCrop,
 }: SettingsPanelProps) {
   const [manualTab, setManualTab] = useState<"image" | "video">("image");
   const [openSections, setOpenSections] = useState<Record<SectionId, boolean>>({
@@ -184,6 +186,7 @@ export function SettingsPanel({
     (img.flipHorizontal ? 1 : 0) +
     (img.flipVertical ? 1 : 0) +
     (img.cropAspect ? 1 : 0) +
+    (img.customCrop ? 1 : 0) +
     (img.autoTrimBorder ? 1 : 0) +
     (img.padAspect ? 1 : 0);
 
@@ -211,6 +214,8 @@ export function SettingsPanel({
     ((img.tiltShift ?? 0) > 0 ? 1 : 0) +
     (img.colorSplashHue != null ? 1 : 0) +
     ((img.posterizeLevels ?? 0) >= 2 ? 1 : 0) +
+    ((img.ortonGlow ?? 0) > 0 ? 1 : 0) +
+    ((img.sketchStrength ?? 0) > 0 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -256,6 +261,9 @@ export function SettingsPanel({
     ((vid.videoGrain ?? 0) > 0 ? 1 : 0) +
     (vid.videoDenoise ? 1 : 0) +
     (vid.cinemaBars ? 1 : 0) +
+    ((vid.videoGamma ?? 1) !== 1 ? 1 : 0) +
+    (vid.videoDeflicker ? 1 : 0) +
+    (vid.customCrop ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
@@ -265,6 +273,7 @@ export function SettingsPanel({
     (vid.audioHighpass ? 1 : 0) +
     (vid.audioCompress ? 1 : 0) +
     (vid.audioStereoWiden ? 1 : 0) +
+    (vid.audioLimiter ? 1 : 0) +
     (vid.normalizeLoudness ? 1 : 0) +
     (vid.trimSilence ? 1 : 0) +
     (vid.audioGainDb !== 0 ? 1 : 0) +
@@ -292,6 +301,14 @@ export function SettingsPanel({
             : []),
           ...(img.cropAspect
             ? [{ label: `Crop ${img.cropAspect}`, clear: () => updateImage({ cropAspect: null }) }]
+            : []),
+          ...(img.customCrop
+            ? [
+                {
+                  label: `Custom Crop (${Math.round(img.customCrop.width * 100)}%×${Math.round(img.customCrop.height * 100)}%)`,
+                  clear: () => updateImage({ customCrop: null }),
+                },
+              ]
             : []),
           ...(img.autoTrimBorder
             ? [{ label: "Auto-Trim", clear: () => updateImage({ autoTrimBorder: false }) }]
@@ -356,6 +373,14 @@ export function SettingsPanel({
             : []),
           ...(vid.aspectReframe !== "none"
             ? [{ label: `Reframe ${vid.aspectReframe}`, clear: () => updateVideo({ aspectReframe: "none" }) }]
+            : []),
+          ...(vid.customCrop
+            ? [
+                {
+                  label: `Video Crop (${Math.round(vid.customCrop.width * 100)}%×${Math.round(vid.customCrop.height * 100)}%)`,
+                  clear: () => updateVideo({ customCrop: null }),
+                },
+              ]
             : []),
           ...(vid.playbackMode !== "normal"
             ? [{ label: vid.playbackMode, clear: () => updateVideo({ playbackMode: "normal" }) }]
@@ -823,6 +848,42 @@ export function SettingsPanel({
               </div>
             </div>
 
+            {/* Flexible On-Screen Visual Image Crop */}
+            <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2 space-y-1.5 dark:border-zinc-800 dark:bg-zinc-900/50">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
+                  Flexible Visual Crop (Exact Size)
+                </span>
+                {img.customCrop && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => updateImage({ customCrop: null })}
+                    className="text-[10px] font-medium text-rose-500 hover:underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              {img.customCrop && (
+                <div className="text-[10px] text-indigo-600 dark:text-indigo-400">
+                  Active box: {Math.round(img.customCrop.x * 100)}%, {Math.round(img.customCrop.y * 100)}% ·{" "}
+                  {Math.round(img.customCrop.width * 100)}% × {Math.round(img.customCrop.height * 100)}%
+                </div>
+              )}
+              {onOpenVisualCrop && (
+                <button
+                  type="button"
+                  disabled={disabled || imageCount === 0}
+                  onClick={() => onOpenVisualCrop("image")}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 py-1.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-45 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/70 cursor-pointer"
+                >
+                  <Crop className="h-3.5 w-3.5" />
+                  {img.customCrop ? "Edit Visual Crop on Screen" : "Open Visual Crop on Screen"}
+                </button>
+              )}
+            </div>
+
             <div>
               <div className="mb-1 text-[10px] font-semibold text-zinc-500">
                 Pad to Aspect (No-Crop)
@@ -1117,6 +1178,8 @@ export function SettingsPanel({
                 { label: "Horizon", min: -45, max: 45, step: 0.5, val: img.fineRotateDeg ?? 0, set: (v: number) => updateImage({ fineRotateDeg: v }), disp: `${img.fineRotateDeg ?? 0}°` },
                 { label: "Tilt-Shift", min: 0, max: 100, step: 1, val: Math.round((img.tiltShift ?? 0) * 100), set: (v: number) => updateImage({ tiltShift: v / 100 }), disp: `${Math.round((img.tiltShift ?? 0) * 100)}%` },
                 { label: "Posterize", min: 0, max: 16, step: 1, val: img.posterizeLevels ?? 0, set: (v: number) => updateImage({ posterizeLevels: v === 1 ? 2 : v }), disp: (img.posterizeLevels ?? 0) >= 2 ? `${img.posterizeLevels}` : "Off" },
+                { label: "Orton Glow", min: 0, max: 100, step: 1, val: Math.round((img.ortonGlow ?? 0) * 100), set: (v: number) => updateImage({ ortonGlow: v / 100 }), disp: `${Math.round((img.ortonGlow ?? 0) * 100)}%` },
+                { label: "Ink Sketch", min: 0, max: 100, step: 1, val: Math.round((img.sketchStrength ?? 0) * 100), set: (v: number) => updateImage({ sketchStrength: v / 100 }), disp: `${Math.round((img.sketchStrength ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1863,6 +1926,42 @@ export function SettingsPanel({
                   )}
                 </div>
 
+                {/* Flexible On-Screen Visual Video Crop */}
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-2 space-y-1.5 dark:border-zinc-800 dark:bg-zinc-900/50">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
+                      Flexible Video Crop (Exact Size)
+                    </span>
+                    {vid.customCrop && (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => updateVideo({ customCrop: null })}
+                        className="text-[10px] font-medium text-rose-500 hover:underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {vid.customCrop && (
+                    <div className="text-[10px] text-indigo-600 dark:text-indigo-400">
+                      Active box: {Math.round(vid.customCrop.x * 100)}%, {Math.round(vid.customCrop.y * 100)}% ·{" "}
+                      {Math.round(vid.customCrop.width * 100)}% × {Math.round(vid.customCrop.height * 100)}%
+                    </div>
+                  )}
+                  {onOpenVisualCrop && (
+                    <button
+                      type="button"
+                      disabled={disabled || videoCount === 0}
+                      onClick={() => onOpenVisualCrop("video")}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 py-1.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-45 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/70 cursor-pointer"
+                    >
+                      <Crop className="h-3.5 w-3.5" />
+                      {vid.customCrop ? "Edit Video Crop on Screen" : "Open Visual Video Crop"}
+                    </button>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
@@ -2107,6 +2206,15 @@ export function SettingsPanel({
                         set: (v: number) => updateVideo({ videoGrain: v / 100 }),
                         disp: `${Math.round((vid.videoGrain ?? 0) * 100)}%`,
                       },
+                      {
+                        label: "Gamma",
+                        min: 40,
+                        max: 220,
+                        step: 5,
+                        val: Math.round((vid.videoGamma ?? 1) * 100),
+                        set: (v: number) => updateVideo({ videoGamma: v / 100 }),
+                        disp: `${(vid.videoGamma ?? 1).toFixed(2)}`,
+                      },
                     ].map((s) => (
                       <div key={s.label} className="flex items-center gap-2 text-[10px] text-zinc-500">
                         <span className="w-14">{s.label}</span>
@@ -2155,6 +2263,18 @@ export function SettingsPanel({
                         disabled={disabled}
                         onChange={(e) =>
                           updateVideo({ cinemaBars: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-indigo-600"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                      <span>LED / Timelapse Deflicker</span>
+                      <input
+                        type="checkbox"
+                        checked={vid.videoDeflicker ?? false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoDeflicker: e.target.checked })
                         }
                         className="h-3.5 w-3.5 accent-indigo-600"
                       />
@@ -2350,6 +2470,18 @@ export function SettingsPanel({
                   disabled={disabled}
                   onChange={(e) =>
                     updateVideo({ audioStereoWiden: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Peak Limiter (Anti-Clip)</span>
+                <input
+                  type="checkbox"
+                  checked={vid.audioLimiter ?? false}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateVideo({ audioLimiter: e.target.checked })
                   }
                   className="h-3.5 w-3.5 accent-indigo-600"
                 />
