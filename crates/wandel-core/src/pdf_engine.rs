@@ -2889,6 +2889,94 @@ pub fn stamp_pdf_image(
     Ok((total, size))
 }
 
+/// Losslessly expands every page's `/MediaBox` (and `/CropBox` if present) by the specified
+/// point margins (`left_pt`, `right_pt`, `top_pt`, `bottom_pt`), adding clean white binding
+/// gutters or note-taking space without altering or re-encoding any page content.
+pub fn add_pdf_margins(
+    input: &Path,
+    output: &Path,
+    left_pt: f32,
+    right_pt: f32,
+    top_pt: f32,
+    bottom_pt: f32,
+) -> Result<(usize, u64)> {
+    use lopdf::Object;
+
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let total = pages.len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let l = left_pt.clamp(0.0, 500.0);
+    let r = right_pt.clamp(0.0, 500.0);
+    let t = top_pt.clamp(0.0, 500.0);
+    let b = bottom_pt.clamp(0.0, 500.0);
+
+    let parse_box = |arr: &[Object]| -> Option<[f32; 4]> {
+        if arr.len() < 4 {
+            return None;
+        }
+        let get = |obj: &Object| -> Option<f32> {
+            obj.as_float()
+                .or_else(|_| obj.as_i64().map(|v| v as f32))
+                .ok()
+        };
+        Some([get(&arr[0])?, get(&arr[1])?, get(&arr[2])?, get(&arr[3])?])
+    };
+
+    for (_, &page_id) in pages.iter() {
+        let media = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"MediaBox").ok())
+            .and_then(|mb| mb.as_array().ok())
+            .and_then(|arr| parse_box(arr))
+            .unwrap_or([0.0, 0.0, 595.28, 841.89]);
+
+        let new_media = vec![
+            Object::Real(media[0] - l),
+            Object::Real(media[1] - b),
+            Object::Real(media[2] + r),
+            Object::Real(media[3] + t),
+        ];
+
+        let new_crop = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"CropBox").ok())
+            .and_then(|cb| cb.as_array().ok())
+            .and_then(|arr| parse_box(arr))
+            .map(|cb| {
+                vec![
+                    Object::Real(cb[0] - l),
+                    Object::Real(cb[1] - b),
+                    Object::Real(cb[2] + r),
+                    Object::Real(cb[3] + t),
+                ]
+            });
+
+        if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            pdict.set("MediaBox", Object::Array(new_media));
+            if let Some(cb) = new_crop {
+                pdict.set("CropBox", Object::Array(cb));
+            }
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save padded PDF: {}", e)))?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((total, size))
+}
+
 /// Losslessly sets document properties (`/Title`, `/Author`, `/Subject`, `/Keywords`) in a PDF's
 /// `/Info` dictionary without altering or re-encoding any page content.
 pub fn set_pdf_metadata(

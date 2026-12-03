@@ -689,10 +689,17 @@ pub fn apply_post_decode_pipeline(
     is_svg: bool,
     ffmpeg_path: Option<&Path>,
 ) -> Result<DynamicImage> {
-    let transformed = apply_image_transforms(decoded, settings);
+    let mut transformed = apply_image_transforms(decoded, settings);
+    if settings.fine_rotate_deg.abs() > 0.05 {
+        transformed = apply_fine_rotate(transformed, settings.fine_rotate_deg.clamp(-45.0, 45.0));
+    }
 
     // SVGs are already rasterized at target dimensions unless cropped/rotated
-    let mut processed = if is_svg && settings.crop_aspect.is_none() && settings.rotate == 0 {
+    let mut processed = if is_svg
+        && settings.crop_aspect.is_none()
+        && settings.rotate == 0
+        && settings.fine_rotate_deg.abs() <= 0.05
+    {
         transformed
     } else {
         resize_image(transformed, &settings.resize, settings.never_upscale)?
@@ -777,6 +784,9 @@ pub fn apply_post_decode_pipeline(
     }
     if settings.blur_sigma > 0.1 {
         processed = processed.blur(settings.blur_sigma.clamp(0.1, 20.0));
+    }
+    if settings.tilt_shift > 0.01 {
+        processed = apply_tilt_shift(processed, settings.tilt_shift.clamp(0.0, 1.0));
     }
     if !settings.blur_regions.is_empty() {
         processed = apply_blur_regions(processed, &settings.blur_regions);
@@ -2095,6 +2105,123 @@ fn apply_solid_border(img: DynamicImage, border_px: u32, hex: &str) -> DynamicIm
         image::RgbaImage::from_pixel(w + b * 2, h + b * 2, image::Rgba([r, g, bl, 255]));
     image::imageops::overlay(&mut canvas, &rgba, i64::from(b), i64::from(b));
     DynamicImage::ImageRgba8(canvas)
+}
+
+/// Pure-Rust parallel arbitrary-angle horizon rotation with automatic largest-inscribed-rectangle
+/// crop of the original aspect ratio so straightened photos never have black corner wedges.
+fn apply_fine_rotate(img: DynamicImage, deg: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 4 || h < 4 || deg.abs() <= 0.05 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+
+    let rad = deg.to_radians();
+    let cos_a = rad.cos();
+    let sin_a = rad.sin();
+    let abs_cos = cos_a.abs();
+    let abs_sin = sin_a.abs();
+
+    let wf = w as f32;
+    let hf = h as f32;
+    // Uniform scale factor s <= 1 so the inscribed same-aspect rectangle fits inside rotated bounds
+    let scale_w = wf / (wf * abs_cos + hf * abs_sin);
+    let scale_h = hf / (wf * abs_sin + hf * abs_cos);
+    let scale = scale_w.min(scale_h).clamp(0.1, 1.0);
+
+    let out_w = ((wf * scale).floor() as u32).max(2);
+    let out_h = ((hf * scale).floor() as u32).max(2);
+
+    let src_cx = (wf - 1.0) * 0.5;
+    let src_cy = (hf - 1.0) * 0.5;
+    let dst_cx = (out_w as f32 - 1.0) * 0.5;
+    let dst_cy = (out_h as f32 - 1.0) * 0.5;
+
+    let src_raw = rgba.as_raw();
+    let stride = (w as usize) * 4;
+    let mut out_raw = vec![0u8; (out_w as usize) * (out_h as usize) * 4];
+    let out_stride = (out_w as usize) * 4;
+
+    out_raw
+        .par_chunks_mut(out_stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let dy = y as f32 - dst_cy;
+            for x in 0..(out_w as usize) {
+                let dx = x as f32 - dst_cx;
+                // Inverse rotation to sample source pixel
+                let sx = (dx * cos_a + dy * sin_a + src_cx).clamp(0.0, wf - 1.001);
+                let sy = (-dx * sin_a + dy * cos_a + src_cy).clamp(0.0, hf - 1.001);
+                let x0 = sx.floor() as usize;
+                let y0 = sy.floor() as usize;
+                let x1 = (x0 + 1).min(w as usize - 1);
+                let y1 = (y0 + 1).min(h as usize - 1);
+                let fx = sx - x0 as f32;
+                let fy = sy - y0 as f32;
+
+                let i00 = y0 * stride + x0 * 4;
+                let i10 = y0 * stride + x1 * 4;
+                let i01 = y1 * stride + x0 * 4;
+                let i11 = y1 * stride + x1 * 4;
+
+                let dst_i = x * 4;
+                for c in 0..4 {
+                    let top = src_raw[i00 + c] as f32 * (1.0 - fx) + src_raw[i10 + c] as f32 * fx;
+                    let bot = src_raw[i01 + c] as f32 * (1.0 - fx) + src_raw[i11 + c] as f32 * fx;
+                    row[dst_i + c] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+
+    let out_img = image::RgbaImage::from_raw(out_w, out_h, out_raw).unwrap_or(rgba);
+    DynamicImage::ImageRgba8(out_img)
+}
+
+/// Pure-Rust parallel Tilt-Shift miniature blur: keeps the central horizontal band razor-sharp
+/// and smoothly blends into a Gaussian-blurred top and bottom for shallow depth-of-field.
+fn apply_tilt_shift(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let s = strength.clamp(0.0, 1.0);
+    if s <= 0.01 {
+        return img;
+    }
+    let sigma = 2.0 + s * 8.0;
+    let blurred = img.blur(sigma).to_rgba8();
+    let mut sharp = img.to_rgba8();
+    let (w, h) = sharp.dimensions();
+    if h < 4 {
+        return DynamicImage::ImageRgba8(sharp);
+    }
+
+    let stride = (w as usize) * 4;
+    let blur_raw = blurred.as_raw();
+    let hf = (h - 1) as f32;
+
+    sharp
+        .as_mut()
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let norm_y = y as f32 / hf;
+            // Distance from horizontal center (0.0 at center, 0.5 at top/bottom)
+            let dist = (norm_y - 0.5).abs();
+            // Inner 15% half-band stays completely sharp; smoothly ramps to full blur by 0.45
+            let t = ((dist - 0.15) / 0.30).clamp(0.0, 1.0);
+            let mix = t * t * (3.0 - 2.0 * t); // smoothstep
+            if mix <= 0.001 {
+                return;
+            }
+            let inv = 1.0 - mix;
+            let row_off = y * stride;
+            for (dst, &b_val) in row.iter_mut().zip(&blur_raw[row_off..row_off + stride]) {
+                *dst = (*dst as f32 * inv + b_val as f32 * mix)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+            }
+        });
+
+    DynamicImage::ImageRgba8(sharp)
 }
 
 fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {

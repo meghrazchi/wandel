@@ -211,6 +211,8 @@ pub fn tool_definitions() -> Value {
                     "dehaze": { "type": "number", "minimum": 0.0, "maximum": 100.0, "default": 0.0, "description": "Atmospheric dehaze / haze removal strength (0 to 100)." },
                     "borderPx": { "type": "integer", "minimum": 0, "maximum": 400, "default": 0, "description": "Solid gallery mat border thickness in pixels around images (0 to 400)." },
                     "borderHex": { "type": "string", "default": "#ffffff", "description": "Hex color for solid gallery mat border (e.g. '#ffffff' or '#111111')." },
+                    "fineRotateDeg": { "type": "number", "minimum": -45.0, "maximum": 45.0, "default": 0.0, "description": "Fine horizon-leveling rotation angle in degrees (-45 to +45) with auto inscribed crop." },
+                    "tiltShift": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Tilt-shift miniature horizontal depth blur strength (0.0 to 1.0)." },
                     "splitTone": {
                         "type": "object",
                         "description": "Cinematic split-toning (shadowHex, highlightHex, optional strength 0.0..=1.0).",
@@ -312,6 +314,9 @@ pub fn tool_definitions() -> Value {
                     "audioCompress": { "type": "boolean", "default": false, "description": "Apply broadcast dynamic range compressor (FFmpeg acompressor) to audio." },
                     "videoGrayscale": { "type": "boolean", "default": false, "description": "Render video in monochrome grayscale (hue=s=0)." },
                     "videoBlur": { "type": "number", "minimum": 0.0, "maximum": 20.0, "default": 0.0, "description": "Gaussian blur sigma for B-roll or privacy video backgrounds (0.0 to 20.0)." },
+                    "loopCount": { "type": "integer", "minimum": 1, "maximum": 10, "default": 1, "description": "Seamless video loop multiplier (1 to 10)." },
+                    "videoGrain": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Analog cinema film grain strength for video (0.0 to 1.0)." },
+                    "audioHighpass": { "type": "boolean", "default": false, "description": "Apply 80 Hz broadcast high-pass rumble/wind filter (highpass=f=80)." },
                     "pdfDpi": { "type": "integer", "minimum": 72, "maximum": 300, "default": 150, "description": "Rasterization DPI when converting PDF pages to images." },
                     "pdfPageRange": { "type": "string", "description": "1-based page range when converting PDF pages to images (e.g. '1-3,5')." },
                     "bundleZip": { "type": "boolean", "default": false },
@@ -402,7 +407,8 @@ pub fn tool_definitions() -> Value {
                             "header_footer",
                             "grayscale",
                             "bates_number",
-                            "stamp_logo"
+                            "stamp_logo",
+                            "add_margins"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
@@ -442,6 +448,10 @@ pub fn tool_definitions() -> Value {
                     "logoPath": { "type": "string", "description": "Path to PNG, SVG, WebP, or JPG logo/signature image for action='stamp_logo'." },
                     "scalePercent": { "type": "number", "minimum": 2.0, "maximum": 95.0, "default": 18.0, "description": "Logo width as percentage of page width for action='stamp_logo'." },
                     "position": { "type": "string", "enum": ["top_left", "top_right", "center", "bottom_left", "bottom_right"], "default": "bottom_right", "description": "Corner/center placement for action='stamp_logo'." },
+                    "leftPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 36.0, "description": "Left margin in PDF points for action='add_margins'." },
+                    "rightPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 0.0, "description": "Right margin in PDF points for action='add_margins'." },
+                    "topPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 0.0, "description": "Top margin in PDF points for action='add_margins'." },
+                    "bottomPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 0.0, "description": "Bottom margin in PDF points for action='add_margins'." },
                     "caseSensitive": { "type": "boolean", "default": false, "description": "Case-sensitive matching for action='search'." },
                     "reverseEven": { "type": "boolean", "default": false, "description": "Reverse the even PDF pages when interleaving a duplex scan." }
                 },

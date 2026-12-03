@@ -551,6 +551,12 @@ pub struct ImageSettings {
     /// Hex color for solid gallery mat border (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub border_hex: Option<String>,
+    /// Fine horizon-leveling rotation angle in degrees (-45.0..=45.0) with auto inscribed crop
+    #[serde(default)]
+    pub fine_rotate_deg: f32,
+    /// Tilt-shift miniature focus blur strength (0.0..=1.0)
+    #[serde(default)]
+    pub tilt_shift: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -650,6 +656,8 @@ impl Default for ImageSettings {
             dehaze: 0.0,
             border_px: 0,
             border_hex: default_bg_hex(),
+            fine_rotate_deg: 0.0,
+            tilt_shift: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -804,6 +812,19 @@ pub struct VideoSettings {
     /// Soft Gaussian B-roll blur sigma for video (0.0..=10.0)
     #[serde(default)]
     pub video_blur: f32,
+    /// Seamless video loop multiplier (1..=10, default 1) via FFmpeg `-stream_loop`
+    #[serde(default = "default_loop_count")]
+    pub loop_count: u32,
+    /// Analog cinema film grain strength for video (0.0..=1.0)
+    #[serde(default)]
+    pub video_grain: f32,
+    /// 80 Hz broadcast high-pass rumble/wind filter (`highpass=f=80`)
+    #[serde(default)]
+    pub audio_highpass: bool,
+}
+
+fn default_loop_count() -> u32 {
+    1
 }
 
 fn default_speed() -> f32 {
@@ -865,6 +886,9 @@ impl Default for VideoSettings {
             audio_compress: false,
             video_grayscale: false,
             video_blur: 0.0,
+            loop_count: 1,
+            video_grain: 0.0,
+            audio_highpass: false,
         }
     }
 }

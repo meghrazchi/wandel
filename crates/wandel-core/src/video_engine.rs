@@ -631,6 +631,11 @@ fn build_ffmpeg_args(
         args.extend(["-ss".into(), format!("{:.3}", start)]);
     }
 
+    if settings.loop_count > 1 {
+        let repeats = settings.loop_count.clamp(1, 10) - 1;
+        args.extend(["-stream_loop".into(), repeats.to_string()]);
+    }
+
     args.extend(["-i".into(), input.to_string_lossy().into_owned()]);
 
     let has_replace_audio = settings
@@ -747,6 +752,8 @@ fn build_ffmpeg_args(
             let mut afilters = Vec::new();
             if settings.denoise_audio {
                 afilters.push("highpass=f=80,lowpass=f=12000,afftdn=nf=-25".to_string());
+            } else if settings.audio_highpass {
+                afilters.push("highpass=f=80".to_string());
             }
             if let Some(eq_f) = settings.audio_eq.ffmpeg_filter() {
                 afilters.push(eq_f.to_string());
@@ -906,6 +913,10 @@ fn build_ffmpeg_args(
                     "gblur=sigma={:.2}",
                     settings.video_blur.clamp(0.1, 10.0)
                 ));
+            }
+            if settings.video_grain > 0.01 {
+                let g = (4.0 + settings.video_grain.clamp(0.0, 1.0) * 24.0).round() as u32;
+                vfilters.push(format!("noise=alls={}:allf=t+u", g));
             }
             if let Some(color_vf) = settings.color_filter.ffmpeg_filter() {
                 vfilters.push(color_vf.to_string());
@@ -1111,6 +1122,8 @@ fn build_ffmpeg_args(
                     let mut afilters = Vec::new();
                     if settings.denoise_audio {
                         afilters.push("highpass=f=80,lowpass=f=12000,afftdn=nf=-25".to_string());
+                    } else if settings.audio_highpass {
+                        afilters.push("highpass=f=80".to_string());
                     }
                     if let Some(eq_f) = settings.audio_eq.ffmpeg_filter() {
                         afilters.push(eq_f.to_string());

@@ -455,6 +455,26 @@ enum Commands {
         #[arg(long, default_value_t = 0.0)]
         video_blur: f32,
 
+        /// Fine horizon-leveling rotation angle in degrees (-45.0..=45.0) with auto inscribed crop
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        straighten: f32,
+
+        /// Tilt-shift miniature depth blur strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        tilt_shift: f32,
+
+        /// Seamless video loop multiplier (1..=10, default 1)
+        #[arg(long, default_value_t = 1)]
+        loop_count: u32,
+
+        /// Analog cinema film grain strength for video (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        video_grain: f32,
+
+        /// 80 Hz broadcast high-pass rumble/wind filter for audio (highpass=f=80)
+        #[arg(long)]
+        audio_highpass: bool,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -1024,6 +1044,25 @@ enum Commands {
         /// Position: top-left, top-right, center, bottom-left, bottom-right
         #[arg(long, default_value = "bottom-right")]
         pos: String,
+    },
+
+    /// Losslessly expand PDF page margins in points (for binding gutters or note space)
+    PdfMargins {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Left margin in PDF points (72 pt = 1 inch, default 36)
+        #[arg(long, default_value_t = 36.0)]
+        left: f32,
+        /// Right margin in PDF points (default 0)
+        #[arg(long, default_value_t = 0.0)]
+        right: f32,
+        /// Top margin in PDF points (default 0)
+        #[arg(long, default_value_t = 0.0)]
+        top: f32,
+        /// Bottom margin in PDF points (default 0)
+        #[arg(long, default_value_t = 0.0)]
+        bottom: f32,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2283,6 +2322,29 @@ fn run() {
                 }
             }
         }
+        Commands::PdfMargins {
+            input,
+            output,
+            left,
+            right,
+            top,
+            bottom,
+        } => match wandel_core::add_pdf_margins(&input, &output, left, right, top, bottom) {
+            Ok((pages, bytes)) => println!(
+                "Added margins (L:{:.0} R:{:.0} T:{:.0} B:{:.0} pt) to {} PDF page(s) -> {} ({:.1} KB)",
+                left,
+                right,
+                top,
+                bottom,
+                pages,
+                output.display(),
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF margin expansion failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2435,6 +2497,11 @@ fn run() {
             compress_audio,
             video_grayscale,
             video_blur,
+            straighten,
+            tilt_shift,
+            loop_count,
+            video_grain,
+            audio_highpass,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2521,6 +2588,11 @@ fn run() {
             settings.video.audio_compress = compress_audio;
             settings.video.video_grayscale = video_grayscale;
             settings.video.video_blur = video_blur.clamp(0.0, 20.0);
+            settings.image.fine_rotate_deg = straighten.clamp(-45.0, 45.0);
+            settings.image.tilt_shift = tilt_shift.clamp(0.0, 1.0);
+            settings.video.loop_count = loop_count.clamp(1, 10);
+            settings.video.video_grain = video_grain.clamp(0.0, 1.0);
+            settings.video.audio_highpass = audio_highpass;
             settings.image.grayscale = grayscale;
             settings.image.sharpen = sharpen;
             settings.image.blur_sigma = blur.clamp(0.0, 20.0);

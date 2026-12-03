@@ -856,6 +856,46 @@ export default function App() {
     }
   }, []);
 
+  const handleAddPdfMargins = useCallback(async (item: QueueItem) => {
+    const raw = window.prompt(
+      "Margins in PDF points (72 pt = 1 inch). Enter 'left,right,top,bottom' or a single value for all sides (e.g. '36,0,0,0' for a 0.5 in left binding gutter):",
+      "36,0,0,0"
+    );
+    if (raw === null) return;
+    const nums = raw
+      .split(",")
+      .map((s) => Math.max(0, Number.parseFloat(s.trim()) || 0));
+    const [leftPt, rightPt, topPt, bottomPt] =
+      nums.length === 1
+        ? [nums[0], nums[0], nums[0], nums[0]]
+        : [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0, nums[3] ?? 0];
+
+    const dest = await save({
+      title: "Save PDF with Margins",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_margins.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Losslessly expanding PDF page margins...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("add_pdf_margins", {
+        path: item.path,
+        outputPath: dest,
+        leftPt,
+        rightPt,
+        topPt,
+        bottomPt,
+      });
+      setBatchSummary(
+        `Added margins to ${pages} page${pages === 1 ? "" : "s"} (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF margin expansion failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -2694,6 +2734,7 @@ export default function App() {
               onGrayscalePdf={handleGrayscalePdf}
               onBatesPdf={handleBatesPdf}
               onStampPdfLogo={handleStampPdfLogo}
+              onAddPdfMargins={handleAddPdfMargins}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}

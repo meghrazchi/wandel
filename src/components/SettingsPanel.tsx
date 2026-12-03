@@ -207,6 +207,8 @@ export function SettingsPanel({
     ((img.halationStrength ?? 0) > 0 ? 1 : 0) +
     ((img.chromaticAberrationPx ?? 0) > 0 ? 1 : 0) +
     ((img.dehaze ?? 0) > 0 ? 1 : 0) +
+    ((img.fineRotateDeg ?? 0) !== 0 ? 1 : 0) +
+    ((img.tiltShift ?? 0) > 0 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -229,6 +231,7 @@ export function SettingsPanel({
     (vid.targetSizeMb != null ? 1 : 0) +
     (vid.maxFps != null ? 1 : 0) +
     (vid.playbackMode !== "normal" ? 1 : 0) +
+    ((vid.loopCount ?? 1) > 1 ? 1 : 0) +
     (vid.speed !== 1 ? 1 : 0);
 
   const vidReframeCount =
@@ -248,12 +251,14 @@ export function SettingsPanel({
     ((vid.saturation ?? 1) !== 1 ? 1 : 0) +
     (vid.videoGrayscale ? 1 : 0) +
     ((vid.videoBlur ?? 0) > 0 ? 1 : 0) +
+    ((vid.videoGrain ?? 0) > 0 ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
   const vidAudioCount =
     (vid.muteAudio ? 1 : 0) +
     (vid.denoiseAudio ? 1 : 0) +
+    (vid.audioHighpass ? 1 : 0) +
     (vid.audioCompress ? 1 : 0) +
     (vid.normalizeLoudness ? 1 : 0) +
     (vid.trimSilence ? 1 : 0) +
@@ -1104,6 +1109,8 @@ export function SettingsPanel({
                 { label: "Halation", min: 0, max: 100, step: 1, val: Math.round((img.halationStrength ?? 0) * 100), set: (v: number) => updateImage({ halationStrength: v / 100 }), disp: `${Math.round((img.halationStrength ?? 0) * 100)}%` },
                 { label: "Chromatic", min: 0, max: 12, step: 1, val: img.chromaticAberrationPx ?? 0, set: (v: number) => updateImage({ chromaticAberrationPx: v }), disp: `${img.chromaticAberrationPx ?? 0}px` },
                 { label: "Dehaze", min: 0, max: 100, step: 1, val: Math.round(img.dehaze ?? 0), set: (v: number) => updateImage({ dehaze: v }), disp: `${Math.round(img.dehaze ?? 0)}` },
+                { label: "Horizon", min: -45, max: 45, step: 0.5, val: img.fineRotateDeg ?? 0, set: (v: number) => updateImage({ fineRotateDeg: v }), disp: `${img.fineRotateDeg ?? 0}°` },
+                { label: "Tilt-Shift", min: 0, max: 100, step: 1, val: Math.round((img.tiltShift ?? 0) * 100), set: (v: number) => updateImage({ tiltShift: v / 100 }), disp: `${Math.round((img.tiltShift ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1696,6 +1703,27 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] text-zinc-500">Loop</span>
+                <div className="grid flex-1 grid-cols-4 gap-1">
+                  {[1, 2, 3, 5].map((lc) => (
+                    <button
+                      key={lc}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => updateVideo({ loopCount: lc })}
+                      className={`rounded-md py-1 text-[10px] font-semibold cursor-pointer ${
+                        (vid.loopCount ?? 1) === lc
+                          ? "bg-indigo-600 text-white"
+                          : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                      }`}
+                    >
+                      {lc}x
+                    </button>
+                  ))}
+                </div>
+              </div>
             </SectionAccordion>
           )}
 
@@ -2004,6 +2032,15 @@ export function SettingsPanel({
                         set: (v: number) => updateVideo({ videoBlur: v }),
                         disp: `${vid.videoBlur ?? 0}`,
                       },
+                      {
+                        label: "Film Grain",
+                        min: 0,
+                        max: 100,
+                        step: 2,
+                        val: Math.round((vid.videoGrain ?? 0) * 100),
+                        set: (v: number) => updateVideo({ videoGrain: v / 100 }),
+                        disp: `${Math.round((vid.videoGrain ?? 0) * 100)}%`,
+                      },
                     ].map((s) => (
                       <div key={s.label} className="flex items-center gap-2 text-[10px] text-zinc-500">
                         <span className="w-14">{s.label}</span>
@@ -2199,6 +2236,18 @@ export function SettingsPanel({
                   disabled={disabled}
                   onChange={(e) =>
                     updateVideo({ audioCompress: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Rumble Filter (80 Hz HPF)</span>
+                <input
+                  type="checkbox"
+                  checked={vid.audioHighpass ?? false}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateVideo({ audioHighpass: e.target.checked })
                   }
                   className="h-3.5 w-3.5 accent-indigo-600"
                 />

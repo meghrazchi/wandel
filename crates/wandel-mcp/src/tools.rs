@@ -702,6 +702,12 @@ where
             settings.image.border_hex = Some(trimmed.to_string());
         }
     }
+    if let Some(fr) = args.get("fineRotateDeg").and_then(|v| v.as_f64()) {
+        settings.image.fine_rotate_deg = (fr as f32).clamp(-45.0, 45.0);
+    }
+    if let Some(ts) = args.get("tiltShift").and_then(|v| v.as_f64()) {
+        settings.image.tilt_shift = (ts as f32).clamp(0.0, 1.0);
+    }
     if let Some(st) = args.get("splitTone").and_then(|v| v.as_object()) {
         if let (Some(sh), Some(hi)) = (
             st.get("shadowHex").and_then(|v| v.as_str()),
@@ -933,6 +939,15 @@ where
     }
     if let Some(vb) = args.get("videoBlur").and_then(|v| v.as_f64()) {
         settings.video.video_blur = (vb as f32).clamp(0.0, 20.0);
+    }
+    if let Some(lc) = args.get("loopCount").and_then(|v| v.as_u64()) {
+        settings.video.loop_count = (lc as u32).clamp(1, 10);
+    }
+    if let Some(vg) = args.get("videoGrain").and_then(|v| v.as_f64()) {
+        settings.video.video_grain = (vg as f32).clamp(0.0, 1.0);
+    }
+    if let Some(v) = args.get("audioHighpass").and_then(|v| v.as_bool()) {
+        settings.video.audio_highpass = v;
     }
     if let Some(eq) = str_arg(args, "audioEq") {
         settings.video.audio_eq = match eq {
@@ -1626,6 +1641,20 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::stamp_pdf_image(&input, &logo, &output, scale, pos)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes, "scalePercent": scale })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "add_margins" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for add_margins");
+            };
+            let left = args.get("leftPt").and_then(|v| v.as_f64()).unwrap_or(36.0) as f32;
+            let right = args.get("rightPt").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let top = args.get("topPt").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let bottom = args.get("bottomPt").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            wandel_core::add_pdf_margins(&input, &output, left, right, top, bottom)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes, "leftPt": left, "rightPt": right, "topPt": top, "bottomPt": bottom })
                 })
                 .map_err(|e| e.to_string())
         }

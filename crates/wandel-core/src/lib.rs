@@ -23,7 +23,7 @@ pub use image_engine::{
 };
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{
-    bates_number_pdf, compress_pdf, convert_pdf_dark_mode, convert_pdf_grayscale,
+    add_pdf_margins, bates_number_pdf, compress_pdf, convert_pdf_dark_mode, convert_pdf_grayscale,
     convert_pdf_to_images, convert_pdf_two_up, create_booklet_pdf, crop_pdf_margins,
     export_pdf_markdown_file, export_pdf_text_file, extract_pdf_images, extract_pdf_text,
     inspect_pdf, interleave_pdfs, merge_images_to_pdf, merge_pdfs, normalize_pdf_pages,

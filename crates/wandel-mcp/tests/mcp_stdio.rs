@@ -573,6 +573,11 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "audioCompress",
         "videoGrayscale",
         "videoBlur",
+        "fineRotateDeg",
+        "tiltShift",
+        "loopCount",
+        "videoGrain",
+        "audioHighpass",
         "replaceBgImage",
     ] {
         assert!(
@@ -614,6 +619,10 @@ fn v35_mcp_full_engine_parity_and_schema() {
     assert!(
         pdf_actions.iter().any(|v| v == "stamp_logo"),
         "Missing 'stamp_logo' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "add_margins"),
+        "Missing 'add_margins' action in wandel_pdf_ops"
     );
     for key in [
         "plan",

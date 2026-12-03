@@ -1166,6 +1166,25 @@ pub async fn stamp_pdf_image(
 }
 
 #[tauri::command]
+pub async fn add_pdf_margins(
+    path: String,
+    output_path: String,
+    left_pt: f32,
+    right_pt: f32,
+    top_pt: f32,
+    bottom_pt: f32,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::add_pdf_margins(&input, &out, left_pt, right_pt, top_pt, bottom_pt)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

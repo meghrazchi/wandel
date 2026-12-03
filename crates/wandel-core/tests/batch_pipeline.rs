@@ -3902,3 +3902,141 @@ fn v48_dehaze_gallery_border_and_pdf_logo_stamp() {
     let (out_pages, _, _, _) = inspect_pdf(&stamped_pdf);
     assert_eq!(out_pages, Some(1));
 }
+
+#[test]
+fn v49_fine_rotate_tilt_shift_and_pdf_margins() {
+    use image::{DynamicImage, ImageBuffer, Rgb};
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        add_pdf_margins, inspect_pdf, merge_images_to_pdf, ImageFormat, ImageSettings, PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Fine Rotation (+5.0 deg) preserves non-black corners via automatic inscribed crop
+    let solid_src = dir.path().join("solid.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 80, Rgb([40, 120, 200])))
+        .save(&solid_src)
+        .unwrap();
+
+    let rot_out = dir.path().join("straightened.png");
+    convert_image(
+        &solid_src,
+        &rot_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            fine_rotate_deg: 5.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let rot_img = image::open(&rot_out).unwrap().to_rgb8();
+    let (rw, rh) = rot_img.dimensions();
+    assert!(
+        rw < 120 && rh < 80,
+        "Expected inscribed crop < 120x80, got {}x{}",
+        rw,
+        rh
+    );
+    let corner = rot_img.get_pixel(0, 0).0;
+    assert!(
+        corner[2] > 180,
+        "Corner must not be black wedge after inscribed crop, got {:?}",
+        corner
+    );
+
+    // 2. Tilt-Shift keeps center row crisp while softening top/bottom edges
+    let stripes_src = dir.path().join("stripes.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(80, 80, |x, _y| {
+        if (x / 2) % 2 == 0 {
+            Rgb([255, 255, 255])
+        } else {
+            Rgb([0, 0, 0])
+        }
+    }))
+    .save(&stripes_src)
+    .unwrap();
+
+    let ts_out = dir.path().join("tilt_shift.png");
+    convert_image(
+        &stripes_src,
+        &ts_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            tilt_shift: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ts_img = image::open(&ts_out).unwrap().to_rgb8();
+    let row_contrast = |y: u32| -> u8 {
+        let mut min_v = 255u8;
+        let mut max_v = 0u8;
+        for x in 10..70 {
+            let v = ts_img.get_pixel(x, y).0[0];
+            min_v = min_v.min(v);
+            max_v = max_v.max(v);
+        }
+        max_v - min_v
+    };
+    let center_c = row_contrast(40);
+    let top_c = row_contrast(2);
+    assert!(
+        center_c > top_c + 100,
+        "Expected sharp center ({}) vs blurred top ({})",
+        center_c,
+        top_c
+    );
+
+    // 3. Lossless PDF Binding / Note Margins expands MediaBox by exact point deltas
+    let page_img = dir.path().join("m_page.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([240, 240, 240])))
+        .save(&page_img)
+        .unwrap();
+    let src_pdf = dir.path().join("margins_src.pdf");
+    merge_images_to_pdf(
+        &[page_img],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let padded_pdf = dir.path().join("margins_out.pdf");
+    let (pages, bytes) = add_pdf_margins(&src_pdf, &padded_pdf, 36.0, 18.0, 24.0, 12.0).unwrap();
+    assert_eq!(pages, 1);
+    assert!(bytes > 0);
+    let (out_pages, _, _, _) = inspect_pdf(&padded_pdf);
+    assert_eq!(out_pages, Some(1));
+
+    let doc = lopdf::Document::load(&padded_pdf).unwrap();
+    let first_page_id = *doc.get_pages().values().next().unwrap();
+    let mb = doc
+        .get_object(first_page_id)
+        .unwrap()
+        .as_dict()
+        .unwrap()
+        .get(b"MediaBox")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    let x0 = mb[0].as_float().unwrap();
+    let y0 = mb[1].as_float().unwrap();
+    let x1 = mb[2].as_float().unwrap();
+    let y1 = mb[3].as_float().unwrap();
+    assert!((x0 - (-36.0)).abs() < 0.5, "Expected x0 = -36, got {}", x0);
+    assert!((y0 - (-12.0)).abs() < 0.5, "Expected y0 = -12, got {}", y0);
+    assert!(
+        (x1 - (595.28 + 18.0)).abs() < 1.0,
+        "Expected x1 ~ 613.28, got {}",
+        x1
+    );
+    assert!(
+        (y1 - (841.89 + 24.0)).abs() < 1.0,
+        "Expected y1 ~ 865.89, got {}",
+        y1
+    );
+}
