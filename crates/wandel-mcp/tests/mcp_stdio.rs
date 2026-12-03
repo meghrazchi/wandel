@@ -578,6 +578,12 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "loopCount",
         "videoGrain",
         "audioHighpass",
+        "colorSplashHue",
+        "colorSplashTolerance",
+        "posterizeLevels",
+        "videoDenoise",
+        "cinemaBars",
+        "audioStereoWiden",
         "replaceBgImage",
     ] {
         assert!(
@@ -623,6 +629,10 @@ fn v35_mcp_full_engine_parity_and_schema() {
     assert!(
         pdf_actions.iter().any(|v| v == "add_margins"),
         "Missing 'add_margins' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "stamp_qr"),
+        "Missing 'stamp_qr' action in wandel_pdf_ops"
     );
     for key in [
         "plan",

@@ -557,6 +557,15 @@ pub struct ImageSettings {
     /// Tilt-shift miniature focus blur strength (0.0..=1.0)
     #[serde(default)]
     pub tilt_shift: f32,
+    /// Optional selective color splash target hue in degrees (0.0..=360.0)
+    #[serde(default)]
+    pub color_splash_hue: Option<f32>,
+    /// Hue tolerance window in degrees (5.0..=90.0, default 28.0) for selective color splash
+    #[serde(default = "default_color_splash_tolerance")]
+    pub color_splash_tolerance: f32,
+    /// Optional posterize bit-depth quantization levels (0 = off, 2..=16)
+    #[serde(default)]
+    pub posterize_levels: u8,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -589,6 +598,10 @@ pub struct ImageSettings {
 
 fn default_remove_bg_tolerance() -> u8 {
     24
+}
+
+fn default_color_splash_tolerance() -> f32 {
+    28.0
 }
 
 fn default_one() -> f32 {
@@ -658,6 +671,9 @@ impl Default for ImageSettings {
             border_hex: default_bg_hex(),
             fine_rotate_deg: 0.0,
             tilt_shift: 0.0,
+            color_splash_hue: None,
+            color_splash_tolerance: 28.0,
+            posterize_levels: 0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -821,6 +837,15 @@ pub struct VideoSettings {
     /// 80 Hz broadcast high-pass rumble/wind filter (`highpass=f=80`)
     #[serde(default)]
     pub audio_highpass: bool,
+    /// Spatial-temporal low-light video denoiser (`hqdn3d=1.5:1.5:6:6`)
+    #[serde(default)]
+    pub video_denoise: bool,
+    /// 2.39:1 anamorphic widescreen cinema letterbox bars
+    #[serde(default)]
+    pub cinema_bars: bool,
+    /// Stereo field widener (`extrastereo=m=1.6`)
+    #[serde(default)]
+    pub audio_stereo_widen: bool,
 }
 
 fn default_loop_count() -> u32 {
@@ -889,6 +914,9 @@ impl Default for VideoSettings {
             loop_count: 1,
             video_grain: 0.0,
             audio_highpass: false,
+            video_denoise: false,
+            cinema_bars: false,
+            audio_stereo_widen: false,
         }
     }
 }

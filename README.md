@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v4.9](#whats-new-in-wandel-v49)
+- [What's New in Wandel v5.0](#whats-new-in-wandel-v50)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,11 +57,11 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v4.9
+## What's New in Wandel v5.0
 
-- **Horizon Leveling & Tilt-Shift Miniature Blur:** Straighten tilted photos at any angle (`--straighten -45..45`) with automatic largest-inscribed-rectangle cropping so corners never show black wedges, plus pure-Rust parallel **Tilt-Shift Depth Blur** (`--tilt-shift`), Atmospheric Dehaze (`--dehaze`), Solid Gallery Mat Borders (`--border-px` / `--border-hex`), and 35mm Film Halation.
-- **Video Loop Multiplier, Film Grain & 80 Hz Rumble Filter:** Repeat short clips seamlessly `2x..10x` (`--loop-count`), add subtle analog cinema grain (`--video-grain`), and strip wind/desk rumble with an 80 Hz broadcast high-pass filter (`--audio-highpass`), alongside Broadcast Voice Compressor (`--compress-audio`), Video Monochrome Grayscale (`--video-grayscale`), and B-Roll Gaussian Blur (`--video-blur`).
-- **Lossless PDF Binding & Note Margins:** Expand every PDF page's `/MediaBox` by exact point margins (`wandel pdf-margins` / MCP `add_margins` / UI) for 3-hole punch binding gutters or slide note space without rasterizing text, alongside Lossless PDF Logo & Signature Stamping (`wandel pdf-stamp-logo`), Legal Bates Numbering, Print-Saver Grayscale, Headers & Footers, and Saddle-Stitch Booklets.
+- **Selective Color Splash & Posterize Quantizer:** Keep one chosen hue in vibrant full color while smoothly desaturating everything else to crisp monochrome (`--color-splash` / `--color-splash-tolerance`), plus pure-Rust parallel **Posterize** (`--posterize 2..16`), Horizon Leveling (`--straighten`), Tilt-Shift Depth Blur (`--tilt-shift`), Atmospheric Dehaze, and Solid Gallery Mat Borders.
+- **Low-Light Video Denoise, 2.39:1 Cinema Bars & Stereo Widener:** Clean noisy footage with FFmpeg `hqdn3d` (`--video-denoise`), frame trailers with 2.39:1 anamorphic letterbox bars (`--cinema-bars`), and widen audio soundstages (`--stereo-widen`), alongside Video Loop Multiplier (`--loop-count`), Analog Film Grain (`--video-grain`), 80 Hz Rumble Filter (`--audio-highpass`), and Broadcast Voice Compressor (`--compress-audio`).
+- **Lossless PDF QR Code Stamping:** Embed scannable QR codes (for verification links, invoices, or tickets) onto every PDF page as Flate-compressed 8-bit `DeviceGray` `/XObject`s (`wandel pdf-stamp-qr` / MCP `stamp_qr` / UI) while preserving all original vector text, fonts, and hyperlinks, alongside Lossless PDF Binding Margins (`wandel pdf-margins`), Logo/Signature Stamping (`wandel pdf-stamp-logo`), and Legal Bates Numbering.
 - **Studio Audio EQ Presets & Video Vertical Flip:** Apply one-click EQ curves (*Podcast, Bass+, Treble+, Phone* via `--audio-eq`), speed-independent pitch shifting (`--pitch`), video vertical flip (`--flip-v`), vignette (`--video-vignette`), smooth fades, black-bar auto-crop, and handheld stabilization.
 
 ---
@@ -233,7 +233,7 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 7-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v4.9.0`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v5.0.0`.
 
 ---
 

@@ -896,6 +896,57 @@ export default function App() {
     }
   }, []);
 
+  const handleStampPdfQr = useCallback(async (item: QueueItem) => {
+    const content = window.prompt(
+      "URL or text to encode into the QR code:",
+      "https://"
+    );
+    if (!content || !content.trim()) return;
+
+    const posInput = window.prompt(
+      "Placement (bottom_right, bottom_left, top_right, top_left, center):",
+      "bottom_right"
+    );
+    if (posInput === null) return;
+    const posNorm = posInput.trim().toLowerCase().replace(/-/g, "_");
+    const position =
+      posNorm === "top_left" ||
+      posNorm === "top_right" ||
+      posNorm === "center" ||
+      posNorm === "bottom_left" ||
+      posNorm === "bottom_right"
+        ? posNorm
+        : "bottom_right";
+
+    const sizeStr = window.prompt("QR code size in PDF points (36 to 220, 72 = 1 inch):", "72");
+    if (sizeStr === null) return;
+    const sizePt = Math.min(220, Math.max(36, Number.parseFloat(sizeStr) || 72));
+
+    const dest = await save({
+      title: "Save QR-Stamped PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_qr.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Losslessly stamping QR code onto PDF...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("stamp_pdf_qr", {
+        path: item.path,
+        outputPath: dest,
+        content: content.trim(),
+        sizePt,
+        position,
+      });
+      setBatchSummary(
+        `Stamped QR code onto ${pages} page${pages === 1 ? "" : "s"} (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF QR stamp failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -2735,6 +2786,7 @@ export default function App() {
               onBatesPdf={handleBatesPdf}
               onStampPdfLogo={handleStampPdfLogo}
               onAddPdfMargins={handleAddPdfMargins}
+              onStampPdfQr={handleStampPdfQr}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}

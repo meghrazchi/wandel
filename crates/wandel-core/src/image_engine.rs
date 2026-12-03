@@ -758,6 +758,16 @@ pub fn apply_post_decode_pipeline(
     if settings.dehaze > 0.5 {
         processed = apply_dehaze(processed, settings.dehaze.clamp(0.0, 100.0));
     }
+    if let Some(target_hue) = settings.color_splash_hue {
+        processed = apply_color_splash(
+            processed,
+            target_hue.rem_euclid(360.0),
+            settings.color_splash_tolerance.clamp(5.0, 90.0),
+        );
+    }
+    if settings.posterize_levels >= 2 {
+        processed = apply_posterize(processed, settings.posterize_levels.clamp(2, 16));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -2222,6 +2232,83 @@ fn apply_tilt_shift(img: DynamicImage, strength: f32) -> DynamicImage {
         });
 
     DynamicImage::ImageRgba8(sharp)
+}
+
+/// Pure-Rust parallel Selective Color Splash: preserves pixels near `target_hue` (0..360 deg)
+/// in full color while smoothly desaturating all other hues to crisp monochrome B&W.
+fn apply_color_splash(img: DynamicImage, target_hue: f32, tolerance: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.to_rgba8();
+    let tol = tolerance.clamp(5.0, 90.0);
+    let fade_end = tol * 1.6;
+    let fade_span = (fade_end - tol).max(1.0);
+
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        let r = px[0] as f32 / 255.0;
+        let g = px[1] as f32 / 255.0;
+        let b = px[2] as f32 / 255.0;
+        let max_c = r.max(g).max(b);
+        let min_c = r.min(g).min(b);
+        let delta = max_c - min_c;
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+
+        if delta < 0.05 {
+            let v = (luma * 255.0).round().clamp(0.0, 255.0) as u8;
+            px[0] = v;
+            px[1] = v;
+            px[2] = v;
+            return;
+        }
+
+        let mut hue = if (max_c - r).abs() < 1e-6 {
+            60.0 * (((g - b) / delta).rem_euclid(6.0))
+        } else if (max_c - g).abs() < 1e-6 {
+            60.0 * (((b - r) / delta) + 2.0)
+        } else {
+            60.0 * (((r - g) / delta) + 4.0)
+        };
+        if hue < 0.0 {
+            hue += 360.0;
+        }
+
+        let raw_diff = (hue - target_hue).abs();
+        let dist = raw_diff.min(360.0 - raw_diff);
+
+        let keep = if dist <= tol {
+            1.0
+        } else if dist >= fade_end {
+            0.0
+        } else {
+            let t = (dist - tol) / fade_span;
+            1.0 - t * t * (3.0 - 2.0 * t)
+        };
+
+        let inv = 1.0 - keep;
+        px[0] = ((r * keep + luma * inv) * 255.0).round().clamp(0.0, 255.0) as u8;
+        px[1] = ((g * keep + luma * inv) * 255.0).round().clamp(0.0, 255.0) as u8;
+        px[2] = ((b * keep + luma * inv) * 255.0).round().clamp(0.0, 255.0) as u8;
+    });
+
+    DynamicImage::ImageRgba8(rgba)
+}
+
+/// Pure-Rust parallel Posterize bit-depth quantizer: maps each RGB channel cleanly onto
+/// `levels` evenly spaced tonal steps (2..=16) for stylized graphic / risograph artwork.
+fn apply_posterize(img: DynamicImage, levels: u8) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.to_rgba8();
+    let lv = levels.clamp(2, 16) as f32;
+    let steps = lv - 1.0;
+
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        for ch in px.iter_mut().take(3) {
+            let norm = *ch as f32 / 255.0;
+            let q = (norm * steps).round() / steps;
+            *ch = (q * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    });
+
+    DynamicImage::ImageRgba8(rgba)
 }
 
 fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {

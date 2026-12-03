@@ -33,6 +33,7 @@ import {
   Music,
   Package,
   Palette,
+  QrCode,
   RefreshCw,
   RotateCw,
   Scissors,
@@ -110,6 +111,7 @@ interface FileQueueProps {
   onBatesPdf: (item: QueueItem) => void;
   onStampPdfLogo: (item: QueueItem) => void;
   onAddPdfMargins: (item: QueueItem) => void;
+  onStampPdfQr: (item: QueueItem) => void;
   onEditPdfMeta: (item: QueueItem) => void;
   onDeblankPdf: (item: QueueItem) => void;
   onCropPdfMargins: (item: QueueItem) => void;
@@ -182,6 +184,7 @@ export function FileQueue({
   onBatesPdf,
   onStampPdfLogo,
   onAddPdfMargins,
+  onStampPdfQr,
   onEditPdfMeta,
   onDeblankPdf,
   onCropPdfMargins,
@@ -764,6 +767,7 @@ export function FileQueue({
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Bates Numbering (Legal / Archive)" onClick={() => { setOpenRowMenuId(null); onBatesPdf(item); }} />
                               <MenuRow icon={<ImageIcon className="h-3.5 w-3.5 text-emerald-500" />} label="Stamp Logo / Signature on PDF" onClick={() => { setOpenRowMenuId(null); onStampPdfLogo(item); }} />
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-cyan-500" />} label="Add Binding / Note Margins" onClick={() => { setOpenRowMenuId(null); onAddPdfMargins(item); }} />
+                              <MenuRow icon={<QrCode className="h-3.5 w-3.5 text-violet-500" />} label="Stamp QR Code on PDF" onClick={() => { setOpenRowMenuId(null); onStampPdfQr(item); }} />
                               <MenuRow icon={<Info className="h-3.5 w-3.5 text-amber-500" />} label="Edit PDF Metadata" onClick={() => { setOpenRowMenuId(null); onEditPdfMeta(item); }} />
                               <MenuRow icon={<Trash2 className="h-3.5 w-3.5 text-indigo-500" />} label="Remove Blank Pages" onClick={() => { setOpenRowMenuId(null); onDeblankPdf(item); }} />
                               <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-indigo-500" />} label="Auto-Crop White Margins" onClick={() => { setOpenRowMenuId(null); onCropPdfMargins(item); }} />

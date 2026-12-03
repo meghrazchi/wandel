@@ -209,6 +209,8 @@ export function SettingsPanel({
     ((img.dehaze ?? 0) > 0 ? 1 : 0) +
     ((img.fineRotateDeg ?? 0) !== 0 ? 1 : 0) +
     ((img.tiltShift ?? 0) > 0 ? 1 : 0) +
+    (img.colorSplashHue != null ? 1 : 0) +
+    ((img.posterizeLevels ?? 0) >= 2 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -252,6 +254,8 @@ export function SettingsPanel({
     (vid.videoGrayscale ? 1 : 0) +
     ((vid.videoBlur ?? 0) > 0 ? 1 : 0) +
     ((vid.videoGrain ?? 0) > 0 ? 1 : 0) +
+    (vid.videoDenoise ? 1 : 0) +
+    (vid.cinemaBars ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
@@ -260,6 +264,7 @@ export function SettingsPanel({
     (vid.denoiseAudio ? 1 : 0) +
     (vid.audioHighpass ? 1 : 0) +
     (vid.audioCompress ? 1 : 0) +
+    (vid.audioStereoWiden ? 1 : 0) +
     (vid.normalizeLoudness ? 1 : 0) +
     (vid.trimSilence ? 1 : 0) +
     (vid.audioGainDb !== 0 ? 1 : 0) +
@@ -1111,6 +1116,7 @@ export function SettingsPanel({
                 { label: "Dehaze", min: 0, max: 100, step: 1, val: Math.round(img.dehaze ?? 0), set: (v: number) => updateImage({ dehaze: v }), disp: `${Math.round(img.dehaze ?? 0)}` },
                 { label: "Horizon", min: -45, max: 45, step: 0.5, val: img.fineRotateDeg ?? 0, set: (v: number) => updateImage({ fineRotateDeg: v }), disp: `${img.fineRotateDeg ?? 0}°` },
                 { label: "Tilt-Shift", min: 0, max: 100, step: 1, val: Math.round((img.tiltShift ?? 0) * 100), set: (v: number) => updateImage({ tiltShift: v / 100 }), disp: `${Math.round((img.tiltShift ?? 0) * 100)}%` },
+                { label: "Posterize", min: 0, max: 16, step: 1, val: img.posterizeLevels ?? 0, set: (v: number) => updateImage({ posterizeLevels: v === 1 ? 2 : v }), disp: (img.posterizeLevels ?? 0) >= 2 ? `${img.posterizeLevels}` : "Off" },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1130,6 +1136,66 @@ export function SettingsPanel({
                   <span className="w-8 text-right">{s.disp}</span>
                 </div>
               ))}
+              <div className="space-y-1 pt-1">
+                <div className="flex items-center justify-between text-[10px] text-zinc-500">
+                  <span>Color Splash</span>
+                  <span>
+                    {img.colorSplashHue != null
+                      ? `${Math.round(img.colorSplashHue)}°`
+                      : "Off"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {[
+                    { label: "Off", hue: null, bg: undefined },
+                    { label: "R", hue: 0, bg: "#ef4444" },
+                    { label: "Y", hue: 45, bg: "#eab308" },
+                    { label: "G", hue: 120, bg: "#22c55e" },
+                    { label: "C", hue: 190, bg: "#06b6d4" },
+                    { label: "B", hue: 225, bg: "#3b82f6" },
+                    { label: "M", hue: 315, bg: "#d946ef" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => updateImage({ colorSplashHue: opt.hue })}
+                      className={`rounded-md py-1 text-[10px] font-semibold cursor-pointer ${
+                        img.colorSplashHue === opt.hue
+                          ? "ring-2 ring-indigo-500 bg-indigo-600 text-white"
+                          : "border border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                      }`}
+                      style={
+                        opt.bg && img.colorSplashHue !== opt.hue
+                          ? { backgroundColor: opt.bg, color: "#ffffff", borderColor: "transparent" }
+                          : undefined
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {img.colorSplashHue != null && (
+                  <div className="flex items-center gap-2 text-[10px] text-zinc-500">
+                    <span className="w-16">Hue Tol.</span>
+                    <input
+                      type="range"
+                      min={5}
+                      max={90}
+                      step={1}
+                      disabled={disabled}
+                      value={img.colorSplashTolerance ?? 28}
+                      onChange={(e) =>
+                        updateImage({ colorSplashTolerance: Number(e.target.value) })
+                      }
+                      className="flex-1 accent-indigo-600"
+                    />
+                    <span className="w-8 text-right">
+                      {img.colorSplashTolerance ?? 28}°
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
 
             {(img.format === "jpg" || img.format === "bmp") && (
@@ -2069,6 +2135,30 @@ export function SettingsPanel({
                         className="h-3.5 w-3.5 accent-indigo-600"
                       />
                     </label>
+                    <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                      <span>Low-Light Denoise (hqdn3d)</span>
+                      <input
+                        type="checkbox"
+                        checked={vid.videoDenoise ?? false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoDenoise: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-indigo-600"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                      <span>2.39:1 Cinema Bars</span>
+                      <input
+                        type="checkbox"
+                        checked={vid.cinemaBars ?? false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ cinemaBars: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-indigo-600"
+                      />
+                    </label>
                     <input
                       type="text"
                       disabled={disabled}
@@ -2248,6 +2338,18 @@ export function SettingsPanel({
                   disabled={disabled}
                   onChange={(e) =>
                     updateVideo({ audioHighpass: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Stereo Widener</span>
+                <input
+                  type="checkbox"
+                  checked={vid.audioStereoWiden ?? false}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateVideo({ audioStereoWiden: e.target.checked })
                   }
                   className="h-3.5 w-3.5 accent-indigo-600"
                 />

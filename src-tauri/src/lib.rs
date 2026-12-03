@@ -243,6 +243,7 @@ pub fn run() {
             commands::bates_number_pdf,
             commands::stamp_pdf_image,
             commands::add_pdf_margins,
+            commands::stamp_pdf_qr,
             commands::stitch_images,
             commands::set_pdf_metadata,
             commands::remove_blank_pdf_pages,

@@ -764,6 +764,9 @@ fn build_ffmpeg_args(
                         .to_string(),
                 );
             }
+            if settings.audio_stereo_widen && !settings.mono {
+                afilters.push("extrastereo=m=1.6".to_string());
+            }
             let speed = settings.speed.clamp(0.25, 4.0);
             if (speed - 1.0).abs() > 0.01 {
                 let mut rem = speed;
@@ -917,6 +920,15 @@ fn build_ffmpeg_args(
             if settings.video_grain > 0.01 {
                 let g = (4.0 + settings.video_grain.clamp(0.0, 1.0) * 24.0).round() as u32;
                 vfilters.push(format!("noise=alls={}:allf=t+u", g));
+            }
+            if settings.video_denoise {
+                vfilters.push("hqdn3d=1.5:1.5:6:6".into());
+            }
+            if settings.cinema_bars {
+                vfilters.push(
+                    "drawbox=x=0:y=0:w=iw:h=ih*0.125:color=black@1.0:t=fill,drawbox=x=0:y=ih*0.875:w=iw:h=ih*0.125:color=black@1.0:t=fill"
+                        .into(),
+                );
             }
             if let Some(color_vf) = settings.color_filter.ffmpeg_filter() {
                 vfilters.push(color_vf.to_string());
@@ -1133,6 +1145,9 @@ fn build_ffmpeg_args(
                             "acompressor=threshold=-18dB:ratio=3:attack=15:release=150:makeup=3dB"
                                 .to_string(),
                         );
+                    }
+                    if settings.audio_stereo_widen && !settings.mono {
+                        afilters.push("extrastereo=m=1.6".to_string());
                     }
                     if settings.playback_mode == VideoPlaybackMode::Reverse {
                         afilters.push("areverse".to_string());

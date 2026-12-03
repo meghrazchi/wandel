@@ -213,6 +213,9 @@ pub fn tool_definitions() -> Value {
                     "borderHex": { "type": "string", "default": "#ffffff", "description": "Hex color for solid gallery mat border (e.g. '#ffffff' or '#111111')." },
                     "fineRotateDeg": { "type": "number", "minimum": -45.0, "maximum": 45.0, "default": 0.0, "description": "Fine horizon-leveling rotation angle in degrees (-45 to +45) with auto inscribed crop." },
                     "tiltShift": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Tilt-shift miniature horizontal depth blur strength (0.0 to 1.0)." },
+                    "colorSplashHue": { "type": "number", "minimum": 0.0, "maximum": 360.0, "description": "Optional selective color splash target hue in degrees (0 to 360); desaturates all other hues." },
+                    "colorSplashTolerance": { "type": "number", "minimum": 5.0, "maximum": 90.0, "default": 28.0, "description": "Hue tolerance window in degrees (5 to 90) for colorSplashHue." },
+                    "posterizeLevels": { "type": "integer", "minimum": 0, "maximum": 16, "default": 0, "description": "Posterize bit-depth quantization levels (0 = off, 2 to 16)." },
                     "splitTone": {
                         "type": "object",
                         "description": "Cinematic split-toning (shadowHex, highlightHex, optional strength 0.0..=1.0).",
@@ -317,6 +320,9 @@ pub fn tool_definitions() -> Value {
                     "loopCount": { "type": "integer", "minimum": 1, "maximum": 10, "default": 1, "description": "Seamless video loop multiplier (1 to 10)." },
                     "videoGrain": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Analog cinema film grain strength for video (0.0 to 1.0)." },
                     "audioHighpass": { "type": "boolean", "default": false, "description": "Apply 80 Hz broadcast high-pass rumble/wind filter (highpass=f=80)." },
+                    "videoDenoise": { "type": "boolean", "default": false, "description": "Apply spatial-temporal low-light video denoiser (hqdn3d)." },
+                    "cinemaBars": { "type": "boolean", "default": false, "description": "Add 2.39:1 anamorphic widescreen cinema letterbox bars." },
+                    "audioStereoWiden": { "type": "boolean", "default": false, "description": "Apply stereo field widener (extrastereo=m=1.6)." },
                     "pdfDpi": { "type": "integer", "minimum": 72, "maximum": 300, "default": 150, "description": "Rasterization DPI when converting PDF pages to images." },
                     "pdfPageRange": { "type": "string", "description": "1-based page range when converting PDF pages to images (e.g. '1-3,5')." },
                     "bundleZip": { "type": "boolean", "default": false },
@@ -408,7 +414,8 @@ pub fn tool_definitions() -> Value {
                             "grayscale",
                             "bates_number",
                             "stamp_logo",
-                            "add_margins"
+                            "add_margins",
+                            "stamp_qr"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
@@ -452,6 +459,7 @@ pub fn tool_definitions() -> Value {
                     "rightPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 0.0, "description": "Right margin in PDF points for action='add_margins'." },
                     "topPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 0.0, "description": "Top margin in PDF points for action='add_margins'." },
                     "bottomPt": { "type": "number", "minimum": 0.0, "maximum": 500.0, "default": 0.0, "description": "Bottom margin in PDF points for action='add_margins'." },
+                    "sizePt": { "type": "number", "minimum": 36.0, "maximum": 220.0, "default": 72.0, "description": "QR code width/height in PDF points for action='stamp_qr'." },
                     "caseSensitive": { "type": "boolean", "default": false, "description": "Case-sensitive matching for action='search'." },
                     "reverseEven": { "type": "boolean", "default": false, "description": "Reverse the even PDF pages when interleaving a duplex scan." }
                 },

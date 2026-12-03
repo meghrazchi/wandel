@@ -708,6 +708,15 @@ where
     if let Some(ts) = args.get("tiltShift").and_then(|v| v.as_f64()) {
         settings.image.tilt_shift = (ts as f32).clamp(0.0, 1.0);
     }
+    if let Some(ch) = args.get("colorSplashHue").and_then(|v| v.as_f64()) {
+        settings.image.color_splash_hue = Some((ch as f32).rem_euclid(360.0));
+    }
+    if let Some(ct) = args.get("colorSplashTolerance").and_then(|v| v.as_f64()) {
+        settings.image.color_splash_tolerance = (ct as f32).clamp(5.0, 90.0);
+    }
+    if let Some(pl) = args.get("posterizeLevels").and_then(|v| v.as_u64()) {
+        settings.image.posterize_levels = (pl as u8).min(16);
+    }
     if let Some(st) = args.get("splitTone").and_then(|v| v.as_object()) {
         if let (Some(sh), Some(hi)) = (
             st.get("shadowHex").and_then(|v| v.as_str()),
@@ -948,6 +957,15 @@ where
     }
     if let Some(v) = args.get("audioHighpass").and_then(|v| v.as_bool()) {
         settings.video.audio_highpass = v;
+    }
+    if let Some(v) = args.get("videoDenoise").and_then(|v| v.as_bool()) {
+        settings.video.video_denoise = v;
+    }
+    if let Some(v) = args.get("cinemaBars").and_then(|v| v.as_bool()) {
+        settings.video.cinema_bars = v;
+    }
+    if let Some(v) = args.get("audioStereoWiden").and_then(|v| v.as_bool()) {
+        settings.video.audio_stereo_widen = v;
     }
     if let Some(eq) = str_arg(args, "audioEq") {
         settings.video.audio_eq = match eq {
@@ -1655,6 +1673,27 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::add_pdf_margins(&input, &output, left, right, top, bottom)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes, "leftPt": left, "rightPt": right, "topPt": top, "bottomPt": bottom })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "stamp_qr" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for stamp_qr");
+            };
+            let Some(text) = str_arg(args, "text") else {
+                return ToolCallOutcome::err("'text' is required for stamp_qr");
+            };
+            let size_pt = args.get("sizePt").and_then(|v| v.as_f64()).unwrap_or(72.0) as f32;
+            let pos = match str_arg(args, "position").unwrap_or("bottom_right") {
+                "top_left" => wandel_core::WatermarkPosition::TopLeft,
+                "top_right" => wandel_core::WatermarkPosition::TopRight,
+                "center" => wandel_core::WatermarkPosition::Center,
+                "bottom_left" => wandel_core::WatermarkPosition::BottomLeft,
+                _ => wandel_core::WatermarkPosition::BottomRight,
+            };
+            wandel_core::stamp_pdf_qr(&input, &output, text, size_pt, pos)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes, "sizePt": size_pt })
                 })
                 .map_err(|e| e.to_string())
         }

@@ -4040,3 +4040,113 @@ fn v49_fine_rotate_tilt_shift_and_pdf_margins() {
         y1
     );
 }
+
+#[test]
+fn v50_color_splash_posterize_and_pdf_qr_stamp() {
+    use image::{DynamicImage, ImageBuffer, Rgb};
+    use std::collections::HashSet;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        inspect_pdf, merge_images_to_pdf, stamp_pdf_qr, ImageFormat, ImageSettings, PdfPageFit,
+        WatermarkPosition,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Selective Color Splash keeps red saturated while turning blue neutral gray
+    let split_src = dir.path().join("red_blue.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(48, 32, |x, _y| {
+        if x < 24 {
+            Rgb([230, 30, 30]) // Red (hue ~0)
+        } else {
+            Rgb([30, 60, 230]) // Blue (hue ~230)
+        }
+    }))
+    .save(&split_src)
+    .unwrap();
+
+    let splash_out = dir.path().join("splash.png");
+    convert_image(
+        &split_src,
+        &splash_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            color_splash_hue: Some(0.0),
+            color_splash_tolerance: 30.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let sp_img = image::open(&splash_out).unwrap().to_rgb8();
+    let red_px = sp_img.get_pixel(8, 16).0;
+    let blue_px = sp_img.get_pixel(36, 16).0;
+    assert!(
+        red_px[0] > 200 && red_px[1] < 50,
+        "Red half should remain vibrant red, got {:?}",
+        red_px
+    );
+    assert!(
+        (blue_px[0] as i32 - blue_px[2] as i32).abs() <= 2,
+        "Blue half should be desaturated to neutral gray, got {:?}",
+        blue_px
+    );
+
+    // 2. Posterize (levels = 4) quantizes a 0..255 gradient to at most 4 distinct channel values
+    let grad_src = dir.path().join("grad.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(256, 16, |x, _y| {
+        let v = x as u8;
+        Rgb([v, v, v])
+    }))
+    .save(&grad_src)
+    .unwrap();
+
+    let post_out = dir.path().join("posterized.png");
+    convert_image(
+        &grad_src,
+        &post_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            posterize_levels: 4,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let post_img = image::open(&post_out).unwrap().to_rgb8();
+    let unique: HashSet<u8> = post_img.pixels().map(|p| p[0]).collect();
+    assert!(
+        unique.len() <= 4 && unique.len() >= 2,
+        "Expected <= 4 quantized tones, got {:?}",
+        unique
+    );
+
+    // 3. Lossless PDF QR Code Stamping preserves page count and embeds QR XObject
+    let page_img = dir.path().join("qr_page.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([250, 250, 250])))
+        .save(&page_img)
+        .unwrap();
+    let src_pdf = dir.path().join("invoice.pdf");
+    merge_images_to_pdf(
+        &[page_img],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let qr_pdf = dir.path().join("invoice_qr.pdf");
+    let (pages, bytes) = stamp_pdf_qr(
+        &src_pdf,
+        &qr_pdf,
+        "https://github.com/meghrazchi/wandel",
+        72.0,
+        WatermarkPosition::BottomRight,
+    )
+    .unwrap();
+    assert_eq!(pages, 1);
+    assert!(bytes > std::fs::metadata(&src_pdf).unwrap().len());
+    let (out_pages, _, _, _) = inspect_pdf(&qr_pdf);
+    assert_eq!(out_pages, Some(1));
+}

@@ -475,6 +475,30 @@ enum Commands {
         #[arg(long)]
         audio_highpass: bool,
 
+        /// Selective color splash target hue in degrees (0..=360); desaturates all other hues
+        #[arg(long)]
+        color_splash: Option<f32>,
+
+        /// Hue tolerance window in degrees (5..=90, default 28) for --color-splash
+        #[arg(long, default_value_t = 28.0)]
+        color_splash_tolerance: f32,
+
+        /// Posterize bit-depth quantization levels for images (0 = off, 2..=16)
+        #[arg(long, default_value_t = 0)]
+        posterize: u8,
+
+        /// Spatial-temporal low-light video denoiser (hqdn3d)
+        #[arg(long)]
+        video_denoise: bool,
+
+        /// 2.39:1 anamorphic widescreen cinema letterbox bars for video
+        #[arg(long)]
+        cinema_bars: bool,
+
+        /// Stereo field widener for audio (extrastereo)
+        #[arg(long)]
+        stereo_widen: bool,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -1063,6 +1087,22 @@ enum Commands {
         /// Bottom margin in PDF points (default 0)
         #[arg(long, default_value_t = 0.0)]
         bottom: f32,
+    },
+
+    /// Losslessly stamp a scannable QR code onto every page of a PDF
+    PdfStampQr {
+        input: PathBuf,
+        /// URL or text content encoded into the QR code
+        #[arg(long)]
+        text: String,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// QR code width/height in PDF points (36..=220, default 72 = 1 inch)
+        #[arg(long, default_value_t = 72.0)]
+        size_pt: f32,
+        /// Position: top-left, top-right, center, bottom-left, bottom-right
+        #[arg(long, default_value = "bottom-right")]
+        pos: String,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2345,6 +2385,33 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::PdfStampQr {
+            input,
+            text,
+            output,
+            size_pt,
+            pos,
+        } => {
+            let position = match pos.to_ascii_lowercase().as_str() {
+                "top-left" | "top_left" | "tl" => wandel_core::WatermarkPosition::TopLeft,
+                "top-right" | "top_right" | "tr" => wandel_core::WatermarkPosition::TopRight,
+                "center" | "c" => wandel_core::WatermarkPosition::Center,
+                "bottom-left" | "bottom_left" | "bl" => wandel_core::WatermarkPosition::BottomLeft,
+                _ => wandel_core::WatermarkPosition::BottomRight,
+            };
+            match wandel_core::stamp_pdf_qr(&input, &output, &text, size_pt, position) {
+                Ok((pages, bytes)) => println!(
+                    "Stamped QR code onto {} PDF page(s) -> {} ({:.1} KB)",
+                    pages,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF QR stamping failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2502,6 +2569,12 @@ fn run() {
             loop_count,
             video_grain,
             audio_highpass,
+            color_splash,
+            color_splash_tolerance,
+            posterize,
+            video_denoise,
+            cinema_bars,
+            stereo_widen,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2593,6 +2666,12 @@ fn run() {
             settings.video.loop_count = loop_count.clamp(1, 10);
             settings.video.video_grain = video_grain.clamp(0.0, 1.0);
             settings.video.audio_highpass = audio_highpass;
+            settings.image.color_splash_hue = color_splash.map(|h| h.rem_euclid(360.0));
+            settings.image.color_splash_tolerance = color_splash_tolerance.clamp(5.0, 90.0);
+            settings.image.posterize_levels = posterize.min(16);
+            settings.video.video_denoise = video_denoise;
+            settings.video.cinema_bars = cinema_bars;
+            settings.video.audio_stereo_widen = stereo_widen;
             settings.image.grayscale = grayscale;
             settings.image.sharpen = sharpen;
             settings.image.blur_sigma = blur.clamp(0.0, 20.0);

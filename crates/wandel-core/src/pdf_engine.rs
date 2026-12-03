@@ -2977,6 +2977,195 @@ pub fn add_pdf_margins(
     Ok((total, size))
 }
 
+/// Losslessly stamps a crisp, scannable monochrome QR code onto every page of a PDF using an
+/// embedded Flate-compressed 8-bit `DeviceGray` `/XObject` `/Image`, preserving all original
+/// vector text, fonts, annotations, and hyperlinks.
+pub fn stamp_pdf_qr(
+    input: &Path,
+    output: &Path,
+    content: &str,
+    size_pt: f32,
+    position: crate::settings::WatermarkPosition,
+) -> Result<(usize, u64)> {
+    use lopdf::{Dictionary, Object, Stream};
+    use qrcode::{Color, QrCode};
+
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err(WandelError::ImageEncode(
+            "QR code content cannot be empty".into(),
+        ));
+    }
+
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let total = pages.len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let code = QrCode::new(trimmed.as_bytes())
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to encode QR code: {}", e)))?;
+    let qr_side = code.width();
+    let quiet = 4usize;
+    let scale = 6usize;
+    let total_mods = qr_side + quiet * 2;
+    let px_side = total_mods * scale;
+
+    let mut gray_bytes = vec![255u8; px_side * px_side];
+    for my in 0..qr_side {
+        for mx in 0..qr_side {
+            if code[(mx, my)] == Color::Dark {
+                let y0 = (my + quiet) * scale;
+                let x0 = (mx + quiet) * scale;
+                for dy in 0..scale {
+                    let row_start = (y0 + dy) * px_side + x0;
+                    for px in &mut gray_bytes[row_start..row_start + scale] {
+                        *px = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut img_dict = Dictionary::new();
+    img_dict.set("Type", Object::Name(b"XObject".to_vec()));
+    img_dict.set("Subtype", Object::Name(b"Image".to_vec()));
+    img_dict.set("Width", Object::Integer(px_side as i64));
+    img_dict.set("Height", Object::Integer(px_side as i64));
+    img_dict.set("ColorSpace", Object::Name(b"DeviceGray".to_vec()));
+    img_dict.set("BitsPerComponent", Object::Integer(8));
+    let mut img_stream = Stream::new(img_dict, gray_bytes);
+    let _ = img_stream.compress();
+    let qr_xobj_id = doc.add_object(Object::Stream(img_stream));
+
+    let draw_sz = size_pt.clamp(36.0, 220.0);
+
+    for &page_id in pages.values() {
+        let (pw, ph) = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"MediaBox").ok())
+            .and_then(|mb| mb.as_array().ok())
+            .and_then(|arr| {
+                if arr.len() >= 4 {
+                    let x0 = arr[0]
+                        .as_float()
+                        .or_else(|_| arr[0].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let y0 = arr[1]
+                        .as_float()
+                        .or_else(|_| arr[1].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let x1 = arr[2]
+                        .as_float()
+                        .or_else(|_| arr[2].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    let y1 = arr[3]
+                        .as_float()
+                        .or_else(|_| arr[3].as_i64().map(|v| v as f32))
+                        .ok()?;
+                    Some(((x1 - x0).abs().max(72.0), (y1 - y0).abs().max(72.0)))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or((595.28, 841.89));
+
+        let sz = draw_sz.min(pw * 0.45).min(ph * 0.45);
+        let margin = 20.0f32;
+        let (x, y) = match position {
+            crate::settings::WatermarkPosition::TopLeft => (margin, ph - sz - margin),
+            crate::settings::WatermarkPosition::TopCenter => ((pw - sz) * 0.5, ph - sz - margin),
+            crate::settings::WatermarkPosition::TopRight => (pw - sz - margin, ph - sz - margin),
+            crate::settings::WatermarkPosition::MiddleLeft => (margin, (ph - sz) * 0.5),
+            crate::settings::WatermarkPosition::Center => ((pw - sz) * 0.5, (ph - sz) * 0.5),
+            crate::settings::WatermarkPosition::MiddleRight => (pw - sz - margin, (ph - sz) * 0.5),
+            crate::settings::WatermarkPosition::BottomLeft => (margin, margin),
+            crate::settings::WatermarkPosition::BottomCenter => ((pw - sz) * 0.5, margin),
+            crate::settings::WatermarkPosition::BottomRight
+            | crate::settings::WatermarkPosition::Custom => (pw - sz - margin, margin),
+        };
+
+        let ops = format!(
+            "q\n{:.2} 0 0 {:.2} {:.2} {:.2} cm\n/WandelQrXObj Do\nQ\n",
+            sz, sz, x, y
+        );
+        let stream_id = doc.add_object(Object::Stream(Stream::new(
+            Dictionary::new(),
+            ops.into_bytes(),
+        )));
+
+        let existing_res_ref = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"Resources").ok())
+            .and_then(|r| r.as_reference().ok());
+
+        if let Some(res_id) = existing_res_ref {
+            let xobj_ref = doc
+                .get_object(res_id)
+                .ok()
+                .and_then(|o| o.as_dict().ok())
+                .and_then(|d| d.get(b"XObject").ok())
+                .and_then(|x| x.as_reference().ok());
+            if let Some(xid) = xobj_ref {
+                if let Ok(Ok(xdict)) = doc.get_object_mut(xid).map(|o| o.as_dict_mut()) {
+                    xdict.set("WandelQrXObj", Object::Reference(qr_xobj_id));
+                }
+            } else if let Ok(Ok(rdict)) = doc.get_object_mut(res_id).map(|o| o.as_dict_mut()) {
+                let mut xdict = rdict
+                    .get(b"XObject")
+                    .ok()
+                    .and_then(|x| x.as_dict().ok())
+                    .cloned()
+                    .unwrap_or_default();
+                xdict.set("WandelQrXObj", Object::Reference(qr_xobj_id));
+                rdict.set("XObject", Object::Dictionary(xdict));
+            }
+        } else if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            let mut rdict = pdict
+                .get(b"Resources")
+                .ok()
+                .and_then(|r| r.as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            let mut xdict = rdict
+                .get(b"XObject")
+                .ok()
+                .and_then(|x| x.as_dict().ok())
+                .cloned()
+                .unwrap_or_default();
+            xdict.set("WandelQrXObj", Object::Reference(qr_xobj_id));
+            rdict.set("XObject", Object::Dictionary(xdict));
+            pdict.set("Resources", Object::Dictionary(rdict));
+        }
+
+        if let Ok(Ok(pdict)) = doc.get_object_mut(page_id).map(|o| o.as_dict_mut()) {
+            let new_contents = match pdict.get(b"Contents").ok().cloned() {
+                Some(Object::Array(mut arr)) => {
+                    arr.push(Object::Reference(stream_id));
+                    Object::Array(arr)
+                }
+                Some(other) => Object::Array(vec![other, Object::Reference(stream_id)]),
+                None => Object::Reference(stream_id),
+            };
+            pdict.set("Contents", new_contents);
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save QR-stamped PDF: {}", e)))?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((total, size))
+}
+
 /// Losslessly sets document properties (`/Title`, `/Author`, `/Subject`, `/Keywords`) in a PDF's
 /// `/Info` dictionary without altering or re-encoding any page content.
 pub fn set_pdf_metadata(
