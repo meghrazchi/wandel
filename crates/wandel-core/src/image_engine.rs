@@ -2754,7 +2754,12 @@ pub fn render_video_caption_png(
 
     // Un-premultiply RGBA for clean PNG output
     let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
-    for (dst, src) in rgba.chunks_exact_mut(4).zip(pixmap.data().chunks_exact(4)) {
+    for (dst, src) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pixmap.data().as_chunks::<4>().0.iter())
+    {
         let a = src[3];
         if a == 0 {
             continue;

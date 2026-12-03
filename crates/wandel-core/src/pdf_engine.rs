@@ -2752,7 +2752,7 @@ pub fn stamp_pdf_image(
     let frac = (scale_percent.clamp(2.0, 95.0)) / 100.0;
     let aspect = (img_h as f32) / (img_w as f32);
 
-    for (_, &page_id) in pages.iter() {
+    for &page_id in pages.values() {
         let (pw, ph) = doc
             .get_object(page_id)
             .ok()
@@ -2927,7 +2927,7 @@ pub fn add_pdf_margins(
         Some([get(&arr[0])?, get(&arr[1])?, get(&arr[2])?, get(&arr[3])?])
     };
 
-    for (_, &page_id) in pages.iter() {
+    for &page_id in pages.values() {
         let media = doc
             .get_object(page_id)
             .ok()
