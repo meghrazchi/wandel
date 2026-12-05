@@ -527,6 +527,46 @@ enum Commands {
         #[arg(long)]
         video_crop: Option<String>,
 
+        /// Print/comic circular halftone dot-screen cell size for images (0 = off, 4..=24)
+        #[arg(long, default_value_t = 0)]
+        halftone: u32,
+
+        /// Radial center-outward action zoom blur strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        radial_blur: f32,
+
+        /// Video color temperature warm/cool shift (-1.0..=1.0, default 0.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        video_temp: f32,
+
+        /// Video privacy mosaic pixelation block size (0 = off, 4..=48)
+        #[arg(long, default_value_t = 0)]
+        video_pixelate: u32,
+
+        /// Studio room ambience reverb for audio (aecho)
+        #[arg(long)]
+        audio_reverb: bool,
+
+        /// Analog darkroom Sabattier solarize threshold for images (0 = off, 32..=224)
+        #[arg(long, default_value_t = 0)]
+        solarize: u8,
+
+        /// Directional 3D relief emboss blend strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        emboss: f32,
+
+        /// Broadcast voice noise gate for audio (agate)
+        #[arg(long)]
+        audio_gate: bool,
+
+        /// Instant color negative inversion for video (negate)
+        #[arg(long)]
+        video_negate: bool,
+
+        /// Sobel edge-detect outline for video (edgedetect)
+        #[arg(long)]
+        video_edges: bool,
+
         /// Replace keyed/solid background with another photo (Green Screen / BG Replace)
         #[arg(long)]
         replace_bg: Option<PathBuf>,
@@ -1148,6 +1188,30 @@ enum Commands {
         /// Normalized top-left crop box 'x,y,width,height' (0.0..=1.0, e.g. 0.1,0.1,0.8,0.8)
         #[arg(long = "box")]
         crop_box: String,
+    },
+
+    /// Losslessly split a multi-page PDF into separate Odd and Even page PDFs
+    PdfSplitOddEven {
+        input: PathBuf,
+        /// Output path for odd pages (1, 3, 5...)
+        #[arg(long)]
+        odd: PathBuf,
+        /// Output path for even pages (2, 4, 6...)
+        #[arg(long)]
+        even: PathBuf,
+    },
+
+    /// Losslessly duplicate every page of a PDF N times (collated or uncollated)
+    PdfDuplicate {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Number of copies (2..=10, default 2)
+        #[arg(long, default_value_t = 2)]
+        copies: usize,
+        /// Group identical pages together (1,1, 2,2) instead of collating (1,2, 1,2)
+        #[arg(long)]
+        uncollated: bool,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2507,6 +2571,42 @@ fn run() {
                 }
             }
         }
+        Commands::PdfSplitOddEven { input, odd, even } => {
+            match wandel_core::split_pdf_odd_even(&input, &odd, &even) {
+                Ok((odd_n, even_n, odd_b, even_b)) => println!(
+                    "Split PDF -> {} odd page(s) ({:.1} KB) at {} and {} even page(s) ({:.1} KB) at {}",
+                    odd_n,
+                    odd_b as f64 / 1024.0,
+                    odd.display(),
+                    even_n,
+                    even_b as f64 / 1024.0,
+                    even.display()
+                ),
+                Err(e) => {
+                    eprintln!("PDF odd/even split failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfDuplicate {
+            input,
+            output,
+            copies,
+            uncollated,
+        } => match wandel_core::duplicate_pdf_pages(&input, &output, copies, !uncollated) {
+            Ok((pages, bytes)) => println!(
+                "Duplicated PDF ({}x {}) -> {} page(s) at {} ({:.1} KB)",
+                copies.clamp(2, 10),
+                if uncollated { "uncollated" } else { "collated" },
+                pages,
+                output.display(),
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF page duplication failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2677,6 +2777,16 @@ fn run() {
             audio_limiter,
             crop_box,
             video_crop,
+            halftone,
+            radial_blur,
+            video_temp,
+            video_pixelate,
+            audio_reverb,
+            solarize,
+            emboss,
+            audio_gate,
+            video_negate,
+            video_edges,
             replace_bg,
         } => {
             let mut settings = match preset.as_deref() {
@@ -2779,6 +2889,16 @@ fn run() {
             settings.video.video_gamma = video_gamma.clamp(0.2, 3.0);
             settings.video.video_deflicker = deflicker;
             settings.video.audio_limiter = audio_limiter;
+            settings.image.halftone_dot_px = halftone.min(24);
+            settings.image.radial_blur = radial_blur.clamp(0.0, 1.0);
+            settings.video.video_temperature = video_temp.clamp(-1.0, 1.0);
+            settings.video.video_pixelate = video_pixelate.min(48);
+            settings.video.audio_reverb = audio_reverb;
+            settings.image.solarize_threshold = solarize;
+            settings.image.emboss_strength = emboss.clamp(0.0, 1.0);
+            settings.video.audio_gate = audio_gate;
+            settings.video.video_negate = video_negate;
+            settings.video.video_edge_detect = video_edges;
             let parse_norm_crop = |spec: &str| -> Option<wandel_core::NormalizedCrop> {
                 let p: Vec<f32> = spec
                     .split(',')

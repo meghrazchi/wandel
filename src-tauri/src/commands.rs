@@ -1235,6 +1235,40 @@ pub async fn crop_pdf_box(
 }
 
 #[tauri::command]
+pub async fn split_pdf_odd_even(
+    path: String,
+    odd_output_path: String,
+    even_output_path: String,
+) -> Result<(usize, usize, u64, u64), String> {
+    let input = PathBuf::from(path);
+    let odd_out = PathBuf::from(odd_output_path);
+    let even_out = PathBuf::from(even_output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::split_pdf_odd_even(&input, &odd_out, &even_out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn duplicate_pdf_pages(
+    path: String,
+    output_path: String,
+    copies: usize,
+    collate: bool,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::duplicate_pdf_pages(&input, &out, copies, collate)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

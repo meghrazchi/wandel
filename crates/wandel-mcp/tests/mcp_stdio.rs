@@ -591,6 +591,16 @@ fn v35_mcp_full_engine_parity_and_schema() {
         "audioLimiter",
         "customCrop",
         "videoCrop",
+        "halftoneDotPx",
+        "radialBlur",
+        "videoTemperature",
+        "videoPixelate",
+        "audioReverb",
+        "solarizeThreshold",
+        "embossStrength",
+        "audioGate",
+        "videoNegate",
+        "videoEdgeDetect",
         "replaceBgImage",
     ] {
         assert!(
@@ -648,6 +658,14 @@ fn v35_mcp_full_engine_parity_and_schema() {
     assert!(
         pdf_actions.iter().any(|v| v == "crop_box"),
         "Missing 'crop_box' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "split_odd_even"),
+        "Missing 'split_odd_even' action in wandel_pdf_ops"
+    );
+    assert!(
+        pdf_actions.iter().any(|v| v == "duplicate_pages"),
+        "Missing 'duplicate_pages' action in wandel_pdf_ops"
     );
     for key in [
         "plan",

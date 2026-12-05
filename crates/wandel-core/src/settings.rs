@@ -572,6 +572,18 @@ pub struct ImageSettings {
     /// Charcoal ink edge-detection sketch blend strength (0.0..=1.0)
     #[serde(default)]
     pub sketch_strength: f32,
+    /// Print/comic circular halftone dot-screen cell size in pixels (0 = off, 4..=24)
+    #[serde(default)]
+    pub halftone_dot_px: u32,
+    /// Radial center-outward action zoom blur strength (0.0..=1.0)
+    #[serde(default)]
+    pub radial_blur: f32,
+    /// Analog darkroom Sabattier solarize threshold (0 = off, 32..=224)
+    #[serde(default)]
+    pub solarize_threshold: u8,
+    /// Directional 3D relief emboss blend strength (0.0..=1.0)
+    #[serde(default)]
+    pub emboss_strength: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -682,6 +694,10 @@ impl Default for ImageSettings {
             posterize_levels: 0,
             orton_glow: 0.0,
             sketch_strength: 0.0,
+            halftone_dot_px: 0,
+            radial_blur: 0.0,
+            solarize_threshold: 0,
+            emboss_strength: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -866,6 +882,24 @@ pub struct VideoSettings {
     /// Optional flexible custom crop region (normalized 0.0..=1.0)
     #[serde(default)]
     pub custom_crop: Option<NormalizedCrop>,
+    /// Video color temperature warm/cool shift (-1.0..=1.0, default 0.0)
+    #[serde(default)]
+    pub video_temperature: f32,
+    /// Video privacy mosaic pixelation block size (0 = off, 4..=48)
+    #[serde(default)]
+    pub video_pixelate: u32,
+    /// Studio room ambience reverb (`aecho=0.8:0.88:60:0.4`)
+    #[serde(default)]
+    pub audio_reverb: bool,
+    /// Broadcast voice noise gate (`agate=threshold=-35dB:ratio=4:attack=10:release=150`)
+    #[serde(default)]
+    pub audio_gate: bool,
+    /// Instant color negative inversion (`negate`)
+    #[serde(default)]
+    pub video_negate: bool,
+    /// Sobel edge-detect outline (`edgedetect=low=0.1:high=0.4`)
+    #[serde(default)]
+    pub video_edge_detect: bool,
 }
 
 fn default_loop_count() -> u32 {
@@ -941,6 +975,12 @@ impl Default for VideoSettings {
             video_deflicker: false,
             audio_limiter: false,
             custom_crop: None,
+            video_temperature: 0.0,
+            video_pixelate: 0,
+            audio_reverb: false,
+            audio_gate: false,
+            video_negate: false,
+            video_edge_detect: false,
         }
     }
 }

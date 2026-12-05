@@ -723,6 +723,18 @@ where
     if let Some(sk) = args.get("sketchStrength").and_then(|v| v.as_f64()) {
         settings.image.sketch_strength = (sk as f32).clamp(0.0, 1.0);
     }
+    if let Some(ht) = args.get("halftoneDotPx").and_then(|v| v.as_u64()) {
+        settings.image.halftone_dot_px = (ht as u32).min(24);
+    }
+    if let Some(rb) = args.get("radialBlur").and_then(|v| v.as_f64()) {
+        settings.image.radial_blur = (rb as f32).clamp(0.0, 1.0);
+    }
+    if let Some(sol) = args.get("solarizeThreshold").and_then(|v| v.as_u64()) {
+        settings.image.solarize_threshold = (sol as u8).min(224);
+    }
+    if let Some(emb) = args.get("embossStrength").and_then(|v| v.as_f64()) {
+        settings.image.emboss_strength = (emb as f32).clamp(0.0, 1.0);
+    }
     if let Some(cc) = args.get("customCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
             cc.get("x").and_then(|v| v.as_f64()),
@@ -996,6 +1008,24 @@ where
     }
     if let Some(v) = args.get("audioLimiter").and_then(|v| v.as_bool()) {
         settings.video.audio_limiter = v;
+    }
+    if let Some(vt) = args.get("videoTemperature").and_then(|v| v.as_f64()) {
+        settings.video.video_temperature = (vt as f32).clamp(-1.0, 1.0);
+    }
+    if let Some(vp) = args.get("videoPixelate").and_then(|v| v.as_u64()) {
+        settings.video.video_pixelate = (vp as u32).min(48);
+    }
+    if let Some(v) = args.get("audioReverb").and_then(|v| v.as_bool()) {
+        settings.video.audio_reverb = v;
+    }
+    if let Some(v) = args.get("audioGate").and_then(|v| v.as_bool()) {
+        settings.video.audio_gate = v;
+    }
+    if let Some(v) = args.get("videoNegate").and_then(|v| v.as_bool()) {
+        settings.video.video_negate = v;
+    }
+    if let Some(v) = args.get("videoEdgeDetect").and_then(|v| v.as_bool()) {
+        settings.video.video_edge_detect = v;
     }
     if let Some(vc) = args.get("videoCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
@@ -1370,6 +1400,37 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 "query": query,
                 "matchPages": matches.len(),
                 "matches": matches
+            })),
+            Err(e) => ToolCallOutcome::err(e.to_string()),
+        };
+    }
+
+    if action == "split_odd_even" {
+        let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+            return ToolCallOutcome::err("'input' is required for split_odd_even");
+        };
+        let Some(odd_str) = str_arg(args, "oddOutput") else {
+            return ToolCallOutcome::err("'oddOutput' is required for split_odd_even");
+        };
+        let Some(even_str) = str_arg(args, "evenOutput") else {
+            return ToolCallOutcome::err("'evenOutput' is required for split_odd_even");
+        };
+        let odd_out = PathBuf::from(odd_str);
+        let even_out = PathBuf::from(even_str);
+        if let Err(e) = ctx.validate_path(&odd_out) {
+            return ToolCallOutcome::err(e);
+        }
+        if let Err(e) = ctx.validate_path(&even_out) {
+            return ToolCallOutcome::err(e);
+        }
+        return match wandel_core::split_pdf_odd_even(&input, &odd_out, &even_out) {
+            Ok((odd_pages, even_pages, odd_bytes, even_bytes)) => ToolCallOutcome::ok(json!({
+                "oddOutput": odd_str,
+                "evenOutput": even_str,
+                "oddPages": odd_pages,
+                "evenPages": even_pages,
+                "oddBytes": odd_bytes,
+                "evenBytes": even_bytes
             })),
             Err(e) => ToolCallOutcome::err(e.to_string()),
         };
@@ -1768,6 +1829,21 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::crop_pdf_box(&input, &output, x, y, width, height)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "duplicate_pages" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for duplicate_pages");
+            };
+            let copies = args.get("copies").and_then(|v| v.as_u64()).unwrap_or(2) as usize;
+            let collate = args
+                .get("collate")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            wandel_core::duplicate_pdf_pages(&input, &output, copies, collate)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes, "copies": copies, "collate": collate })
                 })
                 .map_err(|e| e.to_string())
         }

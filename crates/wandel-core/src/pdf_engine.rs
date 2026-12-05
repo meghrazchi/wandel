@@ -3300,6 +3300,78 @@ pub fn crop_pdf_box(
     Ok((total, size))
 }
 
+/// Losslessly splits a multi-page PDF into two separate PDFs: `odd_output` (1-based pages
+/// 1, 3, 5...) and `even_output` (1-based pages 2, 4, 6...), preserving all vector text,
+/// fonts, and hyperlinks. Returns `(odd_pages, even_pages, odd_bytes, even_bytes)`.
+pub fn split_pdf_odd_even(
+    input: &Path,
+    odd_output: &Path,
+    even_output: &Path,
+) -> Result<(usize, usize, u64, u64)> {
+    let doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let total = doc.get_pages().len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+
+    let odd_list: Vec<String> = (1..=total).step_by(2).map(|p| p.to_string()).collect();
+    let even_list: Vec<String> = (2..=total).step_by(2).map(|p| p.to_string()).collect();
+
+    let odd_bytes = if !odd_list.is_empty() {
+        reorder_pdf_pages(input, odd_output, &odd_list.join(","))?
+    } else {
+        0
+    };
+    let even_bytes = if !even_list.is_empty() {
+        reorder_pdf_pages(input, even_output, &even_list.join(","))?
+    } else {
+        0
+    };
+
+    Ok((odd_list.len(), even_list.len(), odd_bytes, even_bytes))
+}
+
+/// Losslessly duplicates every page of a PDF `copies` times (`2..=10`), either collated
+/// (`1,2,3, 1,2,3`) or uncollated (`1,1, 2,2, 3,3`), preserving all vector text, fonts,
+/// and hyperlinks. Returns `(output_page_count, output_bytes)`.
+pub fn duplicate_pdf_pages(
+    input: &Path,
+    output: &Path,
+    copies: usize,
+    collate: bool,
+) -> Result<(usize, u64)> {
+    let doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let total = doc.get_pages().len();
+    if total == 0 {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+    let n = copies.clamp(2, 10);
+    let mut plan = Vec::with_capacity(total * n);
+    if collate {
+        for _ in 0..n {
+            for p in 1..=total {
+                plan.push(PdfPagePlan {
+                    page: p,
+                    rotation_delta: 0,
+                });
+            }
+        }
+    } else {
+        for p in 1..=total {
+            for _ in 0..n {
+                plan.push(PdfPagePlan {
+                    page: p,
+                    rotation_delta: 0,
+                });
+            }
+        }
+    }
+    let bytes = organize_pdf_pages(input, output, &plan)?;
+    Ok((plan.len(), bytes))
+}
+
 /// Losslessly sets document properties (`/Title`, `/Author`, `/Subject`, `/Keywords`) in a PDF's
 /// `/Info` dictionary without altering or re-encoding any page content.
 pub fn set_pdf_metadata(

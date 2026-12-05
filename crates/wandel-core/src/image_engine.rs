@@ -774,6 +774,18 @@ pub fn apply_post_decode_pipeline(
     if settings.sketch_strength > 0.01 {
         processed = apply_ink_sketch(processed, settings.sketch_strength.clamp(0.0, 1.0));
     }
+    if settings.halftone_dot_px >= 4 {
+        processed = apply_halftone(processed, settings.halftone_dot_px.clamp(4, 24));
+    }
+    if settings.radial_blur > 0.01 {
+        processed = apply_radial_zoom_blur(processed, settings.radial_blur.clamp(0.0, 1.0));
+    }
+    if settings.solarize_threshold >= 32 {
+        processed = apply_solarize(processed, settings.solarize_threshold.clamp(32, 224));
+    }
+    if settings.emboss_strength > 0.01 {
+        processed = apply_emboss(processed, settings.emboss_strength.clamp(0.0, 1.0));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -2410,6 +2422,210 @@ fn apply_ink_sketch(img: DynamicImage, strength: f32) -> DynamicImage {
                     let orig = row[dst_o + c] as f32;
                     row[dst_o + c] =
                         (orig * (1.0 - s) + sketched * s).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+
+    let out_img = image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(rgba);
+    DynamicImage::ImageRgba8(out_img)
+}
+
+/// Pure-Rust parallel Print/Comic Halftone Dot-Screen: divides the image into `cell_px x cell_px`
+/// cells and draws anti-aliased circular dark ink dots on warm print paper (`#faf8f5`) scaled
+/// inversely by each cell's average luminance.
+fn apply_halftone(img: DynamicImage, cell_px: u32) -> DynamicImage {
+    use rayon::prelude::*;
+    let cell = cell_px.clamp(4, 24) as usize;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 4 || h < 4 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let wu = w as usize;
+    let hu = h as usize;
+    let src_raw = rgba.as_raw();
+    let stride = wu * 4;
+
+    let cols = wu.div_ceil(cell);
+    let rows = hu.div_ceil(cell);
+    let mut cell_luma = vec![1.0f32; cols * rows];
+    for cy in 0..rows {
+        let y0 = cy * cell;
+        let y1 = (y0 + cell).min(hu);
+        for cx in 0..cols {
+            let x0 = cx * cell;
+            let x1 = (x0 + cell).min(wu);
+            let mut sum = 0.0f32;
+            let mut count = 0u32;
+            for y in y0..y1 {
+                let row_off = y * stride;
+                for x in x0..x1 {
+                    let o = row_off + x * 4;
+                    sum += 0.299 * src_raw[o] as f32
+                        + 0.587 * src_raw[o + 1] as f32
+                        + 0.114 * src_raw[o + 2] as f32;
+                    count += 1;
+                }
+            }
+            cell_luma[cy * cols + cx] = if count > 0 {
+                (sum / (count as f32 * 255.0)).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+        }
+    }
+
+    let half = cell as f32 * 0.5;
+    let max_r = half * 1.15;
+    let paper = [250.0f32, 248.0f32, 245.0f32];
+    let ink = [22.0f32, 22.0f32, 26.0f32];
+    let mut out_raw = src_raw.to_vec();
+
+    out_raw
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let cy = y / cell;
+            let ly = (y % cell) as f32 + 0.5 - half;
+            for x in 0..wu {
+                let cx = x / cell;
+                let lx = (x % cell) as f32 + 0.5 - half;
+                let luma = cell_luma[cy * cols + cx];
+                let dot_r = if luma > 0.96 {
+                    0.0
+                } else {
+                    (1.0 - luma).sqrt() * max_r
+                };
+                let dist = (lx * lx + ly * ly).sqrt();
+                // 1px smooth anti-aliasing edge
+                let coverage = if dot_r <= 0.01 {
+                    0.0
+                } else {
+                    (dot_r - dist + 0.5).clamp(0.0, 1.0)
+                };
+                let o = x * 4;
+                for c in 0..3 {
+                    row[o + c] = (paper[c] * (1.0 - coverage) + ink[c] * coverage)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+
+    let out_img = image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(rgba);
+    DynamicImage::ImageRgba8(out_img)
+}
+
+/// Pure-Rust parallel Radial Action Zoom Blur: samples along the center-to-pixel ray so the
+/// central subject stays crisp while outer edges streak dynamically outward.
+fn apply_radial_zoom_blur(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let s = strength.clamp(0.0, 1.0);
+    if s <= 0.01 {
+        return img;
+    }
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 4 || h < 4 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let wu = w as usize;
+    let hu = h as usize;
+    let wf = (wu - 1) as f32;
+    let hf = (hu - 1) as f32;
+    let cx = wf * 0.5;
+    let cy = hf * 0.5;
+    let src_raw = rgba.as_raw();
+    let stride = wu * 4;
+    let samples = 12usize;
+    let zoom_span = s * 0.16;
+
+    let mut out_raw = vec![0u8; wu * hu * 4];
+    out_raw
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let dy = y as f32 - cy;
+            for x in 0..wu {
+                let dx = x as f32 - cx;
+                let mut acc = [0.0f32; 4];
+                for i in 0..samples {
+                    let t = (i as f32 / (samples - 1) as f32) * zoom_span;
+                    let sx = (cx + dx * (1.0 - t)).round().clamp(0.0, wf) as usize;
+                    let sy = (cy + dy * (1.0 - t)).round().clamp(0.0, hf) as usize;
+                    let so = sy * stride + sx * 4;
+                    acc[0] += src_raw[so] as f32;
+                    acc[1] += src_raw[so + 1] as f32;
+                    acc[2] += src_raw[so + 2] as f32;
+                    acc[3] += src_raw[so + 3] as f32;
+                }
+                let inv = 1.0 / samples as f32;
+                let dst = x * 4;
+                for c in 0..4 {
+                    row[dst + c] = (acc[c] * inv).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+
+    let out_img = image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(rgba);
+    DynamicImage::ImageRgba8(out_img)
+}
+
+/// Pure-Rust parallel Darkroom Solarize (Sabattier effect): inverts RGB channels at or above
+/// `threshold` while leaving darker tonal values untouched.
+fn apply_solarize(img: DynamicImage, threshold: u8) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.to_rgba8();
+    rgba.as_mut().par_chunks_exact_mut(4).for_each(|px| {
+        for ch in px.iter_mut().take(3) {
+            if *ch >= threshold {
+                *ch = 255 - *ch;
+            }
+        }
+    });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+/// Pure-Rust parallel 3D Sculpted Emboss Relief: applies a directional 3x3 emboss kernel
+/// centered on neutral mid-gray (128), blended linearly by `strength`.
+fn apply_emboss(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let s = strength.clamp(0.0, 1.0);
+    if s <= 0.01 {
+        return img;
+    }
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 3 || h < 3 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let wu = w as usize;
+    let hu = h as usize;
+    let src_raw = rgba.as_raw();
+    let stride = wu * 4;
+    let mut out_raw = src_raw.to_vec();
+
+    out_raw
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let ym = y.saturating_sub(1);
+            let yp = (y + 1).min(hu - 1);
+            for x in 0..wu {
+                let xm = x.saturating_sub(1);
+                let xp = (x + 1).min(wu - 1);
+                let dst_o = x * 4;
+                for c in 0..3 {
+                    let tl = src_raw[ym * stride + xm * 4 + c] as f32;
+                    let tc = src_raw[ym * stride + x * 4 + c] as f32;
+                    let ml = src_raw[y * stride + xm * 4 + c] as f32;
+                    let mc = src_raw[y * stride + x * 4 + c] as f32;
+                    let mr = src_raw[y * stride + xp * 4 + c] as f32;
+                    let bc = src_raw[yp * stride + x * 4 + c] as f32;
+                    let br = src_raw[yp * stride + xp * 4 + c] as f32;
+                    let relief =
+                        (-2.0 * tl - tc - ml + mr + bc + 2.0 * br + 128.0).clamp(0.0, 255.0);
+                    row[dst_o + c] = (mc * (1.0 - s) + relief * s).round().clamp(0.0, 255.0) as u8;
                 }
             }
         });

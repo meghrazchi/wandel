@@ -218,6 +218,10 @@ pub fn tool_definitions() -> Value {
                     "posterizeLevels": { "type": "integer", "minimum": 0, "maximum": 16, "default": 0, "description": "Posterize bit-depth quantization levels (0 = off, 2 to 16)." },
                     "ortonGlow": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Orton dreamy photographic glow strength (0.0 to 1.0)." },
                     "sketchStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Charcoal ink edge-detection sketch blend strength (0.0 to 1.0)." },
+                    "halftoneDotPx": { "type": "integer", "minimum": 0, "maximum": 24, "default": 0, "description": "Print/comic circular halftone dot-screen cell size in pixels (0 = off, 4 to 24)." },
+                    "radialBlur": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Radial center-outward action zoom blur strength (0.0 to 1.0)." },
+                    "solarizeThreshold": { "type": "integer", "minimum": 0, "maximum": 224, "default": 0, "description": "Analog darkroom Sabattier solarize threshold (0 = off, 32 to 224)." },
+                    "embossStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Directional 3D relief emboss blend strength (0.0 to 1.0)." },
                     "customCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for images ({x, y, width, height} in 0.0..=1.0).",
@@ -339,6 +343,12 @@ pub fn tool_definitions() -> Value {
                     "videoGamma": { "type": "number", "minimum": 0.2, "maximum": 3.0, "default": 1.0, "description": "Video midtone gamma curve adjustment (0.2 to 3.0)." },
                     "videoDeflicker": { "type": "boolean", "default": false, "description": "Apply built-in FFmpeg LED/timelapse luminance deflicker filter." },
                     "audioLimiter": { "type": "boolean", "default": false, "description": "Apply broadcast brickwall peak limiter (alimiter) to prevent clipping." },
+                    "videoTemperature": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0, "description": "Video color temperature warm/cool shift (-1.0 to +1.0)." },
+                    "videoPixelate": { "type": "integer", "minimum": 0, "maximum": 48, "default": 0, "description": "Video privacy mosaic pixelation block size (0 = off, 4 to 48)." },
+                    "audioReverb": { "type": "boolean", "default": false, "description": "Apply subtle studio room ambience reverb (aecho) to audio." },
+                    "audioGate": { "type": "boolean", "default": false, "description": "Apply broadcast voice noise gate (agate) to silence background noise between phrases." },
+                    "videoNegate": { "type": "boolean", "default": false, "description": "Invert video colors (negate)." },
+                    "videoEdgeDetect": { "type": "boolean", "default": false, "description": "Render video as Sobel edge-detect outline (edgedetect)." },
                     "videoCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for videos ({x, y, width, height} in 0.0..=1.0).",
@@ -444,7 +454,9 @@ pub fn tool_definitions() -> Value {
                             "add_margins",
                             "stamp_qr",
                             "strip_annotations",
-                            "crop_box"
+                            "crop_box",
+                            "split_odd_even",
+                            "duplicate_pages"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
@@ -501,7 +513,11 @@ pub fn tool_definitions() -> Value {
                         "required": ["x", "y", "width", "height"]
                     },
                     "caseSensitive": { "type": "boolean", "default": false, "description": "Case-sensitive matching for action='search'." },
-                    "reverseEven": { "type": "boolean", "default": false, "description": "Reverse the even PDF pages when interleaving a duplex scan." }
+                    "reverseEven": { "type": "boolean", "default": false, "description": "Reverse the even PDF pages when interleaving a duplex scan." },
+                    "oddOutput": { "type": "string", "description": "Output PDF path for odd pages in action='split_odd_even'." },
+                    "evenOutput": { "type": "string", "description": "Output PDF path for even pages in action='split_odd_even'." },
+                    "copies": { "type": "integer", "minimum": 2, "maximum": 10, "default": 2, "description": "Number of copies for action='duplicate_pages'." },
+                    "collate": { "type": "boolean", "default": true, "description": "Collate copies (1,2,1,2) vs uncollated (1,1,2,2) for action='duplicate_pages'." }
                 },
                 "required": ["action"],
                 "additionalProperties": false

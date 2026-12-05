@@ -4414,3 +4414,212 @@ fn v52_flexible_crop_image_video_and_pdf_box() {
     assert!(((x1 - x0) - 595.28 * 0.5).abs() < 1.5);
     assert!(((y1 - y0) - 841.89 * 0.5).abs() < 1.5);
 }
+
+#[test]
+fn v54_halftone_radial_blur_and_pdf_odd_even_split() {
+    use image::{DynamicImage, ImageBuffer, Rgb};
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        inspect_pdf, merge_images_to_pdf, split_pdf_odd_even, ImageFormat, ImageSettings,
+        PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Halftone Dot-Screen draws dark ink dot in dark cell and clean paper in bright cell
+    let bw_src = dir.path().join("ht_src.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(64, 32, |x, _y| {
+        if x < 32 {
+            Rgb([15, 15, 15])
+        } else {
+            Rgb([250, 250, 250])
+        }
+    }))
+    .save(&bw_src)
+    .unwrap();
+
+    let ht_out = dir.path().join("halftone.png");
+    convert_image(
+        &bw_src,
+        &ht_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            halftone_dot_px: 8,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ht_img = image::open(&ht_out).unwrap().to_rgb8();
+    let dark_center = ht_img.get_pixel(4, 4).0[0];
+    let bright_center = ht_img.get_pixel(36, 4).0[0];
+    assert!(
+        dark_center < 60 && bright_center > 235,
+        "Expected dark dot ({}) in dark cell and bright paper ({}) in bright cell",
+        dark_center,
+        bright_center
+    );
+
+    // 2. Radial Action Zoom Blur preserves center pixel while softening outer stripes
+    let stripes_src = dir.path().join("rad_src.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(80, 80, |x, _y| {
+        if (x / 2) % 2 == 0 {
+            Rgb([255, 255, 255])
+        } else {
+            Rgb([0, 0, 0])
+        }
+    }))
+    .save(&stripes_src)
+    .unwrap();
+
+    let rad_out = dir.path().join("radial.png");
+    convert_image(
+        &stripes_src,
+        &rad_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            radial_blur: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let rad_img = image::open(&rad_out).unwrap().to_rgb8();
+    let center_diff =
+        (rad_img.get_pixel(40, 40).0[0] as i32 - rad_img.get_pixel(42, 40).0[0] as i32).abs();
+    let edge_diff =
+        (rad_img.get_pixel(74, 40).0[0] as i32 - rad_img.get_pixel(76, 40).0[0] as i32).abs();
+    assert!(
+        center_diff > edge_diff,
+        "Expected sharper center contrast ({}) than outer radial-blurred edge ({})",
+        center_diff,
+        edge_diff
+    );
+
+    // 3. Lossless PDF Odd/Even Page Splitter splits 5 pages into 3 odd + 2 even
+    let mut pages_imgs = Vec::new();
+    for i in 0..5 {
+        let p = dir.path().join(format!("oe_{}.png", i));
+        let v = (200 + i * 10) as u8;
+        DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 160, Rgb([v, v, v])))
+            .save(&p)
+            .unwrap();
+        pages_imgs.push(p);
+    }
+    let src_pdf = dir.path().join("five_pages.pdf");
+    merge_images_to_pdf(
+        &pages_imgs,
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let odd_pdf = dir.path().join("five_odd.pdf");
+    let even_pdf = dir.path().join("five_even.pdf");
+    let (odd_n, even_n, odd_b, even_b) = split_pdf_odd_even(&src_pdf, &odd_pdf, &even_pdf).unwrap();
+    assert_eq!(odd_n, 3);
+    assert_eq!(even_n, 2);
+    assert!(odd_b > 0 && even_b > 0);
+    assert_eq!(inspect_pdf(&odd_pdf).0, Some(3));
+    assert_eq!(inspect_pdf(&even_pdf).0, Some(2));
+}
+
+#[test]
+fn v55_solarize_emboss_and_pdf_duplicate_pages() {
+    use image::{DynamicImage, ImageBuffer, Rgb};
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        duplicate_pdf_pages, inspect_pdf, merge_images_to_pdf, ImageFormat, ImageSettings,
+        PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Darkroom Solarize leaves dark pixels untouched and inverts bright pixels >= threshold
+    let sol_src = dir.path().join("sol_src.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(48, 32, |x, _y| {
+        if x < 24 {
+            Rgb([60, 60, 60]) // below threshold 128 -> stays 60
+        } else {
+            Rgb([220, 220, 220]) // >= 128 -> 255 - 220 = 35
+        }
+    }))
+    .save(&sol_src)
+    .unwrap();
+
+    let sol_out = dir.path().join("solarized.png");
+    convert_image(
+        &sol_src,
+        &sol_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            solarize_threshold: 128,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let sol_img = image::open(&sol_out).unwrap().to_rgb8();
+    assert_eq!(sol_img.get_pixel(8, 16).0, [60, 60, 60]);
+    assert_eq!(sol_img.get_pixel(36, 16).0, [35, 35, 35]);
+
+    // 2. 3D Emboss maps flat region to neutral mid-gray (128) and accentuates sharp edge
+    let emb_out = dir.path().join("embossed.png");
+    convert_image(
+        &sol_src,
+        &emb_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            emboss_strength: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let emb_img = image::open(&emb_out).unwrap().to_rgb8();
+    let flat = emb_img.get_pixel(8, 16).0[0];
+    let edge = emb_img.get_pixel(24, 16).0[0];
+    assert!(
+        (flat as i32 - 128).abs() <= 2,
+        "Flat region should map to neutral mid-gray 128, got {}",
+        flat
+    );
+    assert!(
+        (edge as i32 - 128).abs() > 60,
+        "Sharp edge should pop strongly off mid-gray, got {}",
+        edge
+    );
+
+    // 3. Lossless PDF Page Duplicator turns 2-page PDF into 6-page PDF (3x copies)
+    let p1 = dir.path().join("dup1.png");
+    let p2 = dir.path().join("dup2.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 160, Rgb([230, 230, 230])))
+        .save(&p1)
+        .unwrap();
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 160, Rgb([200, 200, 200])))
+        .save(&p2)
+        .unwrap();
+    let src_pdf = dir.path().join("two_pages.pdf");
+    merge_images_to_pdf(
+        &[p1, p2],
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let col_pdf = dir.path().join("dup_collated.pdf");
+    let (pages_c, bytes_c) = duplicate_pdf_pages(&src_pdf, &col_pdf, 3, true).unwrap();
+    assert_eq!(pages_c, 6);
+    assert!(bytes_c > 0);
+    assert_eq!(inspect_pdf(&col_pdf).0, Some(6));
+
+    let uncol_pdf = dir.path().join("dup_uncollated.pdf");
+    let (pages_u, bytes_u) = duplicate_pdf_pages(&src_pdf, &uncol_pdf, 3, false).unwrap();
+    assert_eq!(pages_u, 6);
+    assert!(bytes_u > 0);
+    assert_eq!(inspect_pdf(&uncol_pdf).0, Some(6));
+}

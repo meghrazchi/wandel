@@ -246,6 +246,8 @@ pub fn run() {
             commands::stamp_pdf_qr,
             commands::strip_pdf_annotations,
             commands::crop_pdf_box,
+            commands::split_pdf_odd_even,
+            commands::duplicate_pdf_pages,
             commands::stitch_images,
             commands::set_pdf_metadata,
             commands::remove_blank_pdf_pages,

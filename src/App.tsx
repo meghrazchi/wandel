@@ -1019,6 +1019,73 @@ export default function App() {
     }
   }, []);
 
+  const handleSplitPdfOddEven = useCallback(async (item: QueueItem) => {
+    const outDir = await open({
+      title: "Select Output Folder for Odd & Even PDFs",
+      directory: true,
+      multiple: false,
+    });
+    if (!outDir || Array.isArray(outDir)) return;
+
+    const stem = item.fileName.replace(/\.pdf$/i, "");
+    const sep = outDir.includes("\\") ? "\\" : "/";
+    const oddOutputPath = `${outDir}${sep}${stem}_odd.pdf`;
+    const evenOutputPath = `${outDir}${sep}${stem}_even.pdf`;
+
+    setBatchSummary("Losslessly splitting PDF into Odd & Even pages...");
+    try {
+      const [oddPages, evenPages] = await invoke<[number, number, number, number]>(
+        "split_pdf_odd_even",
+        {
+          path: item.path,
+          oddOutputPath,
+          evenOutputPath,
+        }
+      );
+      setBatchSummary(
+        `Split PDF into ${oddPages} odd & ${evenPages} even pages`
+      );
+      await revealItemInDir(oddOutputPath);
+    } catch (err) {
+      setBatchSummary(`PDF odd/even split failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleDuplicatePdfPages = useCallback(async (item: QueueItem) => {
+    const copiesStr = window.prompt("Number of copies per page (2 to 10):", "2");
+    if (copiesStr === null) return;
+    const copies = Math.min(10, Math.max(2, Number.parseInt(copiesStr, 10) || 2));
+    const orderInput = window.prompt(
+      "Copy order: 'collated' (1,2, 1,2) or 'uncollated' (1,1, 2,2):",
+      "collated"
+    );
+    if (orderInput === null) return;
+    const collate = !orderInput.trim().toLowerCase().startsWith("u");
+
+    const dest = await save({
+      title: "Save Duplicated PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, `_${copies}x.pdf`),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary(`Losslessly duplicating PDF pages (${copies}x)...`);
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("duplicate_pdf_pages", {
+        path: item.path,
+        outputPath: dest,
+        copies,
+        collate,
+      });
+      setBatchSummary(
+        `Created ${pages}-page duplicated PDF (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF duplication failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -2861,6 +2928,8 @@ export default function App() {
               onStampPdfQr={handleStampPdfQr}
               onStripPdfAnnots={handleStripPdfAnnots}
               onCropPdfBox={handleCropPdfBox}
+              onSplitPdfOddEven={handleSplitPdfOddEven}
+              onDuplicatePdfPages={handleDuplicatePdfPages}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}

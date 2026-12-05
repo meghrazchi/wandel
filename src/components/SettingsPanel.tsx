@@ -216,6 +216,10 @@ export function SettingsPanel({
     ((img.posterizeLevels ?? 0) >= 2 ? 1 : 0) +
     ((img.ortonGlow ?? 0) > 0 ? 1 : 0) +
     ((img.sketchStrength ?? 0) > 0 ? 1 : 0) +
+    ((img.halftoneDotPx ?? 0) >= 4 ? 1 : 0) +
+    ((img.radialBlur ?? 0) > 0 ? 1 : 0) +
+    ((img.solarizeThreshold ?? 0) >= 32 ? 1 : 0) +
+    ((img.embossStrength ?? 0) > 0 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -264,6 +268,10 @@ export function SettingsPanel({
     ((vid.videoGamma ?? 1) !== 1 ? 1 : 0) +
     (vid.videoDeflicker ? 1 : 0) +
     (vid.customCrop ? 1 : 0) +
+    ((vid.videoTemperature ?? 0) !== 0 ? 1 : 0) +
+    ((vid.videoPixelate ?? 0) >= 4 ? 1 : 0) +
+    (vid.videoNegate ? 1 : 0) +
+    (vid.videoEdgeDetect ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
@@ -271,9 +279,11 @@ export function SettingsPanel({
     (vid.muteAudio ? 1 : 0) +
     (vid.denoiseAudio ? 1 : 0) +
     (vid.audioHighpass ? 1 : 0) +
+    (vid.audioGate ? 1 : 0) +
     (vid.audioCompress ? 1 : 0) +
     (vid.audioStereoWiden ? 1 : 0) +
     (vid.audioLimiter ? 1 : 0) +
+    (vid.audioReverb ? 1 : 0) +
     (vid.normalizeLoudness ? 1 : 0) +
     (vid.trimSilence ? 1 : 0) +
     (vid.audioGainDb !== 0 ? 1 : 0) +
@@ -1180,6 +1190,10 @@ export function SettingsPanel({
                 { label: "Posterize", min: 0, max: 16, step: 1, val: img.posterizeLevels ?? 0, set: (v: number) => updateImage({ posterizeLevels: v === 1 ? 2 : v }), disp: (img.posterizeLevels ?? 0) >= 2 ? `${img.posterizeLevels}` : "Off" },
                 { label: "Orton Glow", min: 0, max: 100, step: 1, val: Math.round((img.ortonGlow ?? 0) * 100), set: (v: number) => updateImage({ ortonGlow: v / 100 }), disp: `${Math.round((img.ortonGlow ?? 0) * 100)}%` },
                 { label: "Ink Sketch", min: 0, max: 100, step: 1, val: Math.round((img.sketchStrength ?? 0) * 100), set: (v: number) => updateImage({ sketchStrength: v / 100 }), disp: `${Math.round((img.sketchStrength ?? 0) * 100)}%` },
+                { label: "Halftone", min: 0, max: 24, step: 2, val: img.halftoneDotPx ?? 0, set: (v: number) => updateImage({ halftoneDotPx: v === 2 ? 4 : v }), disp: (img.halftoneDotPx ?? 0) >= 4 ? `${img.halftoneDotPx}px` : "Off" },
+                { label: "Zoom Blur", min: 0, max: 100, step: 1, val: Math.round((img.radialBlur ?? 0) * 100), set: (v: number) => updateImage({ radialBlur: v / 100 }), disp: `${Math.round((img.radialBlur ?? 0) * 100)}%` },
+                { label: "Solarize", min: 0, max: 224, step: 8, val: img.solarizeThreshold ?? 0, set: (v: number) => updateImage({ solarizeThreshold: v > 0 && v < 32 ? 32 : v }), disp: (img.solarizeThreshold ?? 0) >= 32 ? `${img.solarizeThreshold}` : "Off" },
+                { label: "Emboss", min: 0, max: 100, step: 1, val: Math.round((img.embossStrength ?? 0) * 100), set: (v: number) => updateImage({ embossStrength: v / 100 }), disp: `${Math.round((img.embossStrength ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -2215,6 +2229,24 @@ export function SettingsPanel({
                         set: (v: number) => updateVideo({ videoGamma: v / 100 }),
                         disp: `${(vid.videoGamma ?? 1).toFixed(2)}`,
                       },
+                      {
+                        label: "Temp",
+                        min: -100,
+                        max: 100,
+                        step: 5,
+                        val: Math.round((vid.videoTemperature ?? 0) * 100),
+                        set: (v: number) => updateVideo({ videoTemperature: v / 100 }),
+                        disp: `${Math.round((vid.videoTemperature ?? 0) * 100)}`,
+                      },
+                      {
+                        label: "Pixelate",
+                        min: 0,
+                        max: 48,
+                        step: 4,
+                        val: vid.videoPixelate ?? 0,
+                        set: (v: number) => updateVideo({ videoPixelate: v }),
+                        disp: (vid.videoPixelate ?? 0) >= 4 ? `${vid.videoPixelate}px` : "Off",
+                      },
                     ].map((s) => (
                       <div key={s.label} className="flex items-center gap-2 text-[10px] text-zinc-500">
                         <span className="w-14">{s.label}</span>
@@ -2275,6 +2307,30 @@ export function SettingsPanel({
                         disabled={disabled}
                         onChange={(e) =>
                           updateVideo({ videoDeflicker: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-indigo-600"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                      <span>Negative Invert</span>
+                      <input
+                        type="checkbox"
+                        checked={vid.videoNegate ?? false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoNegate: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-indigo-600"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                      <span>Edge-Detect Outline</span>
+                      <input
+                        type="checkbox"
+                        checked={vid.videoEdgeDetect ?? false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoEdgeDetect: e.target.checked })
                         }
                         className="h-3.5 w-3.5 accent-indigo-600"
                       />
@@ -2439,6 +2495,18 @@ export function SettingsPanel({
                 />
               </label>
               <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Voice Noise Gate</span>
+                <input
+                  type="checkbox"
+                  checked={vid.audioGate ?? false}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateVideo({ audioGate: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <span>Voice Compressor (Broadcast)</span>
                 <input
                   type="checkbox"
@@ -2482,6 +2550,18 @@ export function SettingsPanel({
                   disabled={disabled}
                   onChange={(e) =>
                     updateVideo({ audioLimiter: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Studio Reverb (Room)</span>
+                <input
+                  type="checkbox"
+                  checked={vid.audioReverb ?? false}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateVideo({ audioReverb: e.target.checked })
                   }
                   className="h-3.5 w-3.5 accent-indigo-600"
                 />

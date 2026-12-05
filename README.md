@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v5.3](#whats-new-in-wandel-v53)
+- [What's New in Wandel v5.5](#whats-new-in-wandel-v55)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,12 +57,12 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v5.3
+## What's New in Wandel v5.5
 
-- **Pro Visual Crop & Exact-Size Framing (Image, Video & PDF):** Configure flexible cropping directly from **Image** and **Video** settings with one-click **Open Visual Crop on Screen**, **Target Pixel Size presets** (`1920x1080`, `1280x720`, `1080x1920`, `1080x1080`, `1080x1350`, `1200x628`, `800x600`), **Lock Fixed Size** mode, 8 drag handles, **Arrow-key nudging** (`1px` / `Shift+Arrow = 10px`), **magnetic center/edge snapping** (hold `Alt` to bypass), **Thirds / Golden Ratio / Crosshair** guides, even-pixel (`2px`) video alignment, exact `X/Y/W/H px` inputs, CLI `--crop-box` / `--video-crop`, MCP `customCrop` / `videoCrop`, and **Lossless PDF Region Crop** (`wandel pdf-crop-box`).
-- **Orton Dreamy Glow, Charcoal Ink Sketch & Selective Color Splash:** Add luminous Orton glow (`--orton-glow`), pure-Rust parallel Sobel ink outlines (`--sketch`), Selective Color Splash (`--color-splash`), Posterize (`--posterize`), Horizon Leveling (`--straighten`), Tilt-Shift Depth Blur (`--tilt-shift`), Atmospheric Dehaze, and Solid Gallery Mat Borders.
-- **Video Midtone Gamma, Deflicker, Cinema Bars & Broadcast Peak Limiter:** Fine-tune video midtones (`--video-gamma`), smooth LED/timelapse flicker (`--deflicker`), clean low-light noise (`--video-denoise`), frame 2.39:1 cinema bars (`--cinema-bars`), widen stereo (`--stereo-widen`), and prevent audio clipping with a brickwall peak limiter (`--audio-limiter`).
-- **Lossless PDF Privacy & Stamping Suite:** Strip all comments and annotations (`wandel pdf-strip-annots`), stamp scannable QR codes (`wandel pdf-stamp-qr`), add binding/note margins (`wandel pdf-margins`), stamp PNG/SVG logos, and apply legal Bates numbering with zero text rasterization.
+- **Darkroom Solarize & 3D Emboss Relief:** Apply analog Sabattier tonal inversion (`--solarize 32..224`) and directional 3D relief embossing (`--emboss`), alongside Halftone Dot-Screen (`--halftone`), Radial Action Zoom Blur (`--radial-blur`), Orton Glow, Ink Sketch, Selective Color Splash, and Posterize.
+- **Voice Noise Gate, Video Negative & Edge-Detect Outline:** Silence keyboard clicks and room hum between spoken phrases with a broadcast noise gate (`--audio-gate`), invert video colors (`--video-negate`), or render Sobel edge-detect outlines (`--video-edges`), alongside Video Color Temperature, Privacy Mosaic Pixelate, Studio Reverb, Midtone Gamma, and Broadcast Peak Limiter.
+- **Lossless PDF Page Duplicator & Odd/Even Splitter:** Duplicate every PDF page `2x..10x` in collated or uncollated order (`wandel pdf-duplicate` / MCP `duplicate_pages` / UI) for handouts and 2-up cut sheets, alongside Odd/Even Splitting (`wandel pdf-split-odd-even`), Region Crop, Annotation Stripper, and QR Stamping.
+- **Pro Visual Crop & Exact-Size Framing (Image, Video & PDF):** Configure flexible cropping directly from **Image** and **Video** settings with one-click **Open Visual Crop on Screen**, **Target Pixel Size presets** (`1920x1080`, `1280x720`, `1080x1920`, `1080x1080`, `1080x1350`, `1200x628`, `800x600`), **Lock Fixed Size** mode, 8 drag handles, **Arrow-key nudging** (`1px` / `Shift+Arrow = 10px`), **magnetic center/edge snapping**, and **Thirds / Golden Ratio / Crosshair** guides.
 
 ---
 
@@ -233,7 +233,7 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 7-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v5.3.0`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v5.5.0`.
 
 ---
 
