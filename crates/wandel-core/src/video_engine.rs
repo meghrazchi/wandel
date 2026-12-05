@@ -385,6 +385,34 @@ where
         }
     }
 
+    // Pure-Rust SRT/VTT burn-in subtitle renderer (zero libass / libfreetype FFmpeg dependency)
+    let mut sub_ffconcat: Option<PathBuf> = None;
+    if is_regular_video && !settings.subtitle_soft_mux {
+        if let Some(ref sub_path) = settings.subtitle_path {
+            if sub_path.is_file() {
+                let (sub_w, sub_h) = settings
+                    .aspect_reframe
+                    .target_dimensions()
+                    .or_else(|| probe_video_dimensions_ffmpeg(input, ffmpeg_path))
+                    .unwrap_or((1280, 720));
+                if let Some((concat_path, temps)) = crate::image_engine::build_subtitle_ffconcat(
+                    sub_path,
+                    sub_w,
+                    sub_h,
+                    settings.subtitle_style,
+                    settings.subtitle_position,
+                    settings.subtitle_size_percent,
+                    f64::from(settings.subtitle_offset_secs),
+                    settings.trim_start_secs.unwrap_or(0.0),
+                    unique_ns,
+                )? {
+                    temp_guard.0.extend(temps);
+                    sub_ffconcat = Some(concat_path);
+                }
+            }
+        }
+    }
+
     let auto_crop_filter = if settings.auto_crop_black
         && !settings.remux_only
         && matches!(settings.target, VideoTarget::Video(_))
@@ -410,6 +438,7 @@ where
         logo_wm_override.as_deref(),
         text_wm_png.as_deref(),
         caption_png.as_deref(),
+        sub_ffconcat.as_deref(),
     );
 
     let first_attempt = run_ffmpeg_with_progress(
@@ -444,6 +473,7 @@ where
                 logo_wm_override.as_deref(),
                 text_wm_png.as_deref(),
                 caption_png.as_deref(),
+                sub_ffconcat.as_deref(),
             );
             run_ffmpeg_with_progress(
                 ffmpeg_path,
@@ -603,6 +633,32 @@ fn detect_video_black_bars(input: &Path, ffmpeg_path: &Path) -> Option<String> {
     last_crop
 }
 
+/// Quick video `(width, height)` probe via `ffmpeg -i` stderr so pure-Rust subtitle PNGs match
+/// the exact orientation (portrait 9:16 vs landscape 16:9) of the source clip.
+fn probe_video_dimensions_ffmpeg(input: &Path, ffmpeg_path: &Path) -> Option<(u32, u32)> {
+    let out = Command::new(ffmpeg_path)
+        .args(["-hide_banner", "-i"])
+        .arg(input)
+        .output()
+        .ok()?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    for line in stderr.lines() {
+        if !line.contains("Video:") {
+            continue;
+        }
+        for token in line.split(|c: char| c == ',' || c.is_whitespace()) {
+            if let Some((ws, hs)) = token.split_once('x') {
+                if let (Ok(w), Ok(h)) = (ws.parse::<u32>(), hs.parse::<u32>()) {
+                    if (64..=7680).contains(&w) && (64..=4320).contains(&h) {
+                        return Some((w, h));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_ffmpeg_args(
     input: &Path,
@@ -616,6 +672,7 @@ fn build_ffmpeg_args(
     logo_wm_override: Option<&Path>,
     text_wm_png: Option<&Path>,
     caption_png: Option<&Path>,
+    sub_ffconcat: Option<&Path>,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-y".into(),
@@ -651,12 +708,24 @@ fn build_ffmpeg_args(
         && text_wm_png.is_some_and(|p| p.is_file());
     let has_caption = matches!(settings.target, VideoTarget::Video(_))
         && caption_png.is_some_and(|p| p.is_file());
+    let has_sub_burn = matches!(settings.target, VideoTarget::Video(_))
+        && sub_ffconcat.is_some_and(|p| p.is_file());
+    let has_sub_soft = settings.subtitle_soft_mux
+        && matches!(
+            settings.target,
+            VideoTarget::Video(
+                VideoFormat::Mp4H264 | VideoFormat::Mp4H265 | VideoFormat::Mov | VideoFormat::Mkv
+            )
+        )
+        && settings.subtitle_path.as_ref().is_some_and(|p| p.is_file());
 
     let mut next_input_idx = 1usize;
     let mut replace_audio_idx = None;
     let mut wm_input_idx = None;
     let mut twm_input_idx = None;
     let mut cap_input_idx = None;
+    let mut sub_burn_idx = None;
+    let mut sub_soft_idx = None;
 
     if let Some(audio_path) = settings.replace_audio_path.as_ref().filter(|p| p.is_file()) {
         args.extend(["-i".into(), audio_path.to_string_lossy().into_owned()]);
@@ -685,6 +754,29 @@ fn build_ffmpeg_args(
         if let Some(cp) = caption_png {
             args.extend(["-i".into(), cp.to_string_lossy().into_owned()]);
             cap_input_idx = Some(next_input_idx);
+            next_input_idx += 1;
+        }
+    }
+
+    if has_sub_burn {
+        if let Some(sp) = sub_ffconcat {
+            args.extend([
+                "-f".into(),
+                "concat".into(),
+                "-safe".into(),
+                "0".into(),
+                "-i".into(),
+                sp.to_string_lossy().into_owned(),
+            ]);
+            sub_burn_idx = Some(next_input_idx);
+            next_input_idx += 1;
+        }
+    }
+
+    if has_sub_soft {
+        if let Some(sp) = settings.subtitle_path.as_ref().filter(|p| p.is_file()) {
+            args.extend(["-i".into(), sp.to_string_lossy().into_owned()]);
+            sub_soft_idx = Some(next_input_idx);
         }
     }
 
@@ -692,6 +784,7 @@ fn build_ffmpeg_args(
         && (wm_input_idx.is_some()
             || twm_input_idx.is_some()
             || cap_input_idx.is_some()
+            || sub_burn_idx.is_some()
             || settings.aspect_reframe != VideoAspectReframe::None
             || settings.playback_mode == VideoPlaybackMode::Boomerang);
 
@@ -996,15 +1089,6 @@ fn build_ffmpeg_args(
                     .replace('\'', "\\'");
                 vfilters.push(format!("lut3d=file='{}'", escaped));
             }
-            if let Some(sub_path) = settings.subtitle_path.as_ref().filter(|p| p.is_file()) {
-                // Escape colons and backslashes for FFmpeg filtergraph syntax
-                let escaped = sub_path
-                    .to_string_lossy()
-                    .replace('\\', "\\\\")
-                    .replace(':', "\\:")
-                    .replace('\'', "\\'");
-                vfilters.push(format!("subtitles='{}'", escaped));
-            }
             if settings.playback_mode == VideoPlaybackMode::Reverse {
                 vfilters.push("reverse".into());
             }
@@ -1029,6 +1113,7 @@ fn build_ffmpeg_args(
                 || wm_input_idx.is_some()
                 || twm_input_idx.is_some()
                 || cap_input_idx.is_some()
+                || sub_burn_idx.is_some()
             {
                 let mut stages: Vec<String> = Vec::new();
                 let mut cur = "[0:v]".to_string();
@@ -1141,6 +1226,15 @@ fn build_ffmpeg_args(
                     cur = "[vcap]".to_string();
                 }
 
+                if let Some(sub_idx) = sub_burn_idx {
+                    stages.push(format!(
+                        "[{sub}:v]{cur}scale2ref=w=iw:h=ih[subr][sbref];[sbref][subr]overlay=0:0:eof_action=pass[vsub]",
+                        sub = sub_idx,
+                        cur = cur,
+                    ));
+                    cur = "[vsub]".to_string();
+                }
+
                 if has_boomerang {
                     stages.push(format!(
                         "{cur}split[bm_f][bm_r];[bm_r]reverse[bm_rv];[bm_f][bm_rv]concat=n=2:v=1:a=0[vbm]"
@@ -1167,6 +1261,22 @@ fn build_ffmpeg_args(
                 }
             } else if !vfilters.is_empty() {
                 args.extend(["-vf".into(), vfilters.join(",")]);
+            }
+
+            if let Some(sidx) = sub_soft_idx {
+                if !uses_filter_complex && replace_audio_idx.is_none() {
+                    args.extend(["-map".into(), "0:v:0".into(), "-map".into(), "0:a?".into()]);
+                }
+                let sub_codec = match video_fmt {
+                    VideoFormat::Mkv => "srt",
+                    _ => "mov_text",
+                };
+                args.extend([
+                    "-map".into(),
+                    format!("{}:0", sidx),
+                    "-c:s".into(),
+                    sub_codec.into(),
+                ]);
             }
 
             let push_audio = |args: &mut Vec<String>, codec: &str| {
@@ -1250,6 +1360,7 @@ fn build_ffmpeg_args(
                 && wm_input_idx.is_none()
                 && twm_input_idx.is_none()
                 && cap_input_idx.is_none()
+                && sub_burn_idx.is_none()
                 && matches!(
                     video_fmt,
                     VideoFormat::Mp4H264

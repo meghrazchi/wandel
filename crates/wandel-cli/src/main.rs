@@ -267,9 +267,29 @@ enum Commands {
         #[arg(long)]
         mono: bool,
 
-        /// Optional .srt / .vtt subtitle file to burn into video
+        /// Optional .srt / .vtt subtitle file to burn into video (pure-Rust, no libass required)
         #[arg(long)]
         subtitle: Option<PathBuf>,
+
+        /// Burned-in subtitle placement (social_safe, bottom, center, top)
+        #[arg(long, default_value = "social_safe")]
+        subtitle_pos: String,
+
+        /// Burned-in subtitle creator style (viral_pill, bold_yellow, clean_outline, minimal)
+        #[arg(long, default_value = "viral_pill")]
+        subtitle_style: String,
+
+        /// Burned-in subtitle font size as % of video height (2.0..=10.0, default 4.2)
+        #[arg(long, default_value_t = 4.2)]
+        subtitle_size: f32,
+
+        /// Subtitle timing offset in seconds (negative = earlier, positive = later)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        subtitle_offset: f32,
+
+        /// Also soft-mux subtitles as a toggleable track (mov_text / srt) for YouTube or VLC
+        #[arg(long)]
+        subtitle_soft: bool,
 
         /// Audio fade-in duration in seconds
         #[arg(long)]
@@ -2713,6 +2733,11 @@ fn run() {
             sample_rate,
             mono,
             subtitle,
+            subtitle_pos,
+            subtitle_style,
+            subtitle_size,
+            subtitle_offset,
+            subtitle_soft,
             fade_in,
             fade_out,
             naming_template,
@@ -3001,6 +3026,21 @@ fn run() {
             settings.video.sample_rate_hz = sample_rate;
             settings.video.mono = mono;
             settings.video.subtitle_path = subtitle;
+            settings.video.subtitle_position = match subtitle_pos.to_ascii_lowercase().as_str() {
+                "bottom" => wandel_core::SubtitlePosition::Bottom,
+                "center" | "middle" => wandel_core::SubtitlePosition::Center,
+                "top" => wandel_core::SubtitlePosition::Top,
+                _ => wandel_core::SubtitlePosition::SocialSafe,
+            };
+            settings.video.subtitle_style = match subtitle_style.to_ascii_lowercase().as_str() {
+                "bold_yellow" | "yellow" => wandel_core::SubtitleStyle::BoldYellow,
+                "clean_outline" | "outline" => wandel_core::SubtitleStyle::CleanOutline,
+                "minimal" => wandel_core::SubtitleStyle::Minimal,
+                _ => wandel_core::SubtitleStyle::ViralPill,
+            };
+            settings.video.subtitle_size_percent = subtitle_size.clamp(2.0, 10.0);
+            settings.video.subtitle_offset_secs = subtitle_offset.clamp(-60.0, 60.0);
+            settings.video.subtitle_soft_mux = subtitle_soft;
             settings.video.fade_in_secs = fade_in;
             settings.video.fade_out_secs = fade_out;
             let wm_pos = match watermark_pos.to_ascii_lowercase().as_str() {

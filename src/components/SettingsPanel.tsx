@@ -2682,6 +2682,122 @@ export function SettingsPanel({
                         </button>
                       )}
                     </div>
+                    {vid.subtitlePath && (
+                      <div className="space-y-2 rounded-lg border border-indigo-200/70 bg-indigo-50/40 p-2 text-[10px] dark:border-indigo-900/50 dark:bg-indigo-950/20">
+                        <div className="flex items-center justify-between font-medium text-indigo-700 dark:text-indigo-300">
+                          <span>Subtitle Studio (Reels / TikTok Ready)</span>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-zinc-500 dark:text-zinc-400">Placement</span>
+                          <div className="grid grid-cols-4 gap-1">
+                            {(
+                              [
+                                ["social_safe", "Reels/TT"],
+                                ["bottom", "Bottom"],
+                                ["center", "Center"],
+                                ["top", "Top"],
+                              ] as const
+                            ).map(([pos, label]) => {
+                              const active = (vid.subtitlePosition ?? "social_safe") === pos;
+                              return (
+                                <button
+                                  key={pos}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => updateVideo({ subtitlePosition: pos })}
+                                  className={`rounded-md border px-1 py-0.5 text-[10px] font-medium transition cursor-pointer ${
+                                    active
+                                      ? "border-indigo-500 bg-indigo-600 text-white"
+                                      : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                                  }`}
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-zinc-500 dark:text-zinc-400">Creator Style</span>
+                          <div className="grid grid-cols-2 gap-1">
+                            {(
+                              [
+                                ["viral_pill", "Viral Pill"],
+                                ["bold_yellow", "Bold Yellow"],
+                                ["clean_outline", "Clean Outline"],
+                                ["minimal", "Minimal"],
+                              ] as const
+                            ).map(([st, label]) => {
+                              const active = (vid.subtitleStyle ?? "viral_pill") === st;
+                              return (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => updateVideo({ subtitleStyle: st })}
+                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition cursor-pointer ${
+                                    active
+                                      ? "border-indigo-500 bg-indigo-600 text-white"
+                                      : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                                  }`}
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-0.5">
+                            <span className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                              <span>Size</span>
+                              <span>{(vid.subtitleSizePercent ?? 4.2).toFixed(1)}%</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={2.5}
+                              max={8.0}
+                              step={0.2}
+                              value={vid.subtitleSizePercent ?? 4.2}
+                              disabled={disabled}
+                              onChange={(e) =>
+                                updateVideo({ subtitleSizePercent: Number(e.target.value) })
+                              }
+                              className="w-full accent-indigo-600"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="text-zinc-500 dark:text-zinc-400">Sync Offset (s)</span>
+                            <input
+                              type="number"
+                              min={-60}
+                              max={60}
+                              step={0.1}
+                              value={vid.subtitleOffsetSecs ?? 0}
+                              disabled={disabled}
+                              onChange={(e) =>
+                                updateVideo({
+                                  subtitleOffsetSecs: Number(e.target.value) || 0,
+                                })
+                              }
+                              className="w-full rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] dark:border-zinc-700 dark:bg-zinc-900"
+                            />
+                          </label>
+                        </div>
+                        <label className="flex items-center justify-between text-zinc-600 dark:text-zinc-300 cursor-pointer pt-0.5">
+                          <span>Also soft-mux track (YouTube / VLC)</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(vid.subtitleSoftMux)}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateVideo({ subtitleSoftMux: e.target.checked })
+                            }
+                            className="h-3.5 w-3.5 accent-indigo-600"
+                          />
+                        </label>
+                      </div>
+                    )}
                     <div className="flex items-center gap-1">
                       <button
                         type="button"

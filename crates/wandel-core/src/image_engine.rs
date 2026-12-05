@@ -3192,6 +3192,388 @@ pub fn render_video_caption_png(
     Ok(())
 }
 
+/// A single timed subtitle cue parsed from an `.srt` or `.vtt` file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleCue {
+    pub start_secs: f64,
+    pub end_secs: f64,
+    pub text: String,
+}
+
+fn parse_sub_timestamp(raw: &str) -> Option<f64> {
+    let clean = raw.split_whitespace().next()?.replace(',', ".");
+    let parts: Vec<&str> = clean.split(':').collect();
+    match parts.len() {
+        3 => {
+            let h: f64 = parts[0].parse().ok()?;
+            let m: f64 = parts[1].parse().ok()?;
+            let s: f64 = parts[2].parse().ok()?;
+            Some(h * 3600.0 + m * 60.0 + s)
+        }
+        2 => {
+            let m: f64 = parts[0].parse().ok()?;
+            let s: f64 = parts[1].parse().ok()?;
+            Some(m * 60.0 + s)
+        }
+        _ => None,
+    }
+}
+
+fn strip_simple_sub_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Pure-Rust `.srt` and `.vtt` subtitle parser (handles UTF-8 BOM, CRLF/LF, multi-line cues,
+/// simple HTML styling tags, and optional timing offset in seconds).
+pub fn parse_subtitle_file(path: &Path, offset_secs: f64) -> Result<Vec<SubtitleCue>> {
+    let raw = std::fs::read_to_string(path).map_err(|e| {
+        WandelError::ImageDecode(format!(
+            "Failed to read subtitle file '{}': {}",
+            path.display(),
+            e
+        ))
+    })?;
+    let text = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let mut cues = Vec::new();
+
+    for block in text.split("\n\n") {
+        let lines: Vec<&str> = block
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        if lines.is_empty() {
+            continue;
+        }
+        let Some(ts_idx) = lines.iter().position(|l| l.contains("-->")) else {
+            continue;
+        };
+        let ts_line = lines[ts_idx];
+        let Some((lhs, rhs)) = ts_line.split_once("-->") else {
+            continue;
+        };
+        let (Some(mut start), Some(mut end)) = (parse_sub_timestamp(lhs), parse_sub_timestamp(rhs))
+        else {
+            continue;
+        };
+        start += offset_secs;
+        end += offset_secs;
+        if end <= 0.01 || end <= start {
+            continue;
+        }
+        start = start.max(0.0);
+
+        let body_lines: Vec<String> = lines[ts_idx + 1..]
+            .iter()
+            .map(|l| strip_simple_sub_tags(l).trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        if body_lines.is_empty() {
+            continue;
+        }
+        cues.push(SubtitleCue {
+            start_secs: start,
+            end_secs: end,
+            text: body_lines.join("\n"),
+        });
+    }
+
+    cues.sort_by(|a, b| {
+        a.start_secs
+            .partial_cmp(&b.start_secs)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    Ok(cues)
+}
+
+fn wrap_subtitle_lines(text: &str, max_chars: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw_line in text.lines() {
+        let mut cur = String::new();
+        for word in raw_line.split_whitespace() {
+            if cur.is_empty() {
+                cur.push_str(word);
+            } else if cur.chars().count() + 1 + word.chars().count() <= max_chars {
+                cur.push(' ');
+                cur.push_str(word);
+            } else {
+                out.push(cur);
+                cur = word.to_string();
+                if out.len() >= 3 {
+                    return out;
+                }
+            }
+        }
+        if !cur.is_empty() {
+            out.push(cur);
+            if out.len() >= 3 {
+                return out;
+            }
+        }
+    }
+    out
+}
+
+/// Renders a single styled subtitle cue onto a transparent `width x height` RGBA PNG via pure-Rust
+/// `resvg` + cached system fonts (zero `libass` / `libfreetype` FFmpeg dependency).
+pub fn render_subtitle_cue_png(
+    width: u32,
+    height: u32,
+    text: &str,
+    style: crate::settings::SubtitleStyle,
+    position: crate::settings::SubtitlePosition,
+    size_percent: f32,
+    dest_png: &Path,
+) -> Result<()> {
+    use crate::settings::{SubtitlePosition, SubtitleStyle};
+
+    let w = width.clamp(160, 3840);
+    let h = height.clamp(90, 2160);
+    let wf = w as f32;
+    let hf = h as f32;
+
+    let pct = size_percent.clamp(2.0, 10.0) / 100.0;
+    let font_px = (hf * pct).round().clamp(16.0, 96.0);
+    let max_chars = if w < h { 26 } else { 44 };
+    let lines = wrap_subtitle_lines(text, max_chars);
+    if lines.is_empty() {
+        let blank = image::RgbaImage::from_pixel(w, h, image::Rgba([0, 0, 0, 0]));
+        blank
+            .save_with_format(dest_png, image::ImageFormat::Png)
+            .map_err(|e| WandelError::ImageEncode(format!("Failed to save blank PNG: {}", e)))?;
+        return Ok(());
+    }
+
+    let line_h = font_px * 1.28;
+    let block_h = line_h * (lines.len() as f32);
+    let center_y = match position {
+        SubtitlePosition::SocialSafe => hf * 0.70,
+        SubtitlePosition::Bottom => hf * 0.87,
+        SubtitlePosition::Center => hf * 0.50,
+        SubtitlePosition::Top => hf * 0.14,
+    };
+    let start_y = (center_y - block_h * 0.5).clamp(font_px, (hf - block_h - 12.0).max(font_px));
+
+    let longest_chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(1) as f32;
+    let pad_x = font_px * 0.65;
+    let pad_y = font_px * 0.35;
+    let est_w = (longest_chars * font_px * 0.56 + pad_x * 2.0).min(wf * 0.90);
+    let box_x = (wf - est_w) * 0.5;
+    let box_y = (start_y - pad_y).max(4.0);
+    let box_h = (block_h + pad_y * 2.0).min(hf - box_y - 4.0);
+    let radius = (font_px * 0.35).round();
+
+    let (fill, stroke, stroke_w, bg_rect) = match style {
+        SubtitleStyle::ViralPill => (
+            "#ffffff",
+            "none",
+            0.0f32,
+            format!(
+                r##"<rect x="{bx:.1}" y="{by:.1}" width="{bw:.1}" height="{bh:.1}" rx="{r:.1}" ry="{r:.1}" fill="#09090b" fill-opacity="0.80"/>"##,
+                bx = box_x,
+                by = box_y,
+                bw = est_w,
+                bh = box_h,
+                r = radius,
+            ),
+        ),
+        SubtitleStyle::BoldYellow => (
+            "#facc15",
+            "#09090b",
+            (font_px * 0.14).clamp(2.5, 9.0),
+            String::new(),
+        ),
+        SubtitleStyle::CleanOutline => (
+            "#ffffff",
+            "#09090b",
+            (font_px * 0.13).clamp(2.5, 8.0),
+            String::new(),
+        ),
+        SubtitleStyle::Minimal => (
+            "#f4f4f5",
+            "#09090b",
+            (font_px * 0.06).clamp(1.0, 3.5),
+            String::new(),
+        ),
+    };
+
+    let mut text_els = String::new();
+    for (idx, line) in lines.iter().enumerate() {
+        let escaped = line
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;");
+        let ty = start_y + (idx as f32) * line_h + font_px * 0.88;
+        if stroke_w > 0.0 {
+            text_els.push_str(&format!(
+                r##"<text x="{cx:.1}" y="{ty:.1}" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="{fs:.1}" fill="{fill}" stroke="{stroke}" stroke-width="{sw:.1}" paint-order="stroke" stroke-linejoin="round">{txt}</text>"##,
+                cx = wf * 0.5,
+                ty = ty,
+                fs = font_px,
+                fill = fill,
+                stroke = stroke,
+                sw = stroke_w,
+                txt = escaped,
+            ));
+        } else {
+            text_els.push_str(&format!(
+                r##"<text x="{cx:.1}" y="{ty:.1}" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="{fs:.1}" fill="{fill}">{txt}</text>"##,
+                cx = wf * 0.5,
+                ty = ty,
+                fs = font_px,
+                fill = fill,
+                txt = escaped,
+            ));
+        }
+    }
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">{bg}{els}</svg>"##,
+        w = w,
+        h = h,
+        bg = bg_rect,
+        els = text_els,
+    );
+
+    let opt = resvg::usvg::Options {
+        fontdb: cached_fontdb(),
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(&svg, &opt)
+        .map_err(|e| WandelError::ImageEncode(format!("Subtitle SVG error: {}", e)))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
+        .ok_or_else(|| WandelError::ImageEncode("Failed to allocate subtitle pixmap".into()))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    for (dst, src) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pixmap.data().as_chunks::<4>().0.iter())
+    {
+        let a = src[3];
+        if a == 0 {
+            continue;
+        }
+        let af = f32::from(a) / 255.0;
+        dst[0] = (f32::from(src[0]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[1] = (f32::from(src[1]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[2] = (f32::from(src[2]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[3] = a;
+    }
+
+    let img = image::RgbaImage::from_raw(w, h, rgba)
+        .ok_or_else(|| WandelError::ImageEncode("Subtitle RGBA buffer mismatch".into()))?;
+    img.save_with_format(dest_png, image::ImageFormat::Png)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save subtitle PNG: {}", e)))?;
+    Ok(())
+}
+
+/// Renders all timed `.srt`/`.vtt` cues to temp RGBA PNGs in parallel and writes a single FFmpeg
+/// `ffconcat` manifest so any number of cues can be composited cleanly with one FFmpeg input.
+#[allow(clippy::too_many_arguments)]
+pub fn build_subtitle_ffconcat(
+    sub_path: &Path,
+    width: u32,
+    height: u32,
+    style: crate::settings::SubtitleStyle,
+    position: crate::settings::SubtitlePosition,
+    size_percent: f32,
+    offset_secs: f64,
+    trim_start_secs: f64,
+    unique_id: u128,
+) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
+    use rayon::prelude::*;
+
+    let cues = parse_subtitle_file(sub_path, offset_secs - trim_start_secs)?;
+    if cues.is_empty() {
+        return Ok(None);
+    }
+
+    let tmp_dir = std::env::temp_dir();
+    let pid = std::process::id();
+    let blank_path = tmp_dir.join(format!("wandel_sub_blank_{}_{}.png", pid, unique_id));
+    let blank_img = image::RgbaImage::from_pixel(
+        width.clamp(160, 3840),
+        height.clamp(90, 2160),
+        image::Rgba([0, 0, 0, 0]),
+    );
+    blank_img
+        .save_with_format(&blank_path, image::ImageFormat::Png)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save blank sub PNG: {}", e)))?;
+
+    let cue_paths: Vec<PathBuf> = (0..cues.len())
+        .map(|i| tmp_dir.join(format!("wandel_sub_cue_{}_{}_{}.png", pid, unique_id, i)))
+        .collect();
+
+    cues.par_iter()
+        .zip(cue_paths.par_iter())
+        .try_for_each(|(cue, dest)| {
+            render_subtitle_cue_png(
+                width,
+                height,
+                &cue.text,
+                style,
+                position,
+                size_percent,
+                dest,
+            )
+        })?;
+
+    let escape_concat = |p: &Path| -> String {
+        p.to_string_lossy()
+            .replace('\\', "/")
+            .replace('\'', "'\\''")
+    };
+    let blank_escaped = escape_concat(&blank_path);
+
+    let mut manifest = String::from("ffconcat version 1.0\n");
+    let mut cursor = 0.0f64;
+    for (cue, cue_path) in cues.iter().zip(cue_paths.iter()) {
+        if cue.start_secs > cursor + 0.01 {
+            let gap = cue.start_secs - cursor;
+            manifest.push_str(&format!("file '{}'\nduration {:.3}\n", blank_escaped, gap));
+            cursor = cue.start_secs;
+        }
+        let dur = (cue.end_secs - cursor).max(0.05);
+        manifest.push_str(&format!(
+            "file '{}'\nduration {:.3}\n",
+            escape_concat(cue_path),
+            dur
+        ));
+        cursor += dur;
+    }
+    // Trailing blank frame so the last cue clears cleanly at its end timestamp
+    manifest.push_str(&format!("file '{}'\nduration 0.100\n", blank_escaped));
+    manifest.push_str(&format!("file '{}'\n", blank_escaped));
+
+    let concat_path = tmp_dir.join(format!("wandel_sub_list_{}_{}.ffconcat", pid, unique_id));
+    std::fs::write(&concat_path, manifest)?;
+
+    let mut all_temps = Vec::with_capacity(cue_paths.len() + 2);
+    all_temps.push(concat_path.clone());
+    all_temps.push(blank_path);
+    all_temps.extend(cue_paths);
+    Ok(Some((concat_path, all_temps)))
+}
+
 /// Converts and writes a single image from `input` to `output` according to `settings`.
 pub fn convert_image(
     input: &Path,

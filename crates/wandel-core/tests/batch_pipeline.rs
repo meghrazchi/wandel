@@ -4623,3 +4623,124 @@ fn v55_solarize_emboss_and_pdf_duplicate_pages() {
     assert!(bytes_u > 0);
     assert_eq!(inspect_pdf(&uncol_pdf).0, Some(6));
 }
+
+#[test]
+fn v56_pure_rust_srt_burn_in_without_libass() {
+    use std::process::Command;
+    use wandel_core::video_engine::convert_video;
+    use wandel_core::{
+        parse_subtitle_file, render_subtitle_cue_png, SubtitlePosition, SubtitleStyle, VideoFormat,
+        VideoSettings, VideoTarget,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Parse .srt with HTML tags and timing offset
+    let srt_path = dir.path().join("IMG_0110_rough.srt");
+    std::fs::write(
+        &srt_path,
+        "\u{feff}1\r\n00:00:00,200 --> 00:00:01,100\r\n<i>Hello Instagram Reels!</i>\r\nSecond line here\r\n\r\n2\r\n00:00:01,200 --> 00:00:02,000\r\nZero libass required\r\n",
+    )
+    .unwrap();
+    let cues = parse_subtitle_file(&srt_path, 0.0).unwrap();
+    assert_eq!(cues.len(), 2);
+    assert_eq!(cues[0].text, "Hello Instagram Reels!\nSecond line here");
+    assert!((cues[0].start_secs - 0.2).abs() < 0.01);
+    assert!((cues[1].end_secs - 2.0).abs() < 0.01);
+
+    let shifted = parse_subtitle_file(&srt_path, 0.5).unwrap();
+    assert!((shifted[0].start_secs - 0.7).abs() < 0.01);
+
+    // 2. Parse .vtt with dot timestamps and cue settings
+    let vtt_path = dir.path().join("captions.vtt");
+    std::fs::write(
+        &vtt_path,
+        "WEBVTT\n\n00:00.500 --> 00:01.800 align:center\nTikTok caption test\n",
+    )
+    .unwrap();
+    let vtt_cues = parse_subtitle_file(&vtt_path, 0.0).unwrap();
+    assert_eq!(vtt_cues.len(), 1);
+    assert_eq!(vtt_cues[0].text, "TikTok caption test");
+
+    // 3. Pure-Rust styled PNG cue rendering at 9:16 portrait SocialSafe position
+    let cue_png = dir.path().join("cue_social.png");
+    render_subtitle_cue_png(
+        360,
+        640,
+        "Hello Instagram Reels!\nSecond line here",
+        SubtitleStyle::ViralPill,
+        SubtitlePosition::SocialSafe,
+        4.5,
+        &cue_png,
+    )
+    .unwrap();
+    let rendered = image::open(&cue_png).unwrap().to_rgba8();
+    assert_eq!(rendered.dimensions(), (360, 640));
+    let safe_band_opaque = (380..520)
+        .flat_map(|y| (40..320).map(move |x| (x, y)))
+        .filter(|&(x, y)| rendered.get_pixel(x, y).0[3] > 128)
+        .count();
+    assert!(
+        safe_band_opaque > 500,
+        "Expected styled subtitle pill pixels in social-safe band, got {}",
+        safe_band_opaque
+    );
+
+    // 4. End-to-end FFmpeg burn-in without libass (if ffmpeg is installed)
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let ffprobe = find_bin("ffprobe");
+    let hw = probe_hardware(Some(&ffmpeg), ffprobe.as_deref());
+    let clip = dir.path().join("portrait.mp4");
+    let st = Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x1e1b4b:s=360x640:d=2.2:r=24",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip)
+        .status()
+        .unwrap();
+    assert!(st.success());
+
+    let out_mp4 = dir.path().join("portrait_subbed.mp4");
+    let settings = VideoSettings {
+        target: VideoTarget::Video(VideoFormat::Mp4H264),
+        use_hardware_accel: false,
+        subtitle_path: Some(srt_path),
+        subtitle_position: SubtitlePosition::SocialSafe,
+        subtitle_style: SubtitleStyle::ViralPill,
+        subtitle_size_percent: 4.5,
+        subtitle_offset_secs: 0.0,
+        subtitle_soft_mux: false,
+        ..Default::default()
+    };
+    let bytes = convert_video(
+        &clip,
+        &out_mp4,
+        &settings,
+        Some(2.2),
+        &hw,
+        &ffmpeg,
+        2,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(
+        bytes > 1000,
+        "Expected valid burned-in MP4, got {} bytes",
+        bytes
+    );
+    assert!(out_mp4.exists());
+}

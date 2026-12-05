@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Camera, Check, Crop, Move, Pause, Play, RotateCcw, Scissors, X } from "lucide-react";
+import { Camera, Check, Crop, Move, Pause, Play, RotateCcw, Scissors, Smartphone, X } from "lucide-react";
 import {
   NormalizedCrop,
   QueueItem,
@@ -104,6 +104,7 @@ export function VideoPreviewModal({
   });
   const [isPlaying, setIsPlaying] = useState(false);
   const [dragWmMode, setDragWmMode] = useState(false);
+  const [showSafeZone, setShowSafeZone] = useState(false);
   const [start, setStart] = useState<number>(trimStartSecs ?? 0);
   const [end, setEnd] = useState<number>(
     trimEndSecs ?? item.durationSecs ?? 0
@@ -249,6 +250,19 @@ export function VideoPreviewModal({
               )}
             <button
               type="button"
+              onClick={() => setShowSafeZone((v) => !v)}
+              title="Overlay Instagram Reels / TikTok UI safe-zone margins"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                showSafeZone
+                  ? "border-emerald-500 bg-emerald-600 text-white"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              }`}
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              Reels Safe
+            </button>
+            <button
+              type="button"
               onClick={handleCaptureFrame}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
             >
@@ -306,6 +320,30 @@ export function VideoPreviewModal({
                 dragWmMode || cropMode ? "cursor-crosshair" : "cursor-pointer"
               }`}
             />
+            {showSafeZone && (
+              <div className="pointer-events-none absolute inset-0 z-10">
+                <div className="absolute inset-x-0 top-0 h-[12%] border-b border-dashed border-rose-400/70 bg-rose-500/20 flex items-center justify-center">
+                  <span className="rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-medium text-rose-200">
+                    Top UI / Status Bar
+                  </span>
+                </div>
+                <div className="absolute right-0 top-[12%] bottom-[22%] w-[15%] border-l border-dashed border-rose-400/70 bg-rose-500/20 flex items-center justify-center">
+                  <span className="-rotate-90 whitespace-nowrap rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-medium text-rose-200">
+                    Like / Share
+                  </span>
+                </div>
+                <div className="absolute inset-x-0 bottom-0 h-[22%] border-t border-dashed border-rose-400/70 bg-rose-500/25 flex items-center justify-center">
+                  <span className="rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-medium text-rose-200">
+                    Reels / TikTok Caption & Nav Bar
+                  </span>
+                </div>
+                <div className="absolute left-[6%] right-[16%] top-[63%] h-[13%] rounded border border-dashed border-emerald-400/90 bg-emerald-500/15 flex items-center justify-center">
+                  <span className="rounded bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    Subtitle Safe Zone
+                  </span>
+                </div>
+              </div>
+            )}
             {cropMode && (
               <InteractiveCropOverlay
                 crop={cropBox}

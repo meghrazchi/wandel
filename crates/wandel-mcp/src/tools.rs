@@ -829,6 +829,37 @@ where
         }
         settings.video.subtitle_path = Some(p);
     }
+    if let Some(pos) = str_arg(args, "subtitlePosition") {
+        settings.video.subtitle_position = match pos {
+            "social_safe" => wandel_core::SubtitlePosition::SocialSafe,
+            "bottom" => wandel_core::SubtitlePosition::Bottom,
+            "center" => wandel_core::SubtitlePosition::Center,
+            "top" => wandel_core::SubtitlePosition::Top,
+            other => {
+                return ToolCallOutcome::err(format!("Unknown subtitlePosition '{}'", other));
+            }
+        };
+    }
+    if let Some(style) = str_arg(args, "subtitleStyle") {
+        settings.video.subtitle_style = match style {
+            "viral_pill" => wandel_core::SubtitleStyle::ViralPill,
+            "bold_yellow" => wandel_core::SubtitleStyle::BoldYellow,
+            "clean_outline" => wandel_core::SubtitleStyle::CleanOutline,
+            "minimal" => wandel_core::SubtitleStyle::Minimal,
+            other => {
+                return ToolCallOutcome::err(format!("Unknown subtitleStyle '{}'", other));
+            }
+        };
+    }
+    if let Some(sz) = args.get("subtitleSizePercent").and_then(|v| v.as_f64()) {
+        settings.video.subtitle_size_percent = (sz as f32).clamp(2.0, 10.0);
+    }
+    if let Some(off) = args.get("subtitleOffsetSecs").and_then(|v| v.as_f64()) {
+        settings.video.subtitle_offset_secs = (off as f32).clamp(-60.0, 60.0);
+    }
+    if let Some(soft) = args.get("subtitleSoftMux").and_then(|v| v.as_bool()) {
+        settings.video.subtitle_soft_mux = soft;
+    }
     if let Some(ra) = str_arg(args, "replaceAudioPath") {
         let p = PathBuf::from(ra);
         if let Err(e) = ctx.validate_path(&p) {

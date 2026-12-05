@@ -276,6 +276,14 @@ export interface ImageSettings {
   duotone?: [string, string] | null;
 }
 
+export type SubtitlePosition = "social_safe" | "bottom" | "center" | "top";
+
+export type SubtitleStyle =
+  | "viral_pill"
+  | "bold_yellow"
+  | "clean_outline"
+  | "minimal";
+
 export interface VideoSettings {
   target: VideoTarget;
   quality: number;
@@ -297,6 +305,11 @@ export interface VideoSettings {
   sampleRateHz: number | null;
   mono: boolean;
   subtitlePath: string | null;
+  subtitlePosition?: SubtitlePosition;
+  subtitleStyle?: SubtitleStyle;
+  subtitleSizePercent?: number;
+  subtitleOffsetSecs?: number;
+  subtitleSoftMux?: boolean;
   replaceAudioPath: string | null;
   watermark: WatermarkSettings | null;
   textWatermark?: TextWatermarkSettings | null;
@@ -694,6 +707,11 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     audioGate: false,
     videoNegate: false,
     videoEdgeDetect: false,
+    subtitlePosition: "social_safe",
+    subtitleStyle: "viral_pill",
+    subtitleSizePercent: 4.2,
+    subtitleOffsetSecs: 0,
+    subtitleSoftMux: false,
   },
   pdf: {
     dpi: 150,

@@ -755,3 +755,38 @@ fn v35_mcp_inline_base64_conversion() {
     let loaded = image::load_from_memory(&decoded).unwrap();
     assert_eq!((loaded.width(), loaded.height()), (24, 24));
 }
+
+#[test]
+fn v56_mcp_subtitle_studio_schema() {
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list"
+    });
+    let server = McpServer::new(None, None);
+    let out_buf = Arc::new(Mutex::new(Vec::new()));
+    server
+        .run_io(
+            Cursor::new(serde_json::to_string(&req).unwrap().into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
+        .unwrap();
+    let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
+    let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
+    let tools = resp["result"]["tools"].as_array().unwrap();
+    let convert = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_convert")
+        .unwrap();
+    let props = convert["inputSchema"]["properties"].as_object().unwrap();
+    for key in [
+        "subtitlePath",
+        "subtitlePosition",
+        "subtitleStyle",
+        "subtitleSizePercent",
+        "subtitleOffsetSecs",
+        "subtitleSoftMux",
+    ] {
+        assert!(props.contains_key(key), "Missing MCP schema key {}", key);
+    }
+}

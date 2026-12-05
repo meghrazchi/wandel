@@ -65,6 +65,36 @@ pub enum FrameGradient {
     Midnight,
 }
 
+/// Subtitle vertical placement preset for burned-in video captions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitlePosition {
+    /// ~70% down from top: sits safely above Instagram Reels & TikTok bottom UI buttons
+    #[default]
+    SocialSafe,
+    /// Standard bottom edge (~88% down) for YouTube / desktop video
+    Bottom,
+    /// Center of frame (~50%) for punchy short-form hooks
+    Center,
+    /// Upper safe area (~14% down)
+    Top,
+}
+
+/// Visual styling preset for pure-Rust burned-in video subtitles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleStyle {
+    /// Bold white text inside a rounded dark translucent pill (TikTok / Reels creator look)
+    #[default]
+    ViralPill,
+    /// Bold bright yellow text with heavy dark stroke (classic viral short-form captions)
+    BoldYellow,
+    /// Crisp white text with thick black outline and drop shadow
+    CleanOutline,
+    /// Clean minimal cinema white text with subtle shadow
+    Minimal,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AudioEqPreset {
@@ -900,6 +930,25 @@ pub struct VideoSettings {
     /// Sobel edge-detect outline (`edgedetect=low=0.1:high=0.4`)
     #[serde(default)]
     pub video_edge_detect: bool,
+    /// Vertical placement preset for burned-in subtitles (default `social_safe` for Reels/TikTok)
+    #[serde(default)]
+    pub subtitle_position: SubtitlePosition,
+    /// Visual style preset for pure-Rust burned-in subtitles (default `viral_pill`)
+    #[serde(default)]
+    pub subtitle_style: SubtitleStyle,
+    /// Font size as percentage of video height for burned-in subtitles (2.0..=10.0, default 4.2)
+    #[serde(default = "default_subtitle_size")]
+    pub subtitle_size_percent: f32,
+    /// Optional subtitle timing offset in seconds (-30.0..=30.0)
+    #[serde(default)]
+    pub subtitle_offset_secs: f32,
+    /// If true, soft-mux subtitles as a toggleable track instead of burning into video pixels
+    #[serde(default)]
+    pub subtitle_soft_mux: bool,
+}
+
+fn default_subtitle_size() -> f32 {
+    4.2
 }
 
 fn default_loop_count() -> u32 {
@@ -981,6 +1030,11 @@ impl Default for VideoSettings {
             audio_gate: false,
             video_negate: false,
             video_edge_detect: false,
+            subtitle_position: SubtitlePosition::SocialSafe,
+            subtitle_style: SubtitleStyle::ViralPill,
+            subtitle_size_percent: 4.2,
+            subtitle_offset_secs: 0.0,
+            subtitle_soft_mux: false,
         }
     }
 }
