@@ -222,6 +222,8 @@ pub fn tool_definitions() -> Value {
                     "radialBlur": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Radial center-outward action zoom blur strength (0.0 to 1.0)." },
                     "solarizeThreshold": { "type": "integer", "minimum": 0, "maximum": 224, "default": 0, "description": "Analog darkroom Sabattier solarize threshold (0 = off, 32 to 224)." },
                     "embossStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Directional 3D relief emboss blend strength (0.0 to 1.0)." },
+                    "oilPaintRadius": { "type": "integer", "minimum": 0, "maximum": 6, "default": 0, "description": "Artistic painterly oil-paint brush radius in pixels (0 = off, 1 to 6)." },
+                    "thermalStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "False-color Ironbow/Inferno thermal heatmap blend strength (0.0 to 1.0)." },
                     "customCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for images ({x, y, width, height} in 0.0..=1.0).",
@@ -279,6 +281,7 @@ pub fn tool_definitions() -> Value {
                     "subtitleOffsetSecs": { "type": "number", "minimum": -60.0, "maximum": 60.0, "default": 0.0, "description": "Subtitle timing sync offset in seconds (negative = earlier, positive = later)." },
                     "subtitleSoftMux": { "type": "boolean", "default": false, "description": "Also soft-mux the subtitle file as a toggleable track (mov_text for MP4/MOV, srt for MKV)." },
                     "replaceAudioPath": { "type": "string", "description": "Optional external audio file path to replace or add as soundtrack." },
+                    "mixAudioVolume": { "type": "number", "minimum": 0.05, "maximum": 1.0, "description": "When set alongside replaceAudioPath, mixes the external audio underneath original video audio at this volume (0.05 to 1.0) instead of replacing it." },
                     "fadeInSecs": { "type": "number", "minimum": 0, "maximum": 30 },
                     "fadeOutSecs": { "type": "number", "minimum": 0, "maximum": 30 },
                     "videoWatermark": {
@@ -461,7 +464,8 @@ pub fn tool_definitions() -> Value {
                             "strip_annotations",
                             "crop_box",
                             "split_odd_even",
-                            "duplicate_pages"
+                            "duplicate_pages",
+                            "split_chunks"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
@@ -522,7 +526,8 @@ pub fn tool_definitions() -> Value {
                     "oddOutput": { "type": "string", "description": "Output PDF path for odd pages in action='split_odd_even'." },
                     "evenOutput": { "type": "string", "description": "Output PDF path for even pages in action='split_odd_even'." },
                     "copies": { "type": "integer", "minimum": 2, "maximum": 10, "default": 2, "description": "Number of copies for action='duplicate_pages'." },
-                    "collate": { "type": "boolean", "default": true, "description": "Collate copies (1,2,1,2) vs uncollated (1,1,2,2) for action='duplicate_pages'." }
+                    "collate": { "type": "boolean", "default": true, "description": "Collate copies (1,2,1,2) vs uncollated (1,1,2,2) for action='duplicate_pages'." },
+                    "pagesPerChunk": { "type": "integer", "minimum": 1, "default": 5, "description": "Number of pages per output PDF chunk for action='split_chunks'." }
                 },
                 "required": ["action"],
                 "additionalProperties": false

@@ -1269,6 +1269,40 @@ pub async fn duplicate_pdf_pages(
 }
 
 #[tauri::command]
+pub async fn split_pdf_chunks(
+    path: String,
+    output_dir: String,
+    pages_per_chunk: usize,
+) -> Result<Vec<String>, String> {
+    let input = PathBuf::from(path);
+    let out_dir = PathBuf::from(output_dir);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::split_pdf_chunks(&input, &out_dir, pages_per_chunk).map(|files| {
+            files
+                .into_iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect()
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn parse_subtitles_preview(
+    path: String,
+    offset_secs: Option<f32>,
+) -> Result<Vec<wandel_core::SubtitleCue>, String> {
+    let sub_path = PathBuf::from(path);
+    let off = f64::from(offset_secs.unwrap_or(0.0));
+    tauri::async_runtime::spawn_blocking(move || wandel_core::parse_subtitle_file(&sub_path, off))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

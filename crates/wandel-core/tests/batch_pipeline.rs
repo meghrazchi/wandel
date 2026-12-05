@@ -4744,3 +4744,176 @@ fn v56_pure_rust_srt_burn_in_without_libass() {
     );
     assert!(out_mp4.exists());
 }
+
+#[test]
+fn v57_oil_paint_thermal_pdf_chunks_and_audio_mix() {
+    use image::Rgb;
+    use std::process::Command;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::video_engine::convert_video;
+    use wandel_core::{
+        inspect_pdf, merge_images_to_pdf, split_pdf_chunks, PdfPageFit, VideoFormat, VideoSettings,
+        VideoTarget,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Oil Paint preserves flat regions and smooths salt-and-pepper noise
+    let noisy_src = dir.path().join("noisy.png");
+    let mut noisy = ImageBuffer::from_pixel(40, 40, Rgb([40u8, 120, 200]));
+    noisy.put_pixel(20, 20, Rgb([250, 250, 250])); // isolated outlier pixel
+    DynamicImage::ImageRgb8(noisy).save(&noisy_src).unwrap();
+
+    let oil_out = dir.path().join("oil.png");
+    convert_image(
+        &noisy_src,
+        &oil_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            oil_paint_radius: 2,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let oil_img = image::open(&oil_out).unwrap().to_rgb8();
+    assert_eq!(
+        oil_img.get_pixel(20, 20).0,
+        [40, 120, 200],
+        "Oil paint should absorb isolated outlier pixel into dominant neighborhood color"
+    );
+
+    // 2. Thermal False-Color maps black -> deep indigo, mid-gray -> crimson-red, white -> hot pale yellow
+    let grad_src = dir.path().join("grad.png");
+    let grad = ImageBuffer::from_fn(30, 10, |x, _| {
+        if x < 10 {
+            Rgb([0u8, 0, 0])
+        } else if x < 20 {
+            Rgb([128u8, 128, 128])
+        } else {
+            Rgb([255u8, 255, 255])
+        }
+    });
+    DynamicImage::ImageRgb8(grad).save(&grad_src).unwrap();
+
+    let therm_out = dir.path().join("thermal.png");
+    convert_image(
+        &grad_src,
+        &therm_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            thermal_strength: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let therm_img = image::open(&therm_out).unwrap().to_rgb8();
+    assert_eq!(therm_img.get_pixel(4, 5).0, [11, 4, 28]);
+    assert!(therm_img.get_pixel(15, 5).0[0] > 180);
+    assert_eq!(therm_img.get_pixel(25, 5).0, [252, 253, 191]);
+
+    // 3. Lossless PDF Fixed-Page Chunk Splitter splits 5 pages into 3 chunks (2, 2, 1)
+    let mut page_imgs = Vec::new();
+    for i in 0..5 {
+        let p = dir.path().join(format!("p{}.png", i));
+        DynamicImage::ImageRgb8(ImageBuffer::from_pixel(
+            100,
+            140,
+            Rgb([180 + (i as u8) * 10, 200, 220]),
+        ))
+        .save(&p)
+        .unwrap();
+        page_imgs.push(p);
+    }
+    let big_pdf = dir.path().join("five_pages.pdf");
+    merge_images_to_pdf(
+        &page_imgs,
+        &big_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let chunks_dir = dir.path().join("pdf_chunks");
+    let chunks = split_pdf_chunks(&big_pdf, &chunks_dir, 2).unwrap();
+    assert_eq!(chunks.len(), 3);
+    assert_eq!(inspect_pdf(&chunks[0]).0, Some(2));
+    assert_eq!(inspect_pdf(&chunks[1]).0, Some(2));
+    assert_eq!(inspect_pdf(&chunks[2]).0, Some(1));
+
+    // 4. Video Background Music Mixer (amix) if ffmpeg is available
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let ffprobe = find_bin("ffprobe");
+    let hw = probe_hardware(Some(&ffmpeg), ffprobe.as_deref());
+    let clip = dir.path().join("voice_clip.mp4");
+    let bgm = dir.path().join("bgm.mp3");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x111827:s=160x120:d=1.2:r=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1.2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+        ])
+        .arg(&clip)
+        .status()
+        .unwrap()
+        .success());
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=220:duration=1.5",
+            "-c:a",
+            "libmp3lame",
+        ])
+        .arg(&bgm)
+        .status()
+        .unwrap()
+        .success());
+
+    let mixed_out = dir.path().join("mixed.mp4");
+    let settings = VideoSettings {
+        target: VideoTarget::Video(VideoFormat::Mp4H264),
+        use_hardware_accel: false,
+        replace_audio_path: Some(bgm),
+        mix_audio_volume: Some(0.25),
+        ..Default::default()
+    };
+    let bytes = convert_video(
+        &clip,
+        &mixed_out,
+        &settings,
+        Some(1.2),
+        &hw,
+        &ffmpeg,
+        2,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(bytes > 1000);
+    assert!(mixed_out.exists());
+}

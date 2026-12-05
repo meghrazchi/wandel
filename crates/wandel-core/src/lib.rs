@@ -30,9 +30,9 @@ pub use pdf_engine::{
     extract_pdf_text, inspect_pdf, interleave_pdfs, merge_images_to_pdf, merge_pdfs,
     normalize_pdf_pages, number_pdf_pages, organize_pdf_pages, remove_blank_pdf_pages,
     render_pdf_thumbnails, reorder_pdf_pages, rotate_pdf_pages, scrub_pdf_metadata,
-    search_pdf_text, set_pdf_metadata, split_pdf, split_pdf_odd_even, stamp_pdf_header_footer,
-    stamp_pdf_image, stamp_pdf_qr, stamp_pdf_text, strip_pdf_annotations, tile_pdf_poster,
-    PdfPagePlan, PdfPageThumb, PdfSearchMatch,
+    search_pdf_text, set_pdf_metadata, split_pdf, split_pdf_chunks, split_pdf_odd_even,
+    stamp_pdf_header_footer, stamp_pdf_image, stamp_pdf_qr, stamp_pdf_text, strip_pdf_annotations,
+    tile_pdf_poster, PdfPagePlan, PdfPageThumb, PdfSearchMatch,
 };
 pub use scheduler::{bundle_files_to_zip, run_batch, JobItem, ProgressEvent};
 pub use settings::{

@@ -248,6 +248,8 @@ pub fn run() {
             commands::crop_pdf_box,
             commands::split_pdf_odd_even,
             commands::duplicate_pdf_pages,
+            commands::split_pdf_chunks,
+            commands::parse_subtitles_preview,
             commands::stitch_images,
             commands::set_pdf_metadata,
             commands::remove_blank_pdf_pages,

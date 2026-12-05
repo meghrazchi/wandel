@@ -3843,6 +3843,47 @@ pub fn crop_pdf_margins(input: &Path, output: &Path, margin_pt: f32) -> Result<(
     Ok((cropped_count, size))
 }
 
+/// Losslessly splits a PDF into fixed-size multi-page chunks (e.g. every `pages_per_chunk` pages)
+/// written as `<stem>_part01.pdf`, `<stem>_part02.pdf`, etc. in `output_dir`.
+pub fn split_pdf_chunks(
+    input: &Path,
+    output_dir: &Path,
+    pages_per_chunk: usize,
+) -> Result<Vec<PathBuf>> {
+    let chunk_size = pages_per_chunk.max(1);
+    let doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let total_pages = doc.get_pages().len();
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("PDF contains no pages".into()));
+    }
+
+    std::fs::create_dir_all(output_dir)?;
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("document");
+
+    let mut outputs = Vec::new();
+    let mut chunk_idx = 1usize;
+    let mut start = 1usize;
+    while start <= total_pages {
+        let end = (start + chunk_size - 1).min(total_pages);
+        let spec = if start == end {
+            format!("{}", start)
+        } else {
+            format!("{}-{}", start, end)
+        };
+        let out_path = output_dir.join(format!("{}_part{:02}.pdf", stem, chunk_idx));
+        reorder_pdf_pages(input, &out_path, &spec)?;
+        outputs.push(out_path);
+        start = end + 1;
+        chunk_idx += 1;
+    }
+
+    Ok(outputs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

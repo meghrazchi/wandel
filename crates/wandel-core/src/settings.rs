@@ -614,6 +614,12 @@ pub struct ImageSettings {
     /// Directional 3D relief emboss blend strength (0.0..=1.0)
     #[serde(default)]
     pub emboss_strength: f32,
+    /// Artistic painterly oil-paint brush radius in pixels (0 = off, 1..=6)
+    #[serde(default)]
+    pub oil_paint_radius: u32,
+    /// False-color Ironbow/Inferno thermal heatmap blend strength (0.0..=1.0)
+    #[serde(default)]
+    pub thermal_strength: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -728,6 +734,8 @@ impl Default for ImageSettings {
             radial_blur: 0.0,
             solarize_threshold: 0,
             emboss_strength: 0.0,
+            oil_paint_radius: 0,
+            thermal_strength: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -945,6 +953,10 @@ pub struct VideoSettings {
     /// If true, soft-mux subtitles as a toggleable track instead of burning into video pixels
     #[serde(default)]
     pub subtitle_soft_mux: bool,
+    /// Optional background music mix volume (0.05..=1.0). When set alongside `replace_audio_path`,
+    /// mixes the external track underneath the original video audio instead of replacing it.
+    #[serde(default)]
+    pub mix_audio_volume: Option<f32>,
 }
 
 fn default_subtitle_size() -> f32 {
@@ -1035,6 +1047,7 @@ impl Default for VideoSettings {
             subtitle_size_percent: 4.2,
             subtitle_offset_secs: 0.0,
             subtitle_soft_mux: false,
+            mix_audio_volume: None,
         }
     }
 }

@@ -735,6 +735,12 @@ where
     if let Some(emb) = args.get("embossStrength").and_then(|v| v.as_f64()) {
         settings.image.emboss_strength = (emb as f32).clamp(0.0, 1.0);
     }
+    if let Some(op) = args.get("oilPaintRadius").and_then(|v| v.as_u64()) {
+        settings.image.oil_paint_radius = (op as u32).clamp(0, 6);
+    }
+    if let Some(th) = args.get("thermalStrength").and_then(|v| v.as_f64()) {
+        settings.image.thermal_strength = (th as f32).clamp(0.0, 1.0);
+    }
     if let Some(cc) = args.get("customCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
             cc.get("x").and_then(|v| v.as_f64()),
@@ -866,6 +872,9 @@ where
             return ToolCallOutcome::err(e);
         }
         settings.video.replace_audio_path = Some(p);
+    }
+    if let Some(mv) = args.get("mixAudioVolume").and_then(|v| v.as_f64()) {
+        settings.video.mix_audio_volume = Some((mv as f32).clamp(0.05, 1.0));
     }
     if let Some(lut) = str_arg(args, "lutPath") {
         let p = PathBuf::from(lut);
@@ -1875,6 +1884,24 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::duplicate_pdf_pages(&input, &output, copies, collate)
                 .map(|(pages, bytes)| {
                     json!({ "output": output_str, "pages": pages, "bytes": bytes, "copies": copies, "collate": collate })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "split_chunks" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for split_chunks");
+            };
+            let pages_per_chunk = args
+                .get("pagesPerChunk")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(5) as usize;
+            wandel_core::split_pdf_chunks(&input, &output, pages_per_chunk)
+                .map(|files| {
+                    let paths: Vec<String> = files
+                        .iter()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    json!({ "outputDir": output_str, "chunks": paths.len(), "pagesPerChunk": pages_per_chunk.max(1), "outputs": paths })
                 })
                 .map_err(|e| e.to_string())
         }

@@ -780,11 +780,17 @@ fn build_ffmpeg_args(
         }
     }
 
+    let has_audio_mix = replace_audio_idx.is_some()
+        && settings.mix_audio_volume.is_some_and(|v| v > 0.0)
+        && !settings.mute_audio
+        && settings.playback_mode != VideoPlaybackMode::Boomerang;
+
     let uses_filter_complex = matches!(settings.target, VideoTarget::Video(fmt) if !matches!(fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp))
         && (wm_input_idx.is_some()
             || twm_input_idx.is_some()
             || cap_input_idx.is_some()
             || sub_burn_idx.is_some()
+            || has_audio_mix
             || settings.aspect_reframe != VideoAspectReframe::None
             || settings.playback_mode == VideoPlaybackMode::Boomerang);
 
@@ -1114,6 +1120,7 @@ fn build_ffmpeg_args(
                 || twm_input_idx.is_some()
                 || cap_input_idx.is_some()
                 || sub_burn_idx.is_some()
+                || has_audio_mix
             {
                 let mut stages: Vec<String> = Vec::new();
                 let mut cur = "[0:v]".to_string();
@@ -1242,14 +1249,35 @@ fn build_ffmpeg_args(
                     cur = "[vbm]".to_string();
                 }
 
+                let mut mixed_audio_label: Option<&'static str> = None;
+                if has_audio_mix {
+                    if let (Some(audio_idx), Some(vol)) =
+                        (replace_audio_idx, settings.mix_audio_volume)
+                    {
+                        stages.push(format!(
+                            "[{aidx}:a]volume={vol:.3}[bgm];[0:a][bgm]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0[amix_out]",
+                            aidx = audio_idx,
+                            vol = vol.clamp(0.05, 1.0),
+                        ));
+                        mixed_audio_label = Some("[amix_out]");
+                    }
+                }
+
+                let video_map = if cur == "[0:v]" {
+                    "0:v:0".to_string()
+                } else {
+                    cur
+                };
                 args.extend([
                     "-filter_complex".into(),
                     stages.join(";"),
                     "-map".into(),
-                    cur,
+                    video_map,
                 ]);
                 if !has_boomerang {
-                    if let Some(audio_idx) = replace_audio_idx {
+                    if let Some(amix_lbl) = mixed_audio_label {
+                        args.extend(["-map".into(), amix_lbl.into(), "-shortest".into()]);
+                    } else if let Some(audio_idx) = replace_audio_idx {
                         args.extend([
                             "-map".into(),
                             format!("{}:a:0", audio_idx),
@@ -1361,6 +1389,7 @@ fn build_ffmpeg_args(
                 && twm_input_idx.is_none()
                 && cap_input_idx.is_none()
                 && sub_burn_idx.is_none()
+                && !has_audio_mix
                 && matches!(
                     video_fmt,
                     VideoFormat::Mp4H264

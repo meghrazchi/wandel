@@ -1086,6 +1086,33 @@ export default function App() {
     }
   }, []);
 
+  const handleSplitPdfChunks = useCallback(async (item: QueueItem) => {
+    const pagesStr = window.prompt("Pages per chunk PDF (e.g. 5):", "5");
+    if (pagesStr === null) return;
+    const pagesPerChunk = Math.max(1, Number.parseInt(pagesStr, 10) || 5);
+    const dir = await open({
+      directory: true,
+      multiple: false,
+      title: "Select Output Folder for PDF Chunks",
+    });
+    if (!dir || typeof dir !== "string") return;
+
+    setBatchSummary(`Losslessly splitting PDF into ${pagesPerChunk}-page chunks...`);
+    try {
+      const files = await invoke<string[]>("split_pdf_chunks", {
+        path: item.path,
+        outputDir: dir,
+        pagesPerChunk,
+      });
+      setBatchSummary(
+        `Split PDF into ${files.length} chunk(s) (${pagesPerChunk} pages/chunk)`
+      );
+      if (files[0]) await revealItemInDir(files[0]);
+    } catch (err) {
+      setBatchSummary(`PDF chunk split failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -2930,6 +2957,7 @@ export default function App() {
               onCropPdfBox={handleCropPdfBox}
               onSplitPdfOddEven={handleSplitPdfOddEven}
               onDuplicatePdfPages={handleDuplicatePdfPages}
+              onSplitPdfChunks={handleSplitPdfChunks}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}
@@ -3101,6 +3129,11 @@ export default function App() {
           videoWatermark={settings.video.watermark}
           videoTextWatermark={settings.video.textWatermark}
           videoCaption={settings.video.captionText}
+          subtitlePath={settings.video.subtitlePath}
+          subtitlePosition={settings.video.subtitlePosition}
+          subtitleStyle={settings.video.subtitleStyle}
+          subtitleSizePercent={settings.video.subtitleSizePercent}
+          subtitleOffsetSecs={settings.video.subtitleOffsetSecs}
           watermarkStartSecs={settings.video.watermarkStartSecs}
           watermarkEndSecs={settings.video.watermarkEndSecs}
           onApplyVideoCrop={(customCrop) =>

@@ -786,6 +786,12 @@ pub fn apply_post_decode_pipeline(
     if settings.emboss_strength > 0.01 {
         processed = apply_emboss(processed, settings.emboss_strength.clamp(0.0, 1.0));
     }
+    if settings.oil_paint_radius >= 1 {
+        processed = apply_oil_paint(processed, settings.oil_paint_radius.clamp(1, 6));
+    }
+    if settings.thermal_strength > 0.01 {
+        processed = apply_thermal_heatmap(processed, settings.thermal_strength.clamp(0.0, 1.0));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -2632,6 +2638,111 @@ fn apply_emboss(img: DynamicImage, strength: f32) -> DynamicImage {
 
     let out_img = image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(rgba);
     DynamicImage::ImageRgba8(out_img)
+}
+
+fn apply_oil_paint(img: DynamicImage, radius: u32) -> DynamicImage {
+    use rayon::prelude::*;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let src = rgba.as_raw();
+    let r = radius.clamp(1, 6) as i32;
+    let w_usize = w as usize;
+    let h_i32 = h as i32;
+    let w_i32 = w as i32;
+    const LEVELS: usize = 20;
+
+    let mut out = vec![0u8; src.len()];
+    out.par_chunks_mut(w_usize * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let y_i32 = y as i32;
+            for x in 0..w_usize {
+                let x_i32 = x as i32;
+                let mut counts = [0u32; LEVELS];
+                let mut sum_r = [0u32; LEVELS];
+                let mut sum_g = [0u32; LEVELS];
+                let mut sum_b = [0u32; LEVELS];
+
+                for dy in -r..=r {
+                    let sy = (y_i32 + dy).clamp(0, h_i32 - 1) as usize;
+                    let row_off = sy * w_usize * 4;
+                    for dx in -r..=r {
+                        let sx = (x_i32 + dx).clamp(0, w_i32 - 1) as usize;
+                        let idx = row_off + sx * 4;
+                        let pr = src[idx] as u32;
+                        let pg = src[idx + 1] as u32;
+                        let pb = src[idx + 2] as u32;
+                        let luma = (pr * 77 + pg * 150 + pb * 29) >> 8;
+                        let bin =
+                            ((luma * (LEVELS as u32 - 1)) / 255).min((LEVELS - 1) as u32) as usize;
+                        counts[bin] += 1;
+                        sum_r[bin] += pr;
+                        sum_g[bin] += pg;
+                        sum_b[bin] += pb;
+                    }
+                }
+
+                let mut best_bin = 0usize;
+                let mut best_cnt = 0u32;
+                for (b, &cnt) in counts.iter().enumerate() {
+                    if cnt > best_cnt {
+                        best_cnt = cnt;
+                        best_bin = b;
+                    }
+                }
+                let denom = best_cnt.max(1);
+                let dst_idx = x * 4;
+                let orig_a = src[(y * w_usize + x) * 4 + 3];
+                row[dst_idx] = (sum_r[best_bin] / denom).min(255) as u8;
+                row[dst_idx + 1] = (sum_g[best_bin] / denom).min(255) as u8;
+                row[dst_idx + 2] = (sum_b[best_bin] / denom).min(255) as u8;
+                row[dst_idx + 3] = orig_a;
+            }
+        });
+
+    let buf = image::RgbaImage::from_raw(w, h, out).unwrap_or(rgba);
+    DynamicImage::ImageRgba8(buf)
+}
+
+fn apply_thermal_heatmap(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.into_rgba8();
+    let s = strength.clamp(0.0, 1.0);
+    // 5-stop Inferno / Ironbow false-color palette
+    const STOPS: [[f32; 3]; 5] = [
+        [11.0, 4.0, 28.0],     // 0.00 deep indigo-black
+        [107.0, 17.0, 111.0],  // 0.25 violet-magenta
+        [217.0, 56.0, 58.0],   // 0.50 crimson-red
+        [249.0, 166.0, 26.0],  // 0.75 bright amber-orange
+        [252.0, 253.0, 191.0], // 1.00 hot pale yellow
+    ];
+
+    rgba.as_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .par_iter_mut()
+        .for_each(|px| {
+            let r = f32::from(px[0]);
+            let g = f32::from(px[1]);
+            let b = f32::from(px[2]);
+            let luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+            let scaled = (luma.clamp(0.0, 1.0)) * 4.0;
+            let idx = (scaled.floor() as usize).min(3);
+            let t = scaled - idx as f32;
+            let c0 = STOPS[idx];
+            let c1 = STOPS[idx + 1];
+            let tr = c0[0] + (c1[0] - c0[0]) * t;
+            let tg = c0[1] + (c1[1] - c0[1]) * t;
+            let tb = c0[2] + (c1[2] - c0[2]) * t;
+            px[0] = (r + (tr - r) * s).round().clamp(0.0, 255.0) as u8;
+            px[1] = (g + (tg - g) * s).round().clamp(0.0, 255.0) as u8;
+            px[2] = (b + (tb - b) * s).round().clamp(0.0, 255.0) as u8;
+        });
+
+    DynamicImage::ImageRgba8(rgba)
 }
 
 fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {

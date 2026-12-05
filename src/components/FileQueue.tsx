@@ -116,6 +116,7 @@ interface FileQueueProps {
   onCropPdfBox: (item: QueueItem) => void;
   onSplitPdfOddEven: (item: QueueItem) => void;
   onDuplicatePdfPages: (item: QueueItem) => void;
+  onSplitPdfChunks: (item: QueueItem) => void;
   onEditPdfMeta: (item: QueueItem) => void;
   onDeblankPdf: (item: QueueItem) => void;
   onCropPdfMargins: (item: QueueItem) => void;
@@ -193,6 +194,7 @@ export function FileQueue({
   onCropPdfBox,
   onSplitPdfOddEven,
   onDuplicatePdfPages,
+  onSplitPdfChunks,
   onEditPdfMeta,
   onDeblankPdf,
   onCropPdfMargins,
@@ -780,6 +782,7 @@ export function FileQueue({
                               <MenuRow icon={<Scissors className="h-3.5 w-3.5 text-indigo-500" />} label="Custom Region Crop (PDF)" onClick={() => { setOpenRowMenuId(null); onCropPdfBox(item); }} />
                               <MenuRow icon={<Columns2 className="h-3.5 w-3.5 text-teal-500" />} label="Split Odd / Even Pages (PDF)" onClick={() => { setOpenRowMenuId(null); onSplitPdfOddEven(item); }} />
                               <MenuRow icon={<Layers className="h-3.5 w-3.5 text-indigo-500" />} label="Duplicate Pages (N Copies)" onClick={() => { setOpenRowMenuId(null); onDuplicatePdfPages(item); }} />
+                              <MenuRow icon={<Scissors className="h-3.5 w-3.5 text-indigo-500" />} label="Split into N-Page Chunks" onClick={() => { setOpenRowMenuId(null); onSplitPdfChunks(item); }} />
                               <MenuRow icon={<Info className="h-3.5 w-3.5 text-amber-500" />} label="Edit PDF Metadata" onClick={() => { setOpenRowMenuId(null); onEditPdfMeta(item); }} />
                               <MenuRow icon={<Trash2 className="h-3.5 w-3.5 text-indigo-500" />} label="Remove Blank Pages" onClick={() => { setOpenRowMenuId(null); onDeblankPdf(item); }} />
                               <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-indigo-500" />} label="Auto-Crop White Margins" onClick={() => { setOpenRowMenuId(null); onCropPdfMargins(item); }} />

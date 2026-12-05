@@ -5,6 +5,9 @@ import { Camera, Check, Crop, Move, Pause, Play, RotateCcw, Scissors, Smartphone
 import {
   NormalizedCrop,
   QueueItem,
+  SubtitleCue,
+  SubtitlePosition,
+  SubtitleStyle,
   TextWatermarkSettings,
   WatermarkPosition,
   WatermarkSettings,
@@ -26,6 +29,11 @@ interface VideoPreviewModalProps {
   videoWatermark?: WatermarkSettings | null;
   videoTextWatermark?: TextWatermarkSettings | null;
   videoCaption?: string | null;
+  subtitlePath?: string | null;
+  subtitlePosition?: SubtitlePosition;
+  subtitleStyle?: SubtitleStyle;
+  subtitleSizePercent?: number;
+  subtitleOffsetSecs?: number;
   watermarkStartSecs?: number | null;
   watermarkEndSecs?: number | null;
   onUpdateWatermarkPos?: (kind: "logo" | "text", x: number, y: number) => void;
@@ -79,6 +87,11 @@ export function VideoPreviewModal({
   videoWatermark,
   videoTextWatermark,
   videoCaption,
+  subtitlePath,
+  subtitlePosition = "social_safe",
+  subtitleStyle = "viral_pill",
+  subtitleSizePercent = 4.2,
+  subtitleOffsetSecs = 0,
   watermarkStartSecs,
   watermarkEndSecs,
   onUpdateWatermarkPos,
@@ -105,6 +118,7 @@ export function VideoPreviewModal({
   const [isPlaying, setIsPlaying] = useState(false);
   const [dragWmMode, setDragWmMode] = useState(false);
   const [showSafeZone, setShowSafeZone] = useState(false);
+  const [subCues, setSubCues] = useState<SubtitleCue[]>([]);
   const [start, setStart] = useState<number>(trimStartSecs ?? 0);
   const [end, setEnd] = useState<number>(
     trimEndSecs ?? item.durationSecs ?? 0
@@ -120,6 +134,27 @@ export function VideoPreviewModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  useEffect(() => {
+    if (!subtitlePath) {
+      setSubCues([]);
+      return;
+    }
+    let cancelled = false;
+    invoke<SubtitleCue[]>("parse_subtitles_preview", {
+      path: subtitlePath,
+      offsetSecs: subtitleOffsetSecs,
+    })
+      .then((cues) => {
+        if (!cancelled) setSubCues(cues);
+      })
+      .catch(() => {
+        if (!cancelled) setSubCues([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subtitlePath, subtitleOffsetSecs]);
 
   const handleLoadedMetadata = () => {
     const v = videoRef.current;
@@ -344,6 +379,42 @@ export function VideoPreviewModal({
                 </div>
               </div>
             )}
+            {(() => {
+              if (subCues.length === 0) return null;
+              const activeCue = subCues.find(
+                (c) => currentTime >= c.startSecs && currentTime <= c.endSecs
+              );
+              if (!activeCue) return null;
+              const posClass =
+                subtitlePosition === "top"
+                  ? "top-[10%]"
+                  : subtitlePosition === "center"
+                  ? "top-1/2 -translate-y-1/2"
+                  : subtitlePosition === "bottom"
+                  ? "bottom-[6%]"
+                  : "top-[69%] -translate-y-1/2";
+              const styleClass =
+                subtitleStyle === "viral_pill"
+                  ? "rounded-xl bg-black/80 px-3.5 py-1.5 text-white font-extrabold shadow-lg"
+                  : subtitleStyle === "bold_yellow"
+                  ? "px-2 py-0.5 font-extrabold text-amber-300 [text-shadow:0_2px_6px_rgba(0,0,0,0.95),0_0_2px_#000]"
+                  : subtitleStyle === "clean_outline"
+                  ? "px-2 py-0.5 font-bold text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.95),0_0_2px_#000]"
+                  : "rounded bg-black/55 px-2.5 py-1 font-medium text-white";
+              const fontPx = Math.max(12, Math.min(28, subtitleSizePercent * 3.6));
+              return (
+                <div
+                  className={`pointer-events-none absolute inset-x-4 z-20 flex justify-center text-center ${posClass}`}
+                >
+                  <div
+                    className={`max-w-[84%] whitespace-pre-line leading-snug ${styleClass}`}
+                    style={{ fontSize: `${fontPx}px` }}
+                  >
+                    {activeCue.text}
+                  </div>
+                </div>
+              );
+            })()}
             {cropMode && (
               <InteractiveCropOverlay
                 crop={cropBox}

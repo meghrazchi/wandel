@@ -220,6 +220,8 @@ export function SettingsPanel({
     ((img.radialBlur ?? 0) > 0 ? 1 : 0) +
     ((img.solarizeThreshold ?? 0) >= 32 ? 1 : 0) +
     ((img.embossStrength ?? 0) > 0 ? 1 : 0) +
+    ((img.oilPaintRadius ?? 0) >= 1 ? 1 : 0) +
+    ((img.thermalStrength ?? 0) > 0 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -1194,6 +1196,8 @@ export function SettingsPanel({
                 { label: "Zoom Blur", min: 0, max: 100, step: 1, val: Math.round((img.radialBlur ?? 0) * 100), set: (v: number) => updateImage({ radialBlur: v / 100 }), disp: `${Math.round((img.radialBlur ?? 0) * 100)}%` },
                 { label: "Solarize", min: 0, max: 224, step: 8, val: img.solarizeThreshold ?? 0, set: (v: number) => updateImage({ solarizeThreshold: v > 0 && v < 32 ? 32 : v }), disp: (img.solarizeThreshold ?? 0) >= 32 ? `${img.solarizeThreshold}` : "Off" },
                 { label: "Emboss", min: 0, max: 100, step: 1, val: Math.round((img.embossStrength ?? 0) * 100), set: (v: number) => updateImage({ embossStrength: v / 100 }), disp: `${Math.round((img.embossStrength ?? 0) * 100)}%` },
+                { label: "Oil Paint", min: 0, max: 6, step: 1, val: img.oilPaintRadius ?? 0, set: (v: number) => updateImage({ oilPaintRadius: v }), disp: (img.oilPaintRadius ?? 0) === 0 ? "Off" : `${img.oilPaintRadius}px` },
+                { label: "Thermal", min: 0, max: 100, step: 1, val: Math.round((img.thermalStrength ?? 0) * 100), set: (v: number) => updateImage({ thermalStrength: v / 100 }), disp: `${Math.round((img.thermalStrength ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -2814,13 +2818,67 @@ export function SettingsPanel({
                       {vid.replaceAudioPath && (
                         <button
                           type="button"
-                          onClick={() => updateVideo({ replaceAudioPath: null })}
+                          onClick={() =>
+                            updateVideo({ replaceAudioPath: null, mixAudioVolume: null })
+                          }
                           className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
                         >
                           <X className="h-3 w-3" />
                         </button>
                       )}
                     </div>
+                    {vid.replaceAudioPath && (
+                      <div className="space-y-1.5 rounded-lg border border-zinc-200 bg-zinc-50/70 p-2 text-[10px] dark:border-zinc-800 dark:bg-zinc-900/60">
+                        <div className="grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => updateVideo({ mixAudioVolume: null })}
+                            className={`rounded-md border px-1.5 py-0.5 font-medium transition cursor-pointer ${
+                              vid.mixAudioVolume == null
+                                ? "border-indigo-500 bg-indigo-600 text-white"
+                                : "border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                            }`}
+                          >
+                            Replace Audio
+                          </button>
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() =>
+                              updateVideo({ mixAudioVolume: vid.mixAudioVolume ?? 0.25 })
+                            }
+                            className={`rounded-md border px-1.5 py-0.5 font-medium transition cursor-pointer ${
+                              vid.mixAudioVolume != null
+                                ? "border-indigo-500 bg-indigo-600 text-white"
+                                : "border-zinc-200 bg-white text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                            }`}
+                          >
+                            Mix Background
+                          </button>
+                        </div>
+                        {vid.mixAudioVolume != null && (
+                          <label className="block space-y-0.5">
+                            <span className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                              <span>Music Volume</span>
+                              <span>{Math.round(vid.mixAudioVolume * 100)}%</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={5}
+                              max={100}
+                              step={5}
+                              value={Math.round(vid.mixAudioVolume * 100)}
+                              disabled={disabled}
+                              onChange={(e) =>
+                                updateVideo({ mixAudioVolume: Number(e.target.value) / 100 })
+                              }
+                              className="w-full accent-indigo-600"
+                            />
+                          </label>
+                        )}
+                      </div>
+                    )}
                     <div className="flex items-center gap-1">
                       <button
                         type="button"

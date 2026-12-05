@@ -575,6 +575,18 @@ enum Commands {
         #[arg(long, default_value_t = 0.0)]
         emboss: f32,
 
+        /// Artistic painterly oil-paint brush radius for images (0 = off, 1..=6)
+        #[arg(long, default_value_t = 0)]
+        oil_paint: u32,
+
+        /// False-color thermal heatmap blend strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        thermal: f32,
+
+        /// Mix external --replace-audio track as background music at this volume (0.05..=1.0) instead of replacing original audio
+        #[arg(long)]
+        mix_audio_vol: Option<f32>,
+
         /// Broadcast voice noise gate for audio (agate)
         #[arg(long)]
         audio_gate: bool,
@@ -1232,6 +1244,16 @@ enum Commands {
         /// Group identical pages together (1,1, 2,2) instead of collating (1,2, 1,2)
         #[arg(long)]
         uncollated: bool,
+    },
+
+    /// Losslessly split a PDF into fixed-size multi-page chunks (e.g. every N pages)
+    PdfSplitChunks {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output_dir: PathBuf,
+        /// Number of pages per output chunk PDF (default 5)
+        #[arg(long, default_value_t = 5)]
+        pages_per_chunk: usize,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2627,6 +2649,22 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::PdfSplitChunks {
+            input,
+            output_dir,
+            pages_per_chunk,
+        } => match wandel_core::split_pdf_chunks(&input, &output_dir, pages_per_chunk) {
+            Ok(parts) => println!(
+                "Split PDF into {} chunk(s) ({} pages/chunk) in {}",
+                parts.len(),
+                pages_per_chunk.max(1),
+                output_dir.display()
+            ),
+            Err(e) => {
+                eprintln!("PDF chunk split failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2809,6 +2847,9 @@ fn run() {
             audio_reverb,
             solarize,
             emboss,
+            oil_paint,
+            thermal,
+            mix_audio_vol,
             audio_gate,
             video_negate,
             video_edges,
@@ -2921,6 +2962,9 @@ fn run() {
             settings.video.audio_reverb = audio_reverb;
             settings.image.solarize_threshold = solarize;
             settings.image.emboss_strength = emboss.clamp(0.0, 1.0);
+            settings.image.oil_paint_radius = oil_paint.clamp(0, 6);
+            settings.image.thermal_strength = thermal.clamp(0.0, 1.0);
+            settings.video.mix_audio_volume = mix_audio_vol.map(|v| v.clamp(0.05, 1.0));
             settings.video.audio_gate = audio_gate;
             settings.video.video_negate = video_negate;
             settings.video.video_edge_detect = video_edges;

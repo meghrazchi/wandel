@@ -264,6 +264,8 @@ export interface ImageSettings {
   radialBlur?: number;
   solarizeThreshold?: number;
   embossStrength?: number;
+  oilPaintRadius?: number;
+  thermalStrength?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -283,6 +285,12 @@ export type SubtitleStyle =
   | "bold_yellow"
   | "clean_outline"
   | "minimal";
+
+export interface SubtitleCue {
+  startSecs: number;
+  endSecs: number;
+  text: string;
+}
 
 export interface VideoSettings {
   target: VideoTarget;
@@ -311,6 +319,7 @@ export interface VideoSettings {
   subtitleOffsetSecs?: number;
   subtitleSoftMux?: boolean;
   replaceAudioPath: string | null;
+  mixAudioVolume?: number | null;
   watermark: WatermarkSettings | null;
   textWatermark?: TextWatermarkSettings | null;
   watermarkStartSecs?: number | null;
@@ -712,6 +721,7 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     subtitleSizePercent: 4.2,
     subtitleOffsetSecs: 0,
     subtitleSoftMux: false,
+    mixAudioVolume: null,
   },
   pdf: {
     dpi: 150,
