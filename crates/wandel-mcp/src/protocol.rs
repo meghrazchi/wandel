@@ -224,6 +224,8 @@ pub fn tool_definitions() -> Value {
                     "embossStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Directional 3D relief emboss blend strength (0.0 to 1.0)." },
                     "oilPaintRadius": { "type": "integer", "minimum": 0, "maximum": 6, "default": 0, "description": "Artistic painterly oil-paint brush radius in pixels (0 = off, 1 to 6)." },
                     "thermalStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "False-color Ironbow/Inferno thermal heatmap blend strength (0.0 to 1.0)." },
+                    "ditherLevels": { "type": "integer", "minimum": 0, "maximum": 16, "default": 0, "description": "Floyd-Steinberg retro error-diffusion dithering levels per channel (0 = off, 2 to 16)." },
+                    "cyanotypeStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Prussian-blue photographic cyanotype blueprint toning strength (0.0 to 1.0)." },
                     "customCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for images ({x, y, width, height} in 0.0..=1.0).",
@@ -357,6 +359,9 @@ pub fn tool_definitions() -> Value {
                     "audioGate": { "type": "boolean", "default": false, "description": "Apply broadcast voice noise gate (agate) to silence background noise between phrases." },
                     "videoNegate": { "type": "boolean", "default": false, "description": "Invert video colors (negate)." },
                     "videoEdgeDetect": { "type": "boolean", "default": false, "description": "Render video as Sobel edge-detect outline (edgedetect)." },
+                    "videoHueDeg": { "type": "number", "minimum": -180.0, "maximum": 180.0, "default": 0.0, "description": "Video hue rotation in degrees (-180 to 180)." },
+                    "videoMotionBlur": { "type": "boolean", "default": false, "description": "Apply dreamy frame-blended motion blur to video (tblend)." },
+                    "audioChorus": { "type": "boolean", "default": false, "description": "Apply lush stereo audio chorus / lo-fi shimmer (chorus)." },
                     "videoCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for videos ({x, y, width, height} in 0.0..=1.0).",
@@ -446,6 +451,7 @@ pub fn tool_definitions() -> Value {
                             "dark_mode",
                             "extract_markdown",
                             "two_up",
+                            "four_up",
                             "set_metadata",
                             "remove_blank_pages",
                             "search",
@@ -619,7 +625,8 @@ pub fn tool_definitions() -> Value {
                             "slideshow",
                             "audiogram",
                             "split_segments",
-                            "poster"
+                            "poster",
+                            "convert_subtitles"
                         ]
                     },
                     "input": { "type": "string" },
@@ -627,6 +634,7 @@ pub fn tool_definitions() -> Value {
                     "cover": { "type": "string", "description": "Cover image path for audiogram." },
                     "audio": { "type": "string", "description": "Optional soundtrack path for slideshow." },
                     "output": { "type": "string", "description": "Output file or directory path." },
+                    "offsetSecs": { "type": "number", "default": 0.0, "description": "Timing shift in seconds for action='convert_subtitles'." },
                     "fps": { "type": "number", "minimum": 0.1, "maximum": 60.0, "default": 1.0 },
                     "format": { "type": "string", "default": "png" },
                     "frames": { "type": "integer", "minimum": 1, "maximum": 36, "default": 9 },

@@ -741,6 +741,13 @@ where
     if let Some(th) = args.get("thermalStrength").and_then(|v| v.as_f64()) {
         settings.image.thermal_strength = (th as f32).clamp(0.0, 1.0);
     }
+    if let Some(dl) = args.get("ditherLevels").and_then(|v| v.as_u64()) {
+        let dl_u8 = dl as u8;
+        settings.image.dither_levels = if dl_u8 >= 2 { dl_u8.clamp(2, 16) } else { 0 };
+    }
+    if let Some(cy) = args.get("cyanotypeStrength").and_then(|v| v.as_f64()) {
+        settings.image.cyanotype_strength = (cy as f32).clamp(0.0, 1.0);
+    }
     if let Some(cc) = args.get("customCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
             cc.get("x").and_then(|v| v.as_f64()),
@@ -1066,6 +1073,15 @@ where
     }
     if let Some(v) = args.get("videoEdgeDetect").and_then(|v| v.as_bool()) {
         settings.video.video_edge_detect = v;
+    }
+    if let Some(h) = args.get("videoHueDeg").and_then(|v| v.as_f64()) {
+        settings.video.video_hue_deg = (h as f32).clamp(-180.0, 180.0);
+    }
+    if let Some(v) = args.get("videoMotionBlur").and_then(|v| v.as_bool()) {
+        settings.video.video_motion_blur = v;
+    }
+    if let Some(v) = args.get("audioChorus").and_then(|v| v.as_bool()) {
+        settings.video.audio_chorus = v;
     }
     if let Some(vc) = args.get("videoCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
@@ -1615,6 +1631,15 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             };
             let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
             wandel_core::convert_pdf_two_up(&input, &output, dpi)
+                .map(|(sheets, bytes)| json!({ "output": output_str, "sheets": sheets, "bytes": bytes, "dpi": dpi }))
+                .map_err(|e| e.to_string())
+        }
+        "four_up" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for four_up");
+            };
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
+            wandel_core::convert_pdf_four_up(&input, &output, dpi)
                 .map(|(sheets, bytes)| json!({ "output": output_str, "sheets": sheets, "bytes": bytes, "dpi": dpi }))
                 .map_err(|e| e.to_string())
         }
@@ -2353,6 +2378,19 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             let at = args.get("seconds").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
             wandel_core::extract_video_poster(&input, &output, at, ffmpeg)
                 .map(|bytes| json!({ "output": output_str, "bytes": bytes }))
+                .map_err(|e| e.to_string())
+        }
+        "convert_subtitles" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' subtitle path is required");
+            };
+            let offset = args
+                .get("offsetSecs")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            wandel_core::parse_subtitle_file(&input, offset)
+                .and_then(|cues| wandel_core::save_subtitle_file(&cues, &output))
+                .map(|count| json!({ "output": output_str, "cues": count, "offsetSecs": offset }))
                 .map_err(|e| e.to_string())
         }
         other => Err(format!("Unknown media action '{}'", other)),

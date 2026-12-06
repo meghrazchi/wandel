@@ -1303,6 +1303,33 @@ pub async fn parse_subtitles_preview(
 }
 
 #[tauri::command]
+pub async fn save_subtitles_file(
+    cues: Vec<wandel_core::SubtitleCue>,
+    output_path: String,
+) -> Result<usize, String> {
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::save_subtitle_file(&cues, &out))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn convert_pdf_four_up(
+    path: String,
+    output_path: String,
+    dpi: Option<u16>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    let d = dpi.unwrap_or(150);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::convert_pdf_four_up(&input, &out, d))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

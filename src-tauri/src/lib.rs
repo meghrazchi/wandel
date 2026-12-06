@@ -250,6 +250,8 @@ pub fn run() {
             commands::duplicate_pdf_pages,
             commands::split_pdf_chunks,
             commands::parse_subtitles_preview,
+            commands::save_subtitles_file,
+            commands::convert_pdf_four_up,
             commands::stitch_images,
             commands::set_pdf_metadata,
             commands::remove_blank_pdf_pages,

@@ -77,6 +77,7 @@ interface SettingsPanelProps {
   onPickVideoLut: () => void;
   onPickVideoWatermark: () => void;
   onPickSubtitle: () => void;
+  onEditSubtitles: () => void;
   onPickReplaceAudio: () => void;
   onOpenVisualCrop?: (kind: "image" | "video") => void;
 }
@@ -119,6 +120,7 @@ export function SettingsPanel({
   onPickVideoLut,
   onPickVideoWatermark,
   onPickSubtitle,
+  onEditSubtitles,
   onPickReplaceAudio,
   onOpenVisualCrop,
 }: SettingsPanelProps) {
@@ -222,6 +224,8 @@ export function SettingsPanel({
     ((img.embossStrength ?? 0) > 0 ? 1 : 0) +
     ((img.oilPaintRadius ?? 0) >= 1 ? 1 : 0) +
     ((img.thermalStrength ?? 0) > 0 ? 1 : 0) +
+    ((img.ditherLevels ?? 0) >= 2 ? 1 : 0) +
+    ((img.cyanotypeStrength ?? 0) > 0 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -274,6 +278,8 @@ export function SettingsPanel({
     ((vid.videoPixelate ?? 0) >= 4 ? 1 : 0) +
     (vid.videoNegate ? 1 : 0) +
     (vid.videoEdgeDetect ? 1 : 0) +
+    (Math.abs(vid.videoHueDeg ?? 0) > 0.5 ? 1 : 0) +
+    (vid.videoMotionBlur ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
@@ -282,6 +288,7 @@ export function SettingsPanel({
     (vid.denoiseAudio ? 1 : 0) +
     (vid.audioHighpass ? 1 : 0) +
     (vid.audioGate ? 1 : 0) +
+    (vid.audioChorus ? 1 : 0) +
     (vid.audioCompress ? 1 : 0) +
     (vid.audioStereoWiden ? 1 : 0) +
     (vid.audioLimiter ? 1 : 0) +
@@ -1198,6 +1205,8 @@ export function SettingsPanel({
                 { label: "Emboss", min: 0, max: 100, step: 1, val: Math.round((img.embossStrength ?? 0) * 100), set: (v: number) => updateImage({ embossStrength: v / 100 }), disp: `${Math.round((img.embossStrength ?? 0) * 100)}%` },
                 { label: "Oil Paint", min: 0, max: 6, step: 1, val: img.oilPaintRadius ?? 0, set: (v: number) => updateImage({ oilPaintRadius: v }), disp: (img.oilPaintRadius ?? 0) === 0 ? "Off" : `${img.oilPaintRadius}px` },
                 { label: "Thermal", min: 0, max: 100, step: 1, val: Math.round((img.thermalStrength ?? 0) * 100), set: (v: number) => updateImage({ thermalStrength: v / 100 }), disp: `${Math.round((img.thermalStrength ?? 0) * 100)}%` },
+                { label: "Retro Dither", min: 0, max: 16, step: 1, val: img.ditherLevels ?? 0, set: (v: number) => updateImage({ ditherLevels: v === 1 ? 2 : v }), disp: (img.ditherLevels ?? 0) < 2 ? "Off" : `${img.ditherLevels} lvl` },
+                { label: "Cyanotype", min: 0, max: 100, step: 1, val: Math.round((img.cyanotypeStrength ?? 0) * 100), set: (v: number) => updateImage({ cyanotypeStrength: v / 100 }), disp: `${Math.round((img.cyanotypeStrength ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -2339,6 +2348,38 @@ export function SettingsPanel({
                         className="h-3.5 w-3.5 accent-indigo-600"
                       />
                     </label>
+                    <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                      <span>Motion Blur Trail</span>
+                      <input
+                        type="checkbox"
+                        checked={vid.videoMotionBlur ?? false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoMotionBlur: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-indigo-600"
+                      />
+                    </label>
+                    <label className="block space-y-0.5 text-[11px] text-zinc-700 dark:text-zinc-300">
+                      <span className="flex justify-between">
+                        <span>Video Hue Shift</span>
+                        <span className="text-zinc-400">
+                          {Math.round(vid.videoHueDeg ?? 0)}°
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={5}
+                        value={Math.round(vid.videoHueDeg ?? 0)}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoHueDeg: Number(e.target.value) })
+                        }
+                        className="w-full accent-indigo-600"
+                      />
+                    </label>
                     <input
                       type="text"
                       disabled={disabled}
@@ -2511,6 +2552,18 @@ export function SettingsPanel({
                 />
               </label>
               <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Stereo Chorus / Lo-Fi</span>
+                <input
+                  type="checkbox"
+                  checked={vid.audioChorus ?? false}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateVideo({ audioChorus: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <span>Voice Compressor (Broadcast)</span>
                 <input
                   type="checkbox"
@@ -2675,6 +2728,15 @@ export function SettingsPanel({
                             ? `Sub: ${vid.subtitlePath.split(/[\\/]/).pop()}`
                             : "Burn-in subtitles (.srt / .vtt)..."}
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={onEditSubtitles}
+                        title={vid.subtitlePath ? "Edit cues in Subtitle Quick-Editor" : "Create a new .srt / .vtt file"}
+                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer"
+                      >
+                        {vid.subtitlePath ? "Edit" : "New"}
                       </button>
                       {vid.subtitlePath && (
                         <button

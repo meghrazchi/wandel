@@ -792,6 +792,12 @@ pub fn apply_post_decode_pipeline(
     if settings.thermal_strength > 0.01 {
         processed = apply_thermal_heatmap(processed, settings.thermal_strength.clamp(0.0, 1.0));
     }
+    if settings.cyanotype_strength > 0.01 {
+        processed = apply_cyanotype(processed, settings.cyanotype_strength.clamp(0.0, 1.0));
+    }
+    if settings.dither_levels >= 2 {
+        processed = apply_floyd_steinberg_dither(processed, settings.dither_levels.clamp(2, 16));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -2745,6 +2751,103 @@ fn apply_thermal_heatmap(img: DynamicImage, strength: f32) -> DynamicImage {
     DynamicImage::ImageRgba8(rgba)
 }
 
+fn apply_cyanotype(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.into_rgba8();
+    let s = strength.clamp(0.0, 1.0);
+    // 3-stop Prussian-blue cyanotype darkroom curve
+    const SHADOW: [f32; 3] = [6.0, 24.0, 56.0];
+    const MID: [f32; 3] = [22.0, 78.0, 140.0];
+    const HIGH: [f32; 3] = [242.0, 247.0, 252.0];
+
+    rgba.as_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .par_iter_mut()
+        .for_each(|px| {
+            let r = f32::from(px[0]);
+            let g = f32::from(px[1]);
+            let b = f32::from(px[2]);
+            let luma = ((0.299 * r + 0.587 * g + 0.114 * b) / 255.0).clamp(0.0, 1.0);
+            let (tr, tg, tb) = if luma < 0.5 {
+                let t = luma * 2.0;
+                (
+                    SHADOW[0] + (MID[0] - SHADOW[0]) * t,
+                    SHADOW[1] + (MID[1] - SHADOW[1]) * t,
+                    SHADOW[2] + (MID[2] - SHADOW[2]) * t,
+                )
+            } else {
+                let t = (luma - 0.5) * 2.0;
+                (
+                    MID[0] + (HIGH[0] - MID[0]) * t,
+                    MID[1] + (HIGH[1] - MID[1]) * t,
+                    MID[2] + (HIGH[2] - MID[2]) * t,
+                )
+            };
+            px[0] = (r + (tr - r) * s).round().clamp(0.0, 255.0) as u8;
+            px[1] = (g + (tg - g) * s).round().clamp(0.0, 255.0) as u8;
+            px[2] = (b + (tb - b) * s).round().clamp(0.0, 255.0) as u8;
+        });
+
+    DynamicImage::ImageRgba8(rgba)
+}
+
+fn apply_floyd_steinberg_dither(img: DynamicImage, levels: u8) -> DynamicImage {
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let w_usize = w as usize;
+    let h_usize = h as usize;
+    let steps = f32::from(levels.clamp(2, 16) - 1);
+    let mut buf: Vec<[f32; 3]> = rgba
+        .as_raw()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|px| [f32::from(px[0]), f32::from(px[1]), f32::from(px[2])])
+        .collect();
+
+    for y in 0..h_usize {
+        for x in 0..w_usize {
+            let idx = y * w_usize + x;
+            let old = buf[idx];
+            let mut new_px = [0.0f32; 3];
+            let mut err = [0.0f32; 3];
+            for c in 0..3 {
+                let q = ((old[c].clamp(0.0, 255.0) / 255.0) * steps).round() / steps * 255.0;
+                new_px[c] = q;
+                err[c] = old[c] - q;
+            }
+            buf[idx] = new_px;
+
+            let mut spread = |nx: isize, ny: isize, weight: f32| {
+                if nx >= 0 && (nx as usize) < w_usize && ny >= 0 && (ny as usize) < h_usize {
+                    let nidx = (ny as usize) * w_usize + (nx as usize);
+                    for c in 0..3 {
+                        buf[nidx][c] = (buf[nidx][c] + err[c] * weight).clamp(0.0, 255.0);
+                    }
+                }
+            };
+            let xi = x as isize;
+            let yi = y as isize;
+            spread(xi + 1, yi, 7.0 / 16.0);
+            spread(xi - 1, yi + 1, 3.0 / 16.0);
+            spread(xi, yi + 1, 5.0 / 16.0);
+            spread(xi + 1, yi + 1, 1.0 / 16.0);
+        }
+    }
+
+    let mut out = rgba.into_raw();
+    for (dst, src) in out.as_chunks_mut::<4>().0.iter_mut().zip(buf.iter()) {
+        dst[0] = src[0].round().clamp(0.0, 255.0) as u8;
+        dst[1] = src[1].round().clamp(0.0, 255.0) as u8;
+        dst[2] = src[2].round().clamp(0.0, 255.0) as u8;
+    }
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap())
+}
+
 fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {
     let rgb = img.to_rgb8();
     let mut luma_bins = [0u64; 64];
@@ -3310,6 +3413,81 @@ pub struct SubtitleCue {
     pub start_secs: f64,
     pub end_secs: f64,
     pub text: String,
+}
+
+fn format_ts_parts(secs: f64) -> (u64, u64, u64, u64) {
+    let total_ms = (secs.max(0.0) * 1000.0).round() as u64;
+    let ms = total_ms % 1000;
+    let total_s = total_ms / 1000;
+    let s = total_s % 60;
+    let total_m = total_s / 60;
+    let m = total_m % 60;
+    let h = total_m / 60;
+    (h, m, s, ms)
+}
+
+/// Formats timed subtitle cues into standard SubRip (`.srt`) text.
+pub fn format_srt(cues: &[SubtitleCue]) -> String {
+    let mut out = String::new();
+    for (i, cue) in cues.iter().enumerate() {
+        let (sh, sm, ss, sms) = format_ts_parts(cue.start_secs);
+        let (eh, em, es, ems) = format_ts_parts(cue.end_secs.max(cue.start_secs + 0.05));
+        out.push_str(&format!(
+            "{}\n{:02}:{:02}:{:02},{:03} --> {:02}:{:02}:{:02},{:03}\n{}\n\n",
+            i + 1,
+            sh,
+            sm,
+            ss,
+            sms,
+            eh,
+            em,
+            es,
+            ems,
+            cue.text.trim()
+        ));
+    }
+    out
+}
+
+/// Formats timed subtitle cues into standard WebVTT (`.vtt`) text.
+pub fn format_vtt(cues: &[SubtitleCue]) -> String {
+    let mut out = String::from("WEBVTT\n\n");
+    for cue in cues {
+        let (sh, sm, ss, sms) = format_ts_parts(cue.start_secs);
+        let (eh, em, es, ems) = format_ts_parts(cue.end_secs.max(cue.start_secs + 0.05));
+        out.push_str(&format!(
+            "{:02}:{:02}:{:02}.{:03} --> {:02}:{:02}:{:02}.{:03}\n{}\n\n",
+            sh,
+            sm,
+            ss,
+            sms,
+            eh,
+            em,
+            es,
+            ems,
+            cue.text.trim()
+        ));
+    }
+    out
+}
+
+/// Saves timed subtitle cues to `.srt` or `.vtt` (auto-detected from file extension).
+/// Returns the number of cues written.
+pub fn save_subtitle_file(cues: &[SubtitleCue], dest: &Path) -> Result<usize> {
+    let is_vtt = dest
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("vtt"));
+    let content = if is_vtt {
+        format_vtt(cues)
+    } else {
+        format_srt(cues)
+    };
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(dest, content)?;
+    Ok(cues.len())
 }
 
 fn parse_sub_timestamp(raw: &str) -> Option<f64> {

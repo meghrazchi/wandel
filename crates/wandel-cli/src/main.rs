@@ -587,6 +587,26 @@ enum Commands {
         #[arg(long)]
         mix_audio_vol: Option<f32>,
 
+        /// Floyd-Steinberg retro error-diffusion dithering levels per channel for images (0 = off, 2..=16)
+        #[arg(long, default_value_t = 0)]
+        dither: u8,
+
+        /// Prussian-blue cyanotype blueprint toning strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        cyanotype: f32,
+
+        /// Video hue rotation in degrees (-180.0..=180.0)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        video_hue: f32,
+
+        /// Apply dreamy frame-blended motion blur to video (FFmpeg tblend)
+        #[arg(long)]
+        video_motion_blur: bool,
+
+        /// Apply stereo audio chorus / lo-fi shimmer (FFmpeg chorus)
+        #[arg(long)]
+        audio_chorus: bool,
+
         /// Broadcast voice noise gate for audio (agate)
         #[arg(long)]
         audio_gate: bool,
@@ -1254,6 +1274,25 @@ enum Commands {
         /// Number of pages per output chunk PDF (default 5)
         #[arg(long, default_value_t = 5)]
         pages_per_chunk: usize,
+    },
+
+    /// Impose 4 PDF pages per landscape A4 sheet (2x2 handout grid)
+    Pdf4up {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 150)]
+        dpi: u16,
+    },
+
+    /// Convert and time-shift .srt / .vtt subtitle files in pure Rust
+    SrtConvert {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Timing shift in seconds (negative = earlier, positive = later)
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        offset: f64,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2665,6 +2704,38 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::Pdf4up { input, output, dpi } => {
+            match wandel_core::convert_pdf_four_up(&input, &output, dpi) {
+                Ok((sheets, bytes)) => println!(
+                    "Created 4-Up PDF ({} sheet(s)) -> {} ({:.1} KB)",
+                    sheets,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF 4-Up imposition failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::SrtConvert {
+            input,
+            output,
+            offset,
+        } => match wandel_core::parse_subtitle_file(&input, offset)
+            .and_then(|cues| wandel_core::save_subtitle_file(&cues, &output))
+        {
+            Ok(count) => println!(
+                "Converted {} subtitle cue(s) (offset {:+.2}s) -> {}",
+                count,
+                offset,
+                output.display()
+            ),
+            Err(e) => {
+                eprintln!("Subtitle conversion failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2850,6 +2921,11 @@ fn run() {
             oil_paint,
             thermal,
             mix_audio_vol,
+            dither,
+            cyanotype,
+            video_hue,
+            video_motion_blur,
+            audio_chorus,
             audio_gate,
             video_negate,
             video_edges,
@@ -2964,7 +3040,12 @@ fn run() {
             settings.image.emboss_strength = emboss.clamp(0.0, 1.0);
             settings.image.oil_paint_radius = oil_paint.clamp(0, 6);
             settings.image.thermal_strength = thermal.clamp(0.0, 1.0);
+            settings.image.dither_levels = if dither >= 2 { dither.clamp(2, 16) } else { 0 };
+            settings.image.cyanotype_strength = cyanotype.clamp(0.0, 1.0);
             settings.video.mix_audio_volume = mix_audio_vol.map(|v| v.clamp(0.05, 1.0));
+            settings.video.video_hue_deg = video_hue.clamp(-180.0, 180.0);
+            settings.video.video_motion_blur = video_motion_blur;
+            settings.video.audio_chorus = audio_chorus;
             settings.video.audio_gate = audio_gate;
             settings.video.video_negate = video_negate;
             settings.video.video_edge_detect = video_edges;

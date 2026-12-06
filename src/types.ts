@@ -266,6 +266,8 @@ export interface ImageSettings {
   embossStrength?: number;
   oilPaintRadius?: number;
   thermalStrength?: number;
+  ditherLevels?: number;
+  cyanotypeStrength?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -320,6 +322,9 @@ export interface VideoSettings {
   subtitleSoftMux?: boolean;
   replaceAudioPath: string | null;
   mixAudioVolume?: number | null;
+  videoHueDeg?: number;
+  videoMotionBlur?: boolean;
+  audioChorus?: boolean;
   watermark: WatermarkSettings | null;
   textWatermark?: TextWatermarkSettings | null;
   watermarkStartSecs?: number | null;
@@ -722,6 +727,9 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     subtitleOffsetSecs: 0,
     subtitleSoftMux: false,
     mixAudioVolume: null,
+    videoHueDeg: 0,
+    videoMotionBlur: false,
+    audioChorus: false,
   },
   pdf: {
     dpi: 150,

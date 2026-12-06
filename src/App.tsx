@@ -34,6 +34,7 @@ import { QrModal } from "./components/QrModal";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { VideoPreviewModal } from "./components/VideoPreviewModal";
+import { SubtitleEditorModal } from "./components/SubtitleEditorModal";
 import { WandelButton } from "./components/WandelButton";
 import { WandelIcon } from "./components/WandelIcon";
 import { WatchFolderModal } from "./components/WatchFolderModal";
@@ -124,6 +125,7 @@ export default function App() {
   const [dataUrlItem, setDataUrlItem] = useState<QueueItem | null>(null);
   const [watchFolders, setWatchFolders] = useState<WatchFolderInfo[]>([]);
   const [previewItem, setPreviewItem] = useState<QueueItem | null>(null);
+  const [subtitleEditorOpen, setSubtitleEditorOpen] = useState(false);
   const [previewInitialCrop, setPreviewInitialCrop] = useState(false);
   const [hardware, setHardware] = useState<HardwareCapabilities | null>(null);
   const [locale, setLocale] = useState<Locale>(() => {
@@ -1112,6 +1114,30 @@ export default function App() {
       setBatchSummary(`PDF chunk split failed: ${String(err)}`);
     }
   }, []);
+
+  const handleFourUpPdf = useCallback(async (item: QueueItem) => {
+    const dest = await save({
+      title: "Save 4-Up Handout PDF (2x2 Grid)",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_4up.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Imposing 4-Up (2x2) PDF handout sheets...");
+    try {
+      const [sheets, bytes] = await invoke<[number, number]>("convert_pdf_four_up", {
+        path: item.path,
+        outputPath: dest,
+        dpi: settings.pdf.dpi,
+      });
+      setBatchSummary(
+        `Created ${sheets}-sheet 4-Up PDF (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`4-Up PDF failed: ${String(err)}`);
+    }
+  }, [settings.pdf.dpi]);
 
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
@@ -2958,6 +2984,7 @@ export default function App() {
               onSplitPdfOddEven={handleSplitPdfOddEven}
               onDuplicatePdfPages={handleDuplicatePdfPages}
               onSplitPdfChunks={handleSplitPdfChunks}
+              onFourUpPdf={handleFourUpPdf}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}
@@ -3019,6 +3046,7 @@ export default function App() {
             onPickVideoLut={handlePickVideoLut}
             onPickVideoWatermark={handlePickVideoWatermark}
             onPickSubtitle={handlePickSubtitle}
+            onEditSubtitles={() => setSubtitleEditorOpen(true)}
             onPickReplaceAudio={handlePickReplaceAudio}
             onOpenVisualCrop={(kind) => {
               const target = items.find((i) => i.mediaKind === kind);
@@ -3119,6 +3147,24 @@ export default function App() {
         />
       )}
 
+      {subtitleEditorOpen && (
+        <SubtitleEditorModal
+          subtitlePath={settings.video.subtitlePath}
+          offsetSecs={settings.video.subtitleOffsetSecs ?? 0}
+          onSaved={(savedPath, cueCount) => {
+            setSettings((prev) => ({
+              ...prev,
+              video: {
+                ...prev.video,
+                subtitlePath: savedPath,
+                subtitleOffsetSecs: 0,
+              },
+            }));
+            setBatchSummary(`Saved ${cueCount} subtitle cue(s) to ${savedPath.split(/[\\/]/).pop()}`);
+          }}
+          onClose={() => setSubtitleEditorOpen(false)}
+        />
+      )}
       {previewItem && previewItem.mediaKind === "video" && (
         <VideoPreviewModal
           item={previewItem}

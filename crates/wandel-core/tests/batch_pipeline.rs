@@ -4917,3 +4917,124 @@ fn v57_oil_paint_thermal_pdf_chunks_and_audio_mix() {
     assert!(bytes > 1000);
     assert!(mixed_out.exists());
 }
+
+#[test]
+fn v58_srt_writer_dither_cyanotype_and_pdf_four_up() {
+    use image::Rgb;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        convert_pdf_four_up, inspect_pdf, merge_images_to_pdf, parse_subtitle_file,
+        save_subtitle_file, PdfPageFit, SubtitleCue,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Subtitle round-trip: save .srt and .vtt, re-parse and verify cues
+    let cues = vec![
+        SubtitleCue {
+            start_secs: 0.5,
+            end_secs: 2.25,
+            text: "Hello Wandel v5.8".into(),
+        },
+        SubtitleCue {
+            start_secs: 2.5,
+            end_secs: 4.0,
+            text: "Line 1\nLine 2".into(),
+        },
+    ];
+    let srt_out = dir.path().join("edited.srt");
+    let vtt_out = dir.path().join("edited.vtt");
+    assert_eq!(save_subtitle_file(&cues, &srt_out).unwrap(), 2);
+    assert_eq!(save_subtitle_file(&cues, &vtt_out).unwrap(), 2);
+    let parsed_srt = parse_subtitle_file(&srt_out, 0.0).unwrap();
+    let parsed_vtt = parse_subtitle_file(&vtt_out, 0.0).unwrap();
+    assert_eq!(parsed_srt.len(), 2);
+    assert_eq!(parsed_vtt.len(), 2);
+    assert_eq!(parsed_srt[0].text, "Hello Wandel v5.8");
+    assert_eq!(parsed_vtt[1].text, "Line 1\nLine 2");
+
+    // 2. Floyd-Steinberg Retro Dither quantizes 2-level output strictly to {0, 255}
+    let gray_src = dir.path().join("midgray.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(32, 32, Rgb([128u8, 128, 128])))
+        .save(&gray_src)
+        .unwrap();
+    let dither_out = dir.path().join("dither.png");
+    convert_image(
+        &gray_src,
+        &dither_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            dither_levels: 2,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let dither_img = image::open(&dither_out).unwrap().to_rgb8();
+    let mut blacks = 0usize;
+    let mut whites = 0usize;
+    for px in dither_img.pixels() {
+        assert!(
+            (px[0] == 0 || px[0] == 255)
+                && (px[1] == 0 || px[1] == 255)
+                && (px[2] == 0 || px[2] == 255),
+            "2-level dither pixel must be 0 or 255, got {:?}",
+            px.0
+        );
+        if px[0] == 0 {
+            blacks += 1;
+        } else {
+            whites += 1;
+        }
+    }
+    assert!(blacks > 200 && whites > 200);
+
+    // 3. Cyanotype Blueprint maps mid-gray to Prussian blue (B > G > R)
+    let cyano_out = dir.path().join("cyano.png");
+    convert_image(
+        &gray_src,
+        &cyano_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            cyanotype_strength: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let cyano_img = image::open(&cyano_out).unwrap().to_rgb8();
+    let cpx = cyano_img.get_pixel(16, 16).0;
+    assert!(
+        cpx[2] > cpx[1] && cpx[1] > cpx[0],
+        "Cyanotype midtone should be Prussian blue (B > G > R), got {:?}",
+        cpx
+    );
+
+    // 4. 4-Up (2x2) PDF Handout imposes 5 pages onto 2 landscape sheets
+    let mut page_imgs = Vec::new();
+    for i in 0..5 {
+        let p = dir.path().join(format!("slide_{}.png", i));
+        DynamicImage::ImageRgb8(ImageBuffer::from_pixel(
+            120,
+            90,
+            Rgb([200, 210, 180 + (i as u8) * 10]),
+        ))
+        .save(&p)
+        .unwrap();
+        page_imgs.push(p);
+    }
+    let deck_pdf = dir.path().join("deck.pdf");
+    merge_images_to_pdf(
+        &page_imgs,
+        &deck_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    let four_up_pdf = dir.path().join("deck_4up.pdf");
+    let (sheets, bytes) = convert_pdf_four_up(&deck_pdf, &four_up_pdf, 96).unwrap();
+    assert_eq!(sheets, 2);
+    assert!(bytes > 0);
+    assert_eq!(inspect_pdf(&four_up_pdf).0, Some(2));
+}

@@ -620,6 +620,12 @@ pub struct ImageSettings {
     /// False-color Ironbow/Inferno thermal heatmap blend strength (0.0..=1.0)
     #[serde(default)]
     pub thermal_strength: f32,
+    /// Floyd-Steinberg retro error-diffusion dithering levels per channel (0 = off, 2..=16)
+    #[serde(default)]
+    pub dither_levels: u8,
+    /// Prussian-blue photographic cyanotype blueprint toning strength (0.0..=1.0)
+    #[serde(default)]
+    pub cyanotype_strength: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -736,6 +742,8 @@ impl Default for ImageSettings {
             emboss_strength: 0.0,
             oil_paint_radius: 0,
             thermal_strength: 0.0,
+            dither_levels: 0,
+            cyanotype_strength: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -957,6 +965,15 @@ pub struct VideoSettings {
     /// mixes the external track underneath the original video audio instead of replacing it.
     #[serde(default)]
     pub mix_audio_volume: Option<f32>,
+    /// Video hue rotation in degrees (-180.0..=180.0, via FFmpeg `hue=h=...`)
+    #[serde(default)]
+    pub video_hue_deg: f32,
+    /// Dreamy frame-blended motion blur (`tblend=all_mode=average`)
+    #[serde(default)]
+    pub video_motion_blur: bool,
+    /// Lush stereo audio chorus / lo-fi shimmer (`chorus=0.5:0.9:50:0.4:0.25:2`)
+    #[serde(default)]
+    pub audio_chorus: bool,
 }
 
 fn default_subtitle_size() -> f32 {
@@ -1048,6 +1065,9 @@ impl Default for VideoSettings {
             subtitle_offset_secs: 0.0,
             subtitle_soft_mux: false,
             mix_audio_volume: None,
+            video_hue_deg: 0.0,
+            video_motion_blur: false,
+            audio_chorus: false,
         }
     }
 }

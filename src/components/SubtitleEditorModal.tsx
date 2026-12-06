@@ -1,0 +1,275 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
+import { Captions, Plus, Save, Trash2, X } from "lucide-react";
+import { SubtitleCue } from "../types";
+
+interface SubtitleEditorModalProps {
+  subtitlePath: string | null;
+  offsetSecs?: number;
+  onSaved: (savedPath: string, cueCount: number) => void;
+  onClose: () => void;
+}
+
+export function SubtitleEditorModal({
+  subtitlePath,
+  offsetSecs = 0,
+  onSaved,
+  onClose,
+}: SubtitleEditorModalProps) {
+  const [cues, setCues] = useState<SubtitleCue[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!subtitlePath) {
+      setCues([
+        { startSecs: 0.2, endSecs: 2.5, text: "First caption line" },
+        { startSecs: 2.7, endSecs: 5.0, text: "Second caption line" },
+      ]);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    invoke<SubtitleCue[]>("parse_subtitles_preview", {
+      path: subtitlePath,
+      offsetSecs,
+    })
+      .then((parsed) => {
+        if (!cancelled) {
+          setCues(
+            parsed.length > 0
+              ? parsed
+              : [{ startSecs: 0.2, endSecs: 2.5, text: "New caption" }]
+          );
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setStatus(`Failed to load subtitles: ${String(err)}`);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subtitlePath, offsetSecs]);
+
+  const updateCue = (idx: number, patch: Partial<SubtitleCue>) => {
+    setCues((prev) =>
+      prev.map((c, i) => (i === idx ? { ...c, ...patch } : c))
+    );
+  };
+
+  const addCue = () => {
+    setCues((prev) => {
+      const lastEnd = prev.length > 0 ? prev[prev.length - 1].endSecs : 0;
+      const start = Math.round((lastEnd + 0.2) * 100) / 100;
+      return [...prev, { startSecs: start, endSecs: start + 2.0, text: "" }];
+    });
+  };
+
+  const removeCue = (idx: number) => {
+    setCues((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const shiftAll = (delta: number) => {
+    setCues((prev) =>
+      prev.map((c) => {
+        const startSecs = Math.max(0, Math.round((c.startSecs + delta) * 100) / 100);
+        const endSecs = Math.max(
+          startSecs + 0.1,
+          Math.round((c.endSecs + delta) * 100) / 100
+        );
+        return { ...c, startSecs, endSecs };
+      })
+    );
+  };
+
+  const handleSave = async (saveAs: boolean) => {
+    const cleaned = cues
+      .filter((c) => c.text.trim().length > 0)
+      .sort((a, b) => a.startSecs - b.startSecs);
+    if (cleaned.length === 0) {
+      setStatus("Add at least one non-empty caption before saving.");
+      return;
+    }
+
+    let dest = saveAs ? null : subtitlePath;
+    if (!dest) {
+      const defaultName = subtitlePath
+        ? subtitlePath.split(/[\\/]/).pop() ?? "captions.srt"
+        : "captions.srt";
+      const chosen = await save({
+        title: "Save Subtitles (.srt or .vtt)",
+        defaultPath: defaultName,
+        filters: [
+          { name: "SubRip Subtitles (.srt)", extensions: ["srt"] },
+          { name: "WebVTT Subtitles (.vtt)", extensions: ["vtt"] },
+        ],
+      });
+      if (!chosen) return;
+      dest = chosen;
+    }
+
+    try {
+      const count = await invoke<number>("save_subtitles_file", {
+        cues: cleaned,
+        outputPath: dest,
+      });
+      onSaved(dest, count);
+      onClose();
+    } catch (err) {
+      setStatus(`Save failed: ${String(err)}`);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
+          <div className="flex items-center gap-2 min-w-0">
+            <Captions className="h-4 w-4 text-indigo-500 shrink-0" />
+            <div className="min-w-0">
+              <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Subtitle Quick-Editor
+              </h3>
+              <p className="truncate text-[11px] text-zinc-500">
+                {subtitlePath ? subtitlePath.split(/[\\/]/).pop() : "New .srt / .vtt file"} ({cues.length} cues)
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => shiftAll(-0.5)}
+              className="rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              -0.5s All
+            </button>
+            <button
+              type="button"
+              onClick={() => shiftAll(0.5)}
+              className="rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              +0.5s All
+            </button>
+            <button
+              type="button"
+              onClick={addCue}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-300 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Cue
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {loading ? (
+            <p className="py-12 text-center text-xs text-zinc-500">Loading cues...</p>
+          ) : (
+            cues.map((cue, idx) => (
+              <div
+                key={idx}
+                className="flex items-start gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5 dark:border-zinc-800 dark:bg-zinc-900/60"
+              >
+                <span className="mt-1.5 w-6 text-center text-[10px] font-semibold text-zinc-400">
+                  #{idx + 1}
+                </span>
+                <div className="flex flex-col gap-1 w-28 shrink-0">
+                  <label className="flex items-center justify-between text-[10px] text-zinc-500">
+                    <span>In (s)</span>
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0}
+                      value={cue.startSecs}
+                      onChange={(e) =>
+                        updateCue(idx, { startSecs: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                      className="w-16 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[11px] dark:border-zinc-700 dark:bg-zinc-950"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-[10px] text-zinc-500">
+                    <span>Out (s)</span>
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0.1}
+                      value={cue.endSecs}
+                      onChange={(e) =>
+                        updateCue(idx, { endSecs: Math.max(0.1, Number(e.target.value) || 0.1) })
+                      }
+                      className="w-16 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[11px] dark:border-zinc-700 dark:bg-zinc-950"
+                    />
+                  </label>
+                </div>
+                <textarea
+                  rows={2}
+                  value={cue.text}
+                  placeholder="Caption text..."
+                  onChange={(e) => updateCue(idx, { text: e.target.value })}
+                  className="flex-1 resize-none rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeCue(idx)}
+                  title="Delete cue"
+                  className="mt-1 rounded-lg p-1.5 text-zinc-400 hover:bg-red-500/10 hover:text-red-500 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
+          <span className="text-xs text-rose-500">{status ?? ""}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSave(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              Save As (.srt / .vtt)
+            </button>
+            {subtitlePath && (
+              <button
+                type="button"
+                onClick={() => handleSave(false)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Overwrite File
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

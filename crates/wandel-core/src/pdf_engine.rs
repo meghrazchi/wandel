@@ -3884,6 +3884,157 @@ pub fn split_pdf_chunks(
     Ok(outputs)
 }
 
+/// Imposes up to 4 PDF pages per landscape sheet (`2x2` handout grid) in parallel.
+/// Returns `(sheet_count, output_bytes)`.
+pub fn convert_pdf_four_up(input: &Path, output: &Path, dpi: u16) -> Result<(usize, u64)> {
+    let bytes = Arc::new(std::fs::read(input)?);
+    let pdf = HayroPdf::new(Arc::clone(&bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let total_pages = pdf.pages().len();
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("PDF contains no pages".into()));
+    }
+
+    let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
+
+    let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
+                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+            let page = thread_pdf
+                .pages()
+                .get(idx)
+                .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            );
+            Ok(pixmap_to_dynamic_image(pixmap)?.to_rgb8())
+        })
+        .collect();
+    let rendered = rendered?;
+
+    let gutter = (16.0 * scale).round().max(8.0) as u32;
+    let margin = (18.0 * scale).round().max(10.0) as u32;
+
+    let sheets: Result<Vec<PreparedPdfPage>> = rendered
+        .chunks(4)
+        .collect::<Vec<_>>()
+        .into_par_iter()
+        .map(|quad| {
+            let slot_w = quad.iter().map(|im| im.width()).max().unwrap_or(1);
+            let slot_h = quad.iter().map(|im| im.height()).max().unwrap_or(1);
+            let sheet_w = margin * 2 + slot_w * 2 + gutter;
+            let sheet_h = margin * 2 + slot_h * 2 + gutter;
+
+            let mut canvas =
+                image::RgbImage::from_pixel(sheet_w, sheet_h, image::Rgb([255, 255, 255]));
+            let coords = [
+                (margin, margin),
+                (margin + slot_w + gutter, margin),
+                (margin, margin + slot_h + gutter),
+                (margin + slot_w + gutter, margin + slot_h + gutter),
+            ];
+            for (im, &(ox, oy)) in quad.iter().zip(coords.iter()) {
+                image::imageops::overlay(&mut canvas, im, i64::from(ox), i64::from(oy));
+            }
+
+            let mut jpeg_bytes = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, 84);
+            enc.set_progressive(false);
+            enc.encode(
+                canvas.as_raw(),
+                sheet_w as u16,
+                sheet_h as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .map_err(|e| WandelError::ImageEncode(format!("4-Up PDF JPEG error: {}", e)))?;
+
+            Ok(PreparedPdfPage {
+                jpeg_bytes,
+                width_px: sheet_w,
+                height_px: sheet_h,
+            })
+        })
+        .collect();
+    let sheets = sheets?;
+    let sheet_count = sheets.len();
+
+    let mut out_pdf = Pdf::new();
+    let catalog_id = Ref::new(1);
+    let page_tree_id = Ref::new(2);
+    let mut next_id = 3i32;
+    let mut page_ids = Vec::with_capacity(sheet_count);
+    let mut page_triples = Vec::with_capacity(sheet_count);
+
+    for _ in &sheets {
+        let p_id = Ref::new(next_id);
+        let img_id = Ref::new(next_id + 1);
+        let content_id = Ref::new(next_id + 2);
+        next_id += 3;
+        page_ids.push(p_id);
+        page_triples.push((p_id, img_id, content_id));
+    }
+
+    out_pdf.catalog(catalog_id).pages(page_tree_id);
+    out_pdf
+        .pages(page_tree_id)
+        .kids(page_ids.iter().copied())
+        .count(page_ids.len() as i32);
+
+    // Landscape A4 sheet points (842 x 595 pt) scaled to preserve canvas aspect ratio
+    let pt_w = 842.0f32;
+    let pt_h = 595.0f32;
+    for (sheet, (p_id, img_id, content_id)) in sheets.iter().zip(page_triples) {
+        let mut page = out_pdf.page(p_id);
+        page.parent(page_tree_id);
+        page.media_box(Rect::new(0.0, 0.0, pt_w, pt_h));
+        page.contents(content_id);
+        page.resources().x_objects().pair(Name(b"Im0"), img_id);
+        page.finish();
+
+        let mut img_xobj = out_pdf.image_xobject(img_id, &sheet.jpeg_bytes);
+        img_xobj.filter(Filter::DctDecode);
+        img_xobj.width(sheet.width_px as i32);
+        img_xobj.height(sheet.height_px as i32);
+        img_xobj.color_space().device_rgb();
+        img_xobj.bits_per_component(8);
+        img_xobj.finish();
+
+        let aspect = sheet.width_px as f32 / sheet.height_px.max(1) as f32;
+        let (draw_w, draw_h) = if aspect >= pt_w / pt_h {
+            (pt_w, pt_w / aspect)
+        } else {
+            (pt_h * aspect, pt_h)
+        };
+        let dx = (pt_w - draw_w) * 0.5;
+        let dy = (pt_h - draw_h) * 0.5;
+
+        let mut content = Content::new();
+        content.save_state();
+        content.transform([draw_w, 0.0, 0.0, draw_h, dx, dy]);
+        content.x_object(Name(b"Im0"));
+        content.restore_state();
+        out_pdf.stream(content_id, &content.finish());
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let final_bytes = out_pdf.finish();
+    std::fs::write(output, &final_bytes)?;
+    Ok((sheet_count, final_bytes.len() as u64))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
