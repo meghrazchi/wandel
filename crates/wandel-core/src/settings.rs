@@ -626,6 +626,18 @@ pub struct ImageSettings {
     /// Prussian-blue photographic cyanotype blueprint toning strength (0.0..=1.0)
     #[serde(default)]
     pub cyanotype_strength: f32,
+    /// Horizontal red/cyan 3D anaglyph stereoscopic pixel shift (0 = off, 2..=24)
+    #[serde(default)]
+    pub anaglyph_px: u32,
+    /// Electric cyan/magenta Sobel neon edge glow blend strength (0.0..=1.0)
+    #[serde(default)]
+    pub neon_edges: f32,
+    /// 4-way symmetrical kaleidoscope mirror of the top-left quadrant
+    #[serde(default)]
+    pub kaleidoscope: bool,
+    /// 1-bit high-contrast graphic stencil cutout threshold (0 = off, 32..=224)
+    #[serde(default)]
+    pub stencil_threshold: u8,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -744,6 +756,10 @@ impl Default for ImageSettings {
             thermal_strength: 0.0,
             dither_levels: 0,
             cyanotype_strength: 0.0,
+            anaglyph_px: 0,
+            neon_edges: 0.0,
+            kaleidoscope: false,
+            stencil_threshold: 0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -974,6 +990,28 @@ pub struct VideoSettings {
     /// Lush stereo audio chorus / lo-fi shimmer (`chorus=0.5:0.9:50:0.4:0.25:2`)
     #[serde(default)]
     pub audio_chorus: bool,
+    /// Chromatic RGB split glitch pixel shift (`rgbashift=rh=px:bh=-px`, 0..=16)
+    #[serde(default)]
+    pub video_rgb_shift: u32,
+    /// Crisp high-contrast black-and-white film noir (`format=gray,curves=preset=strong_contrast`)
+    #[serde(default)]
+    pub video_noir: bool,
+    /// Classic underwater / muffled low-pass audio filter (`lowpass=f=600`)
+    #[serde(default)]
+    pub audio_muffle: bool,
+    /// Enable word-by-word karaoke active-word highlight for burned-in subtitles
+    #[serde(default)]
+    pub subtitle_karaoke: bool,
+    /// Accent hex color for karaoke active-word subtitle highlight (default "#facc15")
+    #[serde(default = "default_subtitle_accent")]
+    pub subtitle_accent_hex: String,
+    /// Optional hex color for an animated top-edge viral video progress bar (e.g. "#6366f1")
+    #[serde(default)]
+    pub progress_bar_hex: Option<String>,
+}
+
+fn default_subtitle_accent() -> String {
+    "#facc15".into()
 }
 
 fn default_subtitle_size() -> f32 {
@@ -1068,6 +1106,12 @@ impl Default for VideoSettings {
             video_hue_deg: 0.0,
             video_motion_blur: false,
             audio_chorus: false,
+            video_rgb_shift: 0,
+            video_noir: false,
+            audio_muffle: false,
+            subtitle_karaoke: false,
+            subtitle_accent_hex: default_subtitle_accent(),
+            progress_bar_hex: None,
         }
     }
 }

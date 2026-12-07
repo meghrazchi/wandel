@@ -268,6 +268,10 @@ export interface ImageSettings {
   thermalStrength?: number;
   ditherLevels?: number;
   cyanotypeStrength?: number;
+  anaglyphPx?: number;
+  neonEdges?: number;
+  kaleidoscope?: boolean;
+  stencilThreshold?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -325,6 +329,12 @@ export interface VideoSettings {
   videoHueDeg?: number;
   videoMotionBlur?: boolean;
   audioChorus?: boolean;
+  videoRgbShift?: number;
+  videoNoir?: boolean;
+  audioMuffle?: boolean;
+  subtitleKaraoke?: boolean;
+  subtitleAccentHex?: string;
+  progressBarHex?: string | null;
   watermark: WatermarkSettings | null;
   textWatermark?: TextWatermarkSettings | null;
   watermarkStartSecs?: number | null;
@@ -730,6 +740,12 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     videoHueDeg: 0,
     videoMotionBlur: false,
     audioChorus: false,
+    videoRgbShift: 0,
+    videoNoir: false,
+    audioMuffle: false,
+    subtitleKaraoke: false,
+    subtitleAccentHex: "#facc15",
+    progressBarHex: null,
   },
   pdf: {
     dpi: 150,

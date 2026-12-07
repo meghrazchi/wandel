@@ -404,6 +404,8 @@ where
                     settings.subtitle_size_percent,
                     f64::from(settings.subtitle_offset_secs),
                     settings.trim_start_secs.unwrap_or(0.0),
+                    settings.subtitle_karaoke,
+                    &settings.subtitle_accent_hex,
                     unique_ns,
                 )? {
                     temp_guard.0.extend(temps);
@@ -726,6 +728,7 @@ fn build_ffmpeg_args(
     let mut cap_input_idx = None;
     let mut sub_burn_idx = None;
     let mut sub_soft_idx = None;
+    let mut pbar_input_idx = None;
 
     if let Some(audio_path) = settings.replace_audio_path.as_ref().filter(|p| p.is_file()) {
         args.extend(["-i".into(), audio_path.to_string_lossy().into_owned()]);
@@ -777,6 +780,32 @@ fn build_ffmpeg_args(
         if let Some(sp) = settings.subtitle_path.as_ref().filter(|p| p.is_file()) {
             args.extend(["-i".into(), sp.to_string_lossy().into_owned()]);
             sub_soft_idx = Some(next_input_idx);
+            next_input_idx += 1;
+        }
+    }
+
+    let has_progress_bar = matches!(settings.target, VideoTarget::Video(fmt) if !matches!(fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp))
+        && effective_duration.is_some_and(|d| d > 0.1)
+        && settings
+            .progress_bar_hex
+            .as_deref()
+            .is_some_and(|h| !h.trim().is_empty());
+    if has_progress_bar {
+        if let Some(raw_hex) = settings.progress_bar_hex.as_deref() {
+            let trimmed = raw_hex.trim().trim_start_matches('#');
+            let valid_hex = if trimmed.len() == 6 && trimmed.chars().all(|c| c.is_ascii_hexdigit())
+            {
+                trimmed
+            } else {
+                "6366f1"
+            };
+            args.extend([
+                "-f".into(),
+                "lavfi".into(),
+                "-i".into(),
+                format!("color=c=0x{}:s=16x8", valid_hex),
+            ]);
+            pbar_input_idx = Some(next_input_idx);
         }
     }
 
@@ -790,6 +819,7 @@ fn build_ffmpeg_args(
             || twm_input_idx.is_some()
             || cap_input_idx.is_some()
             || sub_burn_idx.is_some()
+            || pbar_input_idx.is_some()
             || has_audio_mix
             || settings.aspect_reframe != VideoAspectReframe::None
             || settings.playback_mode == VideoPlaybackMode::Boomerang);
@@ -874,6 +904,9 @@ fn build_ffmpeg_args(
             }
             if settings.audio_chorus {
                 afilters.push("chorus=0.5:0.9:50:0.4:0.25:2".to_string());
+            }
+            if settings.audio_muffle {
+                afilters.push("lowpass=f=600".to_string());
             }
             let speed = settings.speed.clamp(0.25, 4.0);
             if (speed - 1.0).abs() > 0.01 {
@@ -1083,6 +1116,13 @@ fn build_ffmpeg_args(
             if settings.video_motion_blur {
                 vfilters.push("tblend=all_mode=average".into());
             }
+            if settings.video_rgb_shift >= 1 {
+                let px = settings.video_rgb_shift.clamp(1, 16);
+                vfilters.push(format!("rgbashift=rh={}:bh=-{}", px, px));
+            }
+            if settings.video_noir {
+                vfilters.push("format=gray,curves=preset=strong_contrast".into());
+            }
             if let Some(color_vf) = settings.color_filter.ffmpeg_filter() {
                 vfilters.push(color_vf.to_string());
             }
@@ -1132,6 +1172,7 @@ fn build_ffmpeg_args(
                 || twm_input_idx.is_some()
                 || cap_input_idx.is_some()
                 || sub_burn_idx.is_some()
+                || pbar_input_idx.is_some()
                 || has_audio_mix
             {
                 let mut stages: Vec<String> = Vec::new();
@@ -1254,6 +1295,16 @@ fn build_ffmpeg_args(
                     cur = "[vsub]".to_string();
                 }
 
+                if let (Some(pbar_idx), Some(dur)) = (pbar_input_idx, effective_duration) {
+                    stages.push(format!(
+                        "[{pbar}:v]{cur}scale2ref=w=iw:h='max(6,ih*0.008)'[pbar_s][pbref];[pbref][pbar_s]overlay=x='-w+(w*min(t/{dur:.3},1))':y=0:shortest=1[vpbar]",
+                        pbar = pbar_idx,
+                        cur = cur,
+                        dur = dur.max(0.1),
+                    ));
+                    cur = "[vpbar]".to_string();
+                }
+
                 if has_boomerang {
                     stages.push(format!(
                         "{cur}split[bm_f][bm_r];[bm_r]reverse[bm_rv];[bm_f][bm_rv]concat=n=2:v=1:a=0[vbm]"
@@ -1354,6 +1405,9 @@ fn build_ffmpeg_args(
                     if settings.audio_chorus {
                         afilters.push("chorus=0.5:0.9:50:0.4:0.25:2".to_string());
                     }
+                    if settings.audio_muffle {
+                        afilters.push("lowpass=f=600".to_string());
+                    }
                     if settings.playback_mode == VideoPlaybackMode::Reverse {
                         afilters.push("areverse".to_string());
                     }
@@ -1404,6 +1458,7 @@ fn build_ffmpeg_args(
                 && twm_input_idx.is_none()
                 && cap_input_idx.is_none()
                 && sub_burn_idx.is_none()
+                && pbar_input_idx.is_none()
                 && !has_audio_mix
                 && matches!(
                     video_fmt,

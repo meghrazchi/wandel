@@ -607,6 +607,46 @@ enum Commands {
         #[arg(long)]
         audio_chorus: bool,
 
+        /// Horizontal red/cyan 3D anaglyph stereoscopic pixel shift for images (0 = off, 2..=24)
+        #[arg(long, default_value_t = 0)]
+        anaglyph: u32,
+
+        /// Electric cyan/magenta Sobel neon edge glow strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        neon_edges: f32,
+
+        /// Chromatic RGB split glitch pixel shift for video (0 = off, 1..=16)
+        #[arg(long, default_value_t = 0)]
+        video_rgb_shift: u32,
+
+        /// Crisp high-contrast black-and-white film noir look for video
+        #[arg(long)]
+        video_noir: bool,
+
+        /// Classic underwater / muffled low-pass audio filter (lowpass=f=600)
+        #[arg(long)]
+        audio_muffle: bool,
+
+        /// Enable word-by-word karaoke active-word highlight for burned-in subtitles
+        #[arg(long)]
+        subtitle_karaoke: bool,
+
+        /// Accent hex color for karaoke active-word highlight (default #facc15)
+        #[arg(long, default_value = "#facc15")]
+        subtitle_accent: String,
+
+        /// Optional hex color for an animated top-edge viral video progress bar (e.g. #6366f1)
+        #[arg(long)]
+        progress_bar: Option<String>,
+
+        /// Apply 4-way symmetrical kaleidoscope mirror to images
+        #[arg(long)]
+        kaleidoscope: bool,
+
+        /// 1-bit high-contrast graphic stencil cutout threshold for images (0 = off, 32..=224)
+        #[arg(long, default_value_t = 0)]
+        stencil: u8,
+
         /// Broadcast voice noise gate for audio (agate)
         #[arg(long)]
         audio_gate: bool,
@@ -1293,6 +1333,45 @@ enum Commands {
         /// Timing shift in seconds (negative = earlier, positive = later)
         #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
         offset: f64,
+    },
+
+    /// Generate evenly timed .srt / .vtt subtitles from a plain-text voiceover script
+    SrtFromText {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Total target clip duration in seconds
+        #[arg(long, default_value_t = 15.0)]
+        duration: f64,
+        /// Max characters per mobile subtitle line (default 32)
+        #[arg(long, default_value_t = 32)]
+        max_chars: usize,
+    },
+
+    /// Losslessly insert blank note pages after every N pages of a PDF
+    PdfInsertBlanks {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Insert a blank page after every N pages (default 1 = after every page)
+        #[arg(long, default_value_t = 1)]
+        after_every: usize,
+    },
+
+    /// Prepend a clean vector A4 title/cover page losslessly to a PDF
+    PdfCover {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Cover page main title
+        #[arg(long)]
+        title: String,
+        /// Optional cover page subtitle
+        #[arg(long)]
+        subtitle: Option<String>,
+        /// Optional cover page author / date footer
+        #[arg(long)]
+        author: Option<String>,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -2736,6 +2815,74 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::SrtFromText {
+            input,
+            output,
+            duration,
+            max_chars,
+        } => {
+            let script = match std::fs::read_to_string(&input) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Failed to read script '{}': {}", input.display(), e);
+                    std::process::exit(1);
+                }
+            };
+            let cues = wandel_core::generate_srt_from_text(&script, duration, max_chars);
+            match wandel_core::save_subtitle_file(&cues, &output) {
+                Ok(count) => println!(
+                    "Generated {} timed subtitle cue(s) ({:.1}s) -> {}",
+                    count,
+                    duration,
+                    output.display()
+                ),
+                Err(e) => {
+                    eprintln!("Failed to write subtitles: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfInsertBlanks {
+            input,
+            output,
+            after_every,
+        } => match wandel_core::insert_blank_pdf_pages(&input, &output, after_every) {
+            Ok((pages, bytes)) => println!(
+                "Inserted blank pages (every {}) -> {} total pages at {} ({:.1} KB)",
+                after_every.max(1),
+                pages,
+                output.display(),
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF blank page insertion failed: {}", e);
+                std::process::exit(1);
+            }
+        },
+        Commands::PdfCover {
+            input,
+            output,
+            title,
+            subtitle,
+            author,
+        } => match wandel_core::add_pdf_cover_page(
+            &input,
+            &output,
+            &title,
+            subtitle.as_deref(),
+            author.as_deref(),
+        ) {
+            Ok((pages, bytes)) => println!(
+                "Added vector cover page -> {} total pages at {} ({:.1} KB)",
+                pages,
+                output.display(),
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF cover page failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -2926,6 +3073,16 @@ fn run() {
             video_hue,
             video_motion_blur,
             audio_chorus,
+            anaglyph,
+            neon_edges,
+            video_rgb_shift,
+            video_noir,
+            audio_muffle,
+            subtitle_karaoke,
+            subtitle_accent,
+            progress_bar,
+            kaleidoscope,
+            stencil,
             audio_gate,
             video_negate,
             video_edges,
@@ -3042,10 +3199,28 @@ fn run() {
             settings.image.thermal_strength = thermal.clamp(0.0, 1.0);
             settings.image.dither_levels = if dither >= 2 { dither.clamp(2, 16) } else { 0 };
             settings.image.cyanotype_strength = cyanotype.clamp(0.0, 1.0);
+            settings.image.anaglyph_px = if anaglyph >= 2 {
+                anaglyph.clamp(2, 24)
+            } else {
+                0
+            };
+            settings.image.neon_edges = neon_edges.clamp(0.0, 1.0);
+            settings.image.kaleidoscope = kaleidoscope;
+            settings.image.stencil_threshold = if stencil >= 32 {
+                stencil.clamp(32, 224)
+            } else {
+                0
+            };
             settings.video.mix_audio_volume = mix_audio_vol.map(|v| v.clamp(0.05, 1.0));
             settings.video.video_hue_deg = video_hue.clamp(-180.0, 180.0);
             settings.video.video_motion_blur = video_motion_blur;
             settings.video.audio_chorus = audio_chorus;
+            settings.video.video_rgb_shift = video_rgb_shift.clamp(0, 16);
+            settings.video.video_noir = video_noir;
+            settings.video.audio_muffle = audio_muffle;
+            settings.video.subtitle_karaoke = subtitle_karaoke;
+            settings.video.subtitle_accent_hex = subtitle_accent;
+            settings.video.progress_bar_hex = progress_bar;
             settings.video.audio_gate = audio_gate;
             settings.video.video_negate = video_negate;
             settings.video.video_edge_detect = video_edges;

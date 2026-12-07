@@ -748,6 +748,20 @@ where
     if let Some(cy) = args.get("cyanotypeStrength").and_then(|v| v.as_f64()) {
         settings.image.cyanotype_strength = (cy as f32).clamp(0.0, 1.0);
     }
+    if let Some(an) = args.get("anaglyphPx").and_then(|v| v.as_u64()) {
+        let an_u32 = an as u32;
+        settings.image.anaglyph_px = if an_u32 >= 2 { an_u32.clamp(2, 24) } else { 0 };
+    }
+    if let Some(ne) = args.get("neonEdges").and_then(|v| v.as_f64()) {
+        settings.image.neon_edges = (ne as f32).clamp(0.0, 1.0);
+    }
+    if let Some(k) = args.get("kaleidoscope").and_then(|v| v.as_bool()) {
+        settings.image.kaleidoscope = k;
+    }
+    if let Some(st) = args.get("stencilThreshold").and_then(|v| v.as_u64()) {
+        let st_u8 = st as u8;
+        settings.image.stencil_threshold = if st_u8 >= 32 { st_u8.clamp(32, 224) } else { 0 };
+    }
     if let Some(cc) = args.get("customCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
             cc.get("x").and_then(|v| v.as_f64()),
@@ -1082,6 +1096,24 @@ where
     }
     if let Some(v) = args.get("audioChorus").and_then(|v| v.as_bool()) {
         settings.video.audio_chorus = v;
+    }
+    if let Some(rs) = args.get("videoRgbShift").and_then(|v| v.as_u64()) {
+        settings.video.video_rgb_shift = (rs as u32).clamp(0, 16);
+    }
+    if let Some(v) = args.get("videoNoir").and_then(|v| v.as_bool()) {
+        settings.video.video_noir = v;
+    }
+    if let Some(v) = args.get("audioMuffle").and_then(|v| v.as_bool()) {
+        settings.video.audio_muffle = v;
+    }
+    if let Some(v) = args.get("subtitleKaraoke").and_then(|v| v.as_bool()) {
+        settings.video.subtitle_karaoke = v;
+    }
+    if let Some(acc) = str_arg(args, "subtitleAccentHex") {
+        settings.video.subtitle_accent_hex = acc.to_string();
+    }
+    if let Some(pb) = str_arg(args, "progressBarHex") {
+        settings.video.progress_bar_hex = Some(pb.to_string());
     }
     if let Some(vc) = args.get("videoCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
@@ -1930,6 +1962,36 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 })
                 .map_err(|e| e.to_string())
         }
+        "insert_blanks" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for insert_blanks");
+            };
+            let after_every = args.get("afterEvery").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+            wandel_core::insert_blank_pdf_pages(&input, &output, after_every)
+                .map(|(pages, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "bytes": bytes, "afterEvery": after_every.max(1) })
+                })
+                .map_err(|e| e.to_string())
+        }
+        "add_cover" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for add_cover");
+            };
+            let title = str_arg(args, "title")
+                .or_else(|| str_arg(args, "text"))
+                .unwrap_or("Document");
+            wandel_core::add_pdf_cover_page(
+                &input,
+                &output,
+                title,
+                str_arg(args, "subtitle"),
+                str_arg(args, "author"),
+            )
+            .map(|(pages, bytes)| {
+                json!({ "output": output_str, "pages": pages, "bytes": bytes, "title": title })
+            })
+            .map_err(|e| e.to_string())
+        }
         other => Err(format!("Unknown PDF action '{}'", other)),
     };
 
@@ -2391,6 +2453,17 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::parse_subtitle_file(&input, offset)
                 .and_then(|cues| wandel_core::save_subtitle_file(&cues, &output))
                 .map(|count| json!({ "output": output_str, "cues": count, "offsetSecs": offset }))
+                .map_err(|e| e.to_string())
+        }
+        "script_to_subtitles" => {
+            let Some(text) = str_arg(args, "text") else {
+                return ToolCallOutcome::err("'text' voiceover script is required");
+            };
+            let duration = args.get("seconds").and_then(|v| v.as_f64()).unwrap_or(15.0);
+            let max_chars = args.get("maxChars").and_then(|v| v.as_u64()).unwrap_or(32) as usize;
+            let cues = wandel_core::generate_srt_from_text(text, duration, max_chars);
+            wandel_core::save_subtitle_file(&cues, &output)
+                .map(|count| json!({ "output": output_str, "cues": count, "durationSecs": duration }))
                 .map_err(|e| e.to_string())
         }
         other => Err(format!("Unknown media action '{}'", other)),

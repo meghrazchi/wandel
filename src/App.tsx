@@ -1139,6 +1139,66 @@ export default function App() {
     }
   }, [settings.pdf.dpi]);
 
+  const handleInsertBlankPdfPages = useCallback(async (item: QueueItem) => {
+    const stepStr = window.prompt(
+      "Insert a blank note page after every N pages (1 = after every page):",
+      "1"
+    );
+    if (stepStr === null) return;
+    const afterEvery = Math.max(1, Number.parseInt(stepStr, 10) || 1);
+    const dest = await save({
+      title: "Save PDF with Blank Note Pages",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_notes.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary(`Losslessly inserting blank pages (every ${afterEvery})...`);
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("insert_blank_pdf_pages", {
+        path: item.path,
+        outputPath: dest,
+        afterEvery,
+      });
+      setBatchSummary(
+        `Created ${pages}-page PDF with blank note sheets (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Insert blank pages failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleAddPdfCover = useCallback(async (item: QueueItem) => {
+    const title = window.prompt("Cover page title:", item.fileName.replace(/\.pdf$/i, ""));
+    if (!title || !title.trim()) return;
+    const subtitle = window.prompt("Optional subtitle (leave empty to skip):", "") ?? "";
+    const author = window.prompt("Optional author / date footer (leave empty to skip):", "") ?? "";
+    const dest = await save({
+      title: "Save PDF with Cover Page",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_cover.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Generating vector cover page...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("add_pdf_cover_page", {
+        path: item.path,
+        outputPath: dest,
+        title: title.trim(),
+        subtitle: subtitle.trim() || null,
+        author: author.trim() || null,
+      });
+      setBatchSummary(
+        `Added cover page (${pages} total pages, ${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Cover page failed: ${String(err)}`);
+    }
+  }, []);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -2985,6 +3045,8 @@ export default function App() {
               onDuplicatePdfPages={handleDuplicatePdfPages}
               onSplitPdfChunks={handleSplitPdfChunks}
               onFourUpPdf={handleFourUpPdf}
+              onInsertBlankPdfPages={handleInsertBlankPdfPages}
+              onAddPdfCover={handleAddPdfCover}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}
@@ -3180,6 +3242,9 @@ export default function App() {
           subtitleStyle={settings.video.subtitleStyle}
           subtitleSizePercent={settings.video.subtitleSizePercent}
           subtitleOffsetSecs={settings.video.subtitleOffsetSecs}
+          subtitleKaraoke={settings.video.subtitleKaraoke}
+          subtitleAccentHex={settings.video.subtitleAccentHex}
+          progressBarHex={settings.video.progressBarHex}
           watermarkStartSecs={settings.video.watermarkStartSecs}
           watermarkEndSecs={settings.video.watermarkEndSecs}
           onApplyVideoCrop={(customCrop) =>

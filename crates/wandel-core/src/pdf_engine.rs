@@ -4035,6 +4035,213 @@ pub fn convert_pdf_four_up(input: &Path, output: &Path, dpi: u16) -> Result<(usi
     Ok((sheet_count, final_bytes.len() as u64))
 }
 
+/// Losslessly inserts a blank white page after every `after_every` pages (default 1 = after every page)
+/// matching each preceding page's `MediaBox` for duplex printing or hand-written note sheets.
+/// Returns `(total_output_pages, output_bytes)`.
+pub fn insert_blank_pdf_pages(
+    input: &Path,
+    output: &Path,
+    after_every: usize,
+) -> Result<(usize, u64)> {
+    use lopdf::Object;
+    let step = after_every.max(1);
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages_map = doc.get_pages();
+    if pages_map.is_empty() {
+        return Err(WandelError::ImageDecode("PDF contains no pages".into()));
+    }
+
+    let ordered_ids: Vec<lopdf::ObjectId> = pages_map.values().copied().collect();
+    let pages_root_id = doc
+        .catalog()
+        .and_then(|cat| cat.get(b"Pages"))
+        .and_then(|o| o.as_reference())
+        .map_err(|e| WandelError::ImageDecode(format!("Missing PDF /Pages tree: {}", e)))?;
+
+    let mut new_kids: Vec<Object> = Vec::with_capacity(ordered_ids.len() * 2);
+    for (idx, page_id) in ordered_ids.iter().enumerate() {
+        new_kids.push(Object::Reference(*page_id));
+
+        if (idx + 1) % step == 0 {
+            let media_box = doc
+                .get_object(*page_id)
+                .ok()
+                .and_then(|o| o.as_dict().ok())
+                .and_then(|d| d.get(b"MediaBox").ok())
+                .cloned()
+                .unwrap_or_else(|| {
+                    Object::Array(vec![
+                        Object::Real(0.0),
+                        Object::Real(0.0),
+                        Object::Real(595.0),
+                        Object::Real(842.0),
+                    ])
+                });
+
+            let mut blank_dict = lopdf::Dictionary::new();
+            blank_dict.set("Type", Object::Name(b"Page".to_vec()));
+            blank_dict.set("Parent", Object::Reference(pages_root_id));
+            blank_dict.set("MediaBox", media_box);
+            blank_dict.set("Resources", Object::Dictionary(lopdf::Dictionary::new()));
+            let blank_id = doc.add_object(Object::Dictionary(blank_dict));
+            new_kids.push(Object::Reference(blank_id));
+        }
+    }
+
+    for &pid in &ordered_ids {
+        if let Ok(obj) = doc.get_object_mut(pid) {
+            if let Ok(dict) = obj.as_dict_mut() {
+                dict.set("Parent", Object::Reference(pages_root_id));
+            }
+        }
+    }
+
+    let total_pages = new_kids.len();
+    if let Ok(root_obj) = doc.get_object_mut(pages_root_id) {
+        if let Ok(root_dict) = root_obj.as_dict_mut() {
+            root_dict.set("Kids", Object::Array(new_kids));
+            root_dict.set("Count", Object::Integer(total_pages as i64));
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save PDF with blanks: {}", e)))?;
+    let size = std::fs::metadata(output)?.len();
+    Ok((total_pages, size))
+}
+
+/// Generates a clean, pure-vector A4 Title / Cover page and prepends it losslessly to `input`.
+/// Returns `(total_output_pages, output_bytes)`.
+pub fn add_pdf_cover_page(
+    input: &Path,
+    output: &Path,
+    title: &str,
+    subtitle: Option<&str>,
+    author: Option<&str>,
+) -> Result<(usize, u64)> {
+    use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str};
+
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        return Err(WandelError::ImageEncode(
+            "Cover page title cannot be empty".into(),
+        ));
+    }
+
+    let sanitize_pdf_ascii = |s: &str| -> String {
+        s.chars()
+            .map(|c| {
+                if c.is_ascii() && !c.is_control() {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .collect()
+    };
+
+    let mut pdf = Pdf::new();
+    let catalog_id = Ref::new(1);
+    let page_tree_id = Ref::new(2);
+    let page_id = Ref::new(3);
+    let font_bold_id = Ref::new(4);
+    let font_reg_id = Ref::new(5);
+    let content_id = Ref::new(6);
+
+    pdf.catalog(catalog_id).pages(page_tree_id);
+    pdf.pages(page_tree_id).kids([page_id]).count(1);
+
+    let mut page = pdf.page(page_id);
+    page.parent(page_tree_id);
+    page.media_box(Rect::new(0.0, 0.0, 595.0, 842.0));
+    page.contents(content_id);
+    let mut resources = page.resources();
+    let mut fonts = resources.fonts();
+    fonts.pair(Name(b"F1"), font_bold_id);
+    fonts.pair(Name(b"F2"), font_reg_id);
+    fonts.finish();
+    resources.finish();
+    page.finish();
+
+    pdf.type1_font(font_bold_id)
+        .base_font(Name(b"Helvetica-Bold"));
+    pdf.type1_font(font_reg_id).base_font(Name(b"Helvetica"));
+
+    let mut content = Content::new();
+    // Indigo accent header bar across top
+    content.save_state();
+    content.set_fill_rgb(0.31, 0.27, 0.90);
+    content.rect(64.0, 620.0, 72.0, 6.0);
+    content.fill_nonzero();
+    content.restore_state();
+
+    // Word-wrap title up to 28 chars per line
+    let title_ascii = sanitize_pdf_ascii(clean_title);
+    let mut title_lines: Vec<String> = Vec::new();
+    let mut cur_line = String::new();
+    for word in title_ascii.split_whitespace() {
+        if !cur_line.is_empty() && cur_line.len() + 1 + word.len() > 28 {
+            title_lines.push(cur_line);
+            cur_line = word.to_string();
+        } else {
+            if !cur_line.is_empty() {
+                cur_line.push(' ');
+            }
+            cur_line.push_str(word);
+        }
+    }
+    if !cur_line.is_empty() {
+        title_lines.push(cur_line);
+    }
+
+    content.begin_text();
+    content.set_fill_rgb(0.09, 0.09, 0.11);
+    content.set_font(Name(b"F1"), 32.0);
+    let mut y = 568.0f32;
+    for line in title_lines.iter().take(4) {
+        content.set_text_matrix([1.0, 0.0, 0.0, 1.0, 64.0, y]);
+        content.show(Str(line.as_bytes()));
+        y -= 40.0;
+    }
+    if let Some(sub) = subtitle.map(str::trim).filter(|s| !s.is_empty()) {
+        let sub_ascii = sanitize_pdf_ascii(sub);
+        content.set_fill_rgb(0.32, 0.34, 0.40);
+        content.set_font(Name(b"F2"), 16.0);
+        content.set_text_matrix([1.0, 0.0, 0.0, 1.0, 64.0, (y - 12.0).max(200.0)]);
+        content.show(Str(sub_ascii.as_bytes()));
+    }
+    if let Some(auth) = author.map(str::trim).filter(|s| !s.is_empty()) {
+        let auth_ascii = sanitize_pdf_ascii(auth);
+        content.set_fill_rgb(0.45, 0.47, 0.53);
+        content.set_font(Name(b"F2"), 12.0);
+        content.set_text_matrix([1.0, 0.0, 0.0, 1.0, 64.0, 84.0]);
+        content.show(Str(auth_ascii.as_bytes()));
+    }
+    content.end_text();
+    pdf.stream(content_id, &content.finish());
+
+    let unique_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let cover_tmp = std::env::temp_dir().join(format!(
+        "wandel_cover_{}_{}.pdf",
+        std::process::id(),
+        unique_ns
+    ));
+    std::fs::write(&cover_tmp, pdf.finish())?;
+
+    let merged = merge_pdfs(&[cover_tmp.clone(), input.to_path_buf()], output);
+    let _ = std::fs::remove_file(&cover_tmp);
+    let bytes = merged?;
+    let total_pages = inspect_pdf(output).0.unwrap_or(1) as usize;
+    Ok((total_pages, bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

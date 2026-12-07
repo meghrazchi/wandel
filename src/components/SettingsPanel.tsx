@@ -226,6 +226,10 @@ export function SettingsPanel({
     ((img.thermalStrength ?? 0) > 0 ? 1 : 0) +
     ((img.ditherLevels ?? 0) >= 2 ? 1 : 0) +
     ((img.cyanotypeStrength ?? 0) > 0 ? 1 : 0) +
+    ((img.anaglyphPx ?? 0) >= 2 ? 1 : 0) +
+    ((img.neonEdges ?? 0) > 0 ? 1 : 0) +
+    (img.kaleidoscope ? 1 : 0) +
+    ((img.stencilThreshold ?? 0) >= 32 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -280,6 +284,9 @@ export function SettingsPanel({
     (vid.videoEdgeDetect ? 1 : 0) +
     (Math.abs(vid.videoHueDeg ?? 0) > 0.5 ? 1 : 0) +
     (vid.videoMotionBlur ? 1 : 0) +
+    ((vid.videoRgbShift ?? 0) >= 1 ? 1 : 0) +
+    (vid.videoNoir ? 1 : 0) +
+    (vid.progressBarHex ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
@@ -289,6 +296,7 @@ export function SettingsPanel({
     (vid.audioHighpass ? 1 : 0) +
     (vid.audioGate ? 1 : 0) +
     (vid.audioChorus ? 1 : 0) +
+    (vid.audioMuffle ? 1 : 0) +
     (vid.audioCompress ? 1 : 0) +
     (vid.audioStereoWiden ? 1 : 0) +
     (vid.audioLimiter ? 1 : 0) +
@@ -1207,6 +1215,9 @@ export function SettingsPanel({
                 { label: "Thermal", min: 0, max: 100, step: 1, val: Math.round((img.thermalStrength ?? 0) * 100), set: (v: number) => updateImage({ thermalStrength: v / 100 }), disp: `${Math.round((img.thermalStrength ?? 0) * 100)}%` },
                 { label: "Retro Dither", min: 0, max: 16, step: 1, val: img.ditherLevels ?? 0, set: (v: number) => updateImage({ ditherLevels: v === 1 ? 2 : v }), disp: (img.ditherLevels ?? 0) < 2 ? "Off" : `${img.ditherLevels} lvl` },
                 { label: "Cyanotype", min: 0, max: 100, step: 1, val: Math.round((img.cyanotypeStrength ?? 0) * 100), set: (v: number) => updateImage({ cyanotypeStrength: v / 100 }), disp: `${Math.round((img.cyanotypeStrength ?? 0) * 100)}%` },
+                { label: "3D Anaglyph", min: 0, max: 24, step: 1, val: img.anaglyphPx ?? 0, set: (v: number) => updateImage({ anaglyphPx: v === 1 ? 2 : v }), disp: (img.anaglyphPx ?? 0) < 2 ? "Off" : `${img.anaglyphPx}px` },
+                { label: "Neon Edges", min: 0, max: 100, step: 1, val: Math.round((img.neonEdges ?? 0) * 100), set: (v: number) => updateImage({ neonEdges: v / 100 }), disp: `${Math.round((img.neonEdges ?? 0) * 100)}%` },
+                { label: "Stencil Cutout", min: 0, max: 224, step: 8, val: img.stencilThreshold ?? 0, set: (v: number) => updateImage({ stencilThreshold: v > 0 && v < 32 ? 32 : v }), disp: (img.stencilThreshold ?? 0) < 32 ? "Off" : `${img.stencilThreshold}` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1226,6 +1237,18 @@ export function SettingsPanel({
                   <span className="w-8 text-right">{s.disp}</span>
                 </div>
               ))}
+              <label className="flex items-center justify-between pt-1 text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>4-Way Kaleidoscope Mirror</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(img.kaleidoscope)}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateImage({ kaleidoscope: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
               <div className="space-y-1 pt-1">
                 <div className="flex items-center justify-between text-[10px] text-zinc-500">
                   <span>Color Splash</span>
@@ -2360,6 +2383,65 @@ export function SettingsPanel({
                         className="h-3.5 w-3.5 accent-indigo-600"
                       />
                     </label>
+                    <label className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                      <span>High-Contrast Film Noir</span>
+                      <input
+                        type="checkbox"
+                        checked={vid.videoNoir ?? false}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoNoir: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-indigo-600"
+                      />
+                    </label>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-700 dark:text-zinc-300">
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(vid.progressBarHex)}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            updateVideo({
+                              progressBarHex: e.target.checked ? "#6366f1" : null,
+                            })
+                          }
+                          className="h-3.5 w-3.5 accent-indigo-600"
+                        />
+                        <span>Animated Progress Bar</span>
+                      </label>
+                      {vid.progressBarHex && (
+                        <input
+                          type="color"
+                          value={vid.progressBarHex}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            updateVideo({ progressBarHex: e.target.value })
+                          }
+                          className="h-5 w-7 cursor-pointer rounded border border-zinc-300 bg-transparent p-0 dark:border-zinc-700"
+                        />
+                      )}
+                    </div>
+                    <label className="block space-y-0.5 text-[11px] text-zinc-700 dark:text-zinc-300">
+                      <span className="flex justify-between">
+                        <span>RGB Glitch Shift</span>
+                        <span className="text-zinc-400">
+                          {(vid.videoRgbShift ?? 0) === 0 ? "Off" : `${vid.videoRgbShift}px`}
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={16}
+                        step={1}
+                        value={vid.videoRgbShift ?? 0}
+                        disabled={disabled}
+                        onChange={(e) =>
+                          updateVideo({ videoRgbShift: Number(e.target.value) })
+                        }
+                        className="w-full accent-indigo-600"
+                      />
+                    </label>
                     <label className="block space-y-0.5 text-[11px] text-zinc-700 dark:text-zinc-300">
                       <span className="flex justify-between">
                         <span>Video Hue Shift</span>
@@ -2559,6 +2641,18 @@ export function SettingsPanel({
                   disabled={disabled}
                   onChange={(e) =>
                     updateVideo({ audioChorus: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Underwater / Muffled Audio</span>
+                <input
+                  type="checkbox"
+                  checked={vid.audioMuffle ?? false}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateVideo({ audioMuffle: e.target.checked })
                   }
                   className="h-3.5 w-3.5 accent-indigo-600"
                 />
@@ -2849,6 +2943,32 @@ export function SettingsPanel({
                               className="w-full rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] dark:border-zinc-700 dark:bg-zinc-900"
                             />
                           </label>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-0.5 text-zinc-600 dark:text-zinc-300">
+                          <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(vid.subtitleKaraoke)}
+                              disabled={disabled}
+                              onChange={(e) =>
+                                updateVideo({ subtitleKaraoke: e.target.checked })
+                              }
+                              className="h-3.5 w-3.5 accent-indigo-600"
+                            />
+                            <span>Karaoke Word Highlight</span>
+                          </label>
+                          {vid.subtitleKaraoke && (
+                            <input
+                              type="color"
+                              value={vid.subtitleAccentHex ?? "#facc15"}
+                              disabled={disabled}
+                              onChange={(e) =>
+                                updateVideo({ subtitleAccentHex: e.target.value })
+                              }
+                              title="Active word highlight color"
+                              className="h-4 w-6 cursor-pointer rounded border border-zinc-300 bg-transparent p-0 dark:border-zinc-700"
+                            />
+                          )}
                         </div>
                         <label className="flex items-center justify-between text-zinc-600 dark:text-zinc-300 cursor-pointer pt-0.5">
                           <span>Also soft-mux track (YouTube / VLC)</span>

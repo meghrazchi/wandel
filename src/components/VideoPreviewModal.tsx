@@ -34,6 +34,9 @@ interface VideoPreviewModalProps {
   subtitleStyle?: SubtitleStyle;
   subtitleSizePercent?: number;
   subtitleOffsetSecs?: number;
+  subtitleKaraoke?: boolean;
+  subtitleAccentHex?: string;
+  progressBarHex?: string | null;
   watermarkStartSecs?: number | null;
   watermarkEndSecs?: number | null;
   onUpdateWatermarkPos?: (kind: "logo" | "text", x: number, y: number) => void;
@@ -92,6 +95,9 @@ export function VideoPreviewModal({
   subtitleStyle = "viral_pill",
   subtitleSizePercent = 4.2,
   subtitleOffsetSecs = 0,
+  subtitleKaraoke = false,
+  subtitleAccentHex = "#facc15",
+  progressBarHex = null,
   watermarkStartSecs,
   watermarkEndSecs,
   onUpdateWatermarkPos,
@@ -402,6 +408,23 @@ export function VideoPreviewModal({
                   ? "px-2 py-0.5 font-bold text-white [text-shadow:0_2px_6px_rgba(0,0,0,0.95),0_0_2px_#000]"
                   : "rounded bg-black/55 px-2.5 py-1 font-medium text-white";
               const fontPx = Math.max(12, Math.min(28, subtitleSizePercent * 3.6));
+              const lines = activeCue.text.split("\n");
+              let activeWordIdx = -1;
+              if (subtitleKaraoke) {
+                const allWords = activeCue.text.split(/\s+/).filter(Boolean);
+                const totalChars = allWords.reduce((s, w) => s + Math.max(1, w.length), 0) || 1;
+                const cueDur = Math.max(0.1, activeCue.endSecs - activeCue.startSecs);
+                const progress = Math.min(1, Math.max(0, (currentTime - activeCue.startSecs) / cueDur));
+                let acc = 0;
+                for (let i = 0; i < allWords.length; i++) {
+                  acc += Math.max(1, allWords[i].length) / totalChars;
+                  if (progress <= acc || i === allWords.length - 1) {
+                    activeWordIdx = i;
+                    break;
+                  }
+                }
+              }
+              let wordCounter = 0;
               return (
                 <div
                   className={`pointer-events-none absolute inset-x-4 z-20 flex justify-center text-center ${posClass}`}
@@ -410,11 +433,43 @@ export function VideoPreviewModal({
                     className={`max-w-[84%] whitespace-pre-line leading-snug ${styleClass}`}
                     style={{ fontSize: `${fontPx}px` }}
                   >
-                    {activeCue.text}
+                    {subtitleKaraoke
+                      ? lines.map((line, li) => (
+                          <div key={li}>
+                            {line
+                              .split(/\s+/)
+                              .filter(Boolean)
+                              .map((word, wi) => {
+                                const idx = wordCounter++;
+                                const isActive = idx === activeWordIdx;
+                                return (
+                                  <span
+                                    key={wi}
+                                    style={isActive ? { color: subtitleAccentHex } : undefined}
+                                  >
+                                    {wi > 0 ? " " : ""}
+                                    {word}
+                                  </span>
+                                );
+                              })}
+                          </div>
+                        ))
+                      : activeCue.text}
                   </div>
                 </div>
               );
             })()}
+            {progressBarHex && duration > 0 && (
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-1.5 bg-black/25">
+                <div
+                  className="h-full transition-all duration-75"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, (currentTime / duration) * 100))}%`,
+                    backgroundColor: progressBarHex,
+                  }}
+                />
+              </div>
+            )}
             {cropMode && (
               <InteractiveCropOverlay
                 crop={cropBox}

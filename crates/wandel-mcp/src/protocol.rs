@@ -226,6 +226,10 @@ pub fn tool_definitions() -> Value {
                     "thermalStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "False-color Ironbow/Inferno thermal heatmap blend strength (0.0 to 1.0)." },
                     "ditherLevels": { "type": "integer", "minimum": 0, "maximum": 16, "default": 0, "description": "Floyd-Steinberg retro error-diffusion dithering levels per channel (0 = off, 2 to 16)." },
                     "cyanotypeStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Prussian-blue photographic cyanotype blueprint toning strength (0.0 to 1.0)." },
+                    "anaglyphPx": { "type": "integer", "minimum": 0, "maximum": 24, "default": 0, "description": "Horizontal red/cyan 3D anaglyph stereoscopic pixel shift (0 = off, 2 to 24)." },
+                    "neonEdges": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Electric cyan/magenta Sobel neon edge glow blend strength (0.0 to 1.0)." },
+                    "kaleidoscope": { "type": "boolean", "default": false, "description": "Apply 4-way symmetrical kaleidoscope mirror to images." },
+                    "stencilThreshold": { "type": "integer", "minimum": 0, "maximum": 224, "default": 0, "description": "1-bit graphic stencil cutout threshold (0 = off, 32 to 224)." },
                     "customCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for images ({x, y, width, height} in 0.0..=1.0).",
@@ -362,6 +366,12 @@ pub fn tool_definitions() -> Value {
                     "videoHueDeg": { "type": "number", "minimum": -180.0, "maximum": 180.0, "default": 0.0, "description": "Video hue rotation in degrees (-180 to 180)." },
                     "videoMotionBlur": { "type": "boolean", "default": false, "description": "Apply dreamy frame-blended motion blur to video (tblend)." },
                     "audioChorus": { "type": "boolean", "default": false, "description": "Apply lush stereo audio chorus / lo-fi shimmer (chorus)." },
+                    "videoRgbShift": { "type": "integer", "minimum": 0, "maximum": 16, "default": 0, "description": "Chromatic RGB split glitch pixel shift for video (0 = off, 1 to 16)." },
+                    "videoNoir": { "type": "boolean", "default": false, "description": "Crisp high-contrast black-and-white film noir look for video." },
+                    "audioMuffle": { "type": "boolean", "default": false, "description": "Classic underwater / muffled low-pass audio filter (lowpass=f=600)." },
+                    "subtitleKaraoke": { "type": "boolean", "default": false, "description": "Enable word-by-word karaoke active-word highlight for burned-in subtitles." },
+                    "subtitleAccentHex": { "type": "string", "default": "#facc15", "description": "Accent hex color for karaoke active-word highlight." },
+                    "progressBarHex": { "type": "string", "description": "Optional hex color (e.g. #6366f1) for an animated top-edge viral video progress bar." },
                     "videoCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for videos ({x, y, width, height} in 0.0..=1.0).",
@@ -471,7 +481,9 @@ pub fn tool_definitions() -> Value {
                             "crop_box",
                             "split_odd_even",
                             "duplicate_pages",
-                            "split_chunks"
+                            "split_chunks",
+                            "insert_blanks",
+                            "add_cover"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
@@ -533,7 +545,9 @@ pub fn tool_definitions() -> Value {
                     "evenOutput": { "type": "string", "description": "Output PDF path for even pages in action='split_odd_even'." },
                     "copies": { "type": "integer", "minimum": 2, "maximum": 10, "default": 2, "description": "Number of copies for action='duplicate_pages'." },
                     "collate": { "type": "boolean", "default": true, "description": "Collate copies (1,2,1,2) vs uncollated (1,1,2,2) for action='duplicate_pages'." },
-                    "pagesPerChunk": { "type": "integer", "minimum": 1, "default": 5, "description": "Number of pages per output PDF chunk for action='split_chunks'." }
+                    "pagesPerChunk": { "type": "integer", "minimum": 1, "default": 5, "description": "Number of pages per output PDF chunk for action='split_chunks'." },
+                    "afterEvery": { "type": "integer", "minimum": 1, "default": 1, "description": "Insert a blank page after every N pages for action='insert_blanks'." },
+                    "subtitle": { "type": "string", "description": "Optional cover page subtitle for action='add_cover'." }
                 },
                 "required": ["action"],
                 "additionalProperties": false
@@ -626,7 +640,8 @@ pub fn tool_definitions() -> Value {
                             "audiogram",
                             "split_segments",
                             "poster",
-                            "convert_subtitles"
+                            "convert_subtitles",
+                            "script_to_subtitles"
                         ]
                     },
                     "input": { "type": "string" },
@@ -635,6 +650,8 @@ pub fn tool_definitions() -> Value {
                     "audio": { "type": "string", "description": "Optional soundtrack path for slideshow." },
                     "output": { "type": "string", "description": "Output file or directory path." },
                     "offsetSecs": { "type": "number", "default": 0.0, "description": "Timing shift in seconds for action='convert_subtitles'." },
+                    "text": { "type": "string", "description": "Plain-text voiceover script for action='script_to_subtitles'." },
+                    "maxChars": { "type": "integer", "minimum": 14, "maximum": 60, "default": 32, "description": "Max characters per subtitle line for action='script_to_subtitles'." },
                     "fps": { "type": "number", "minimum": 0.1, "maximum": 60.0, "default": 1.0 },
                     "format": { "type": "string", "default": "png" },
                     "frames": { "type": "integer", "minimum": 1, "maximum": 36, "default": 9 },

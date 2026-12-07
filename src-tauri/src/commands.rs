@@ -1330,6 +1330,64 @@ pub async fn convert_pdf_four_up(
 }
 
 #[tauri::command]
+pub async fn insert_blank_pdf_pages(
+    path: String,
+    output_path: String,
+    after_every: Option<usize>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    let step = after_every.unwrap_or(1);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::insert_blank_pdf_pages(&input, &out, step)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn generate_subtitles_from_script(
+    script: String,
+    duration_secs: f64,
+    max_chars: Option<usize>,
+) -> Vec<wandel_core::SubtitleCue> {
+    wandel_core::generate_srt_from_text(&script, duration_secs, max_chars.unwrap_or(32))
+}
+
+#[tauri::command]
+pub fn wrap_subtitles_cues(
+    cues: Vec<wandel_core::SubtitleCue>,
+    max_chars: Option<usize>,
+) -> Vec<wandel_core::SubtitleCue> {
+    wandel_core::wrap_subtitle_cues(&cues, max_chars.unwrap_or(32))
+}
+
+#[tauri::command]
+pub async fn add_pdf_cover_page(
+    path: String,
+    output_path: String,
+    title: String,
+    subtitle: Option<String>,
+    author: Option<String>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::add_pdf_cover_page(
+            &input,
+            &out,
+            &title,
+            subtitle.as_deref(),
+            author.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

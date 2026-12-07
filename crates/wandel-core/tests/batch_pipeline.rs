@@ -5038,3 +5038,269 @@ fn v58_srt_writer_dither_cyanotype_and_pdf_four_up() {
     assert!(bytes > 0);
     assert_eq!(inspect_pdf(&four_up_pdf).0, Some(2));
 }
+
+#[test]
+fn v59_script_to_srt_anaglyph_neon_and_pdf_blanks() {
+    use image::Rgb;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        generate_srt_from_text, insert_blank_pdf_pages, inspect_pdf, merge_images_to_pdf,
+        wrap_subtitle_cues, PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Plain-text script -> timed mobile-wrapped cues
+    let script = "Welcome to Wandel offline studio! Here is how you create crisp Reels captions in seconds without uploading anything to the cloud.";
+    let cues = generate_srt_from_text(script, 12.0, 28);
+    assert!(
+        cues.len() >= 2,
+        "Expected multiple cues, got {}",
+        cues.len()
+    );
+    assert!((cues[0].start_secs - 0.0).abs() < 0.01);
+    assert!((cues.last().unwrap().end_secs - 12.0).abs() < 0.25);
+    let wrapped = wrap_subtitle_cues(&cues, 24);
+    assert_eq!(wrapped.len(), cues.len());
+    for c in &wrapped {
+        for line in c.text.lines() {
+            assert!(
+                line.chars().count() <= 30,
+                "Wrapped line too long: '{}'",
+                line
+            );
+        }
+    }
+
+    // 2. 3D Anaglyph Red-Cyan shifts red channel horizontally relative to cyan
+    let bar_src = dir.path().join("bar.png");
+    let bar = ImageBuffer::from_fn(48, 24, |x, _| {
+        if (20..28).contains(&x) {
+            Rgb([255u8, 255, 255])
+        } else {
+            Rgb([0u8, 0, 0])
+        }
+    });
+    DynamicImage::ImageRgb8(bar).save(&bar_src).unwrap();
+
+    let ana_out = dir.path().join("anaglyph.png");
+    convert_image(
+        &bar_src,
+        &ana_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            anaglyph_px: 4,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ana_img = image::open(&ana_out).unwrap().to_rgb8();
+    // At x=17, rx=13 (black), cx=21 (white) -> pure cyan [0, 255, 255]
+    assert_eq!(ana_img.get_pixel(17, 12).0, [0, 255, 255]);
+    // At x=30, rx=26 (white), cx=34 (black) -> pure red [255, 0, 0]
+    assert_eq!(ana_img.get_pixel(30, 12).0, [255, 0, 0]);
+
+    // 3. Neon Edge Glow illuminates sharp vertical edge and darkens flat interior
+    let neon_out = dir.path().join("neon.png");
+    convert_image(
+        &bar_src,
+        &neon_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            neon_edges: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let neon_img = image::open(&neon_out).unwrap().to_rgb8();
+    let flat_b = neon_img.get_pixel(5, 12).0[2];
+    let edge_b = neon_img.get_pixel(20, 12).0[2];
+    assert!(
+        edge_b > flat_b + 120,
+        "Neon edge pixel should glow brightly (edge_b={}, flat_b={})",
+        edge_b,
+        flat_b
+    );
+
+    // 4. Lossless PDF Blank Page Inserter turns 3-page PDF into 6-page PDF (after_every=1)
+    let mut imgs = Vec::new();
+    for i in 0..3 {
+        let p = dir.path().join(format!("n{}.png", i));
+        DynamicImage::ImageRgb8(ImageBuffer::from_pixel(100, 140, Rgb([210, 220, 230])))
+            .save(&p)
+            .unwrap();
+        imgs.push(p);
+    }
+    let src_pdf = dir.path().join("three.pdf");
+    merge_images_to_pdf(
+        &imgs,
+        &src_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    let notes_pdf = dir.path().join("three_notes.pdf");
+    let (pages, bytes) = insert_blank_pdf_pages(&src_pdf, &notes_pdf, 1).unwrap();
+    assert_eq!(pages, 6);
+    assert!(bytes > 0);
+    assert_eq!(inspect_pdf(&notes_pdf).0, Some(6));
+}
+
+#[test]
+fn v60_karaoke_subs_progress_bar_kaleidoscope_stencil_and_pdf_cover() {
+    use image::Rgb;
+    use std::process::Command;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::video_engine::convert_video;
+    use wandel_core::{
+        add_pdf_cover_page, inspect_pdf, merge_images_to_pdf, PdfPageFit, SubtitlePosition,
+        SubtitleStyle, VideoFormat, VideoSettings, VideoTarget,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. 4-Way Kaleidoscope mirrors top-left pixel symmetrically into all 4 corners
+    let k_src = dir.path().join("k_src.png");
+    let mut k_img = ImageBuffer::from_pixel(32, 32, Rgb([10u8, 20, 30]));
+    k_img.put_pixel(2, 3, Rgb([240, 80, 160]));
+    DynamicImage::ImageRgb8(k_img).save(&k_src).unwrap();
+
+    let k_out = dir.path().join("kaleido.png");
+    convert_image(
+        &k_src,
+        &k_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            kaleidoscope: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let k_res = image::open(&k_out).unwrap().to_rgb8();
+    assert_eq!(k_res.get_pixel(2, 3).0, [240, 80, 160]);
+    assert_eq!(k_res.get_pixel(29, 3).0, [240, 80, 160]);
+    assert_eq!(k_res.get_pixel(2, 28).0, [240, 80, 160]);
+    assert_eq!(k_res.get_pixel(29, 28).0, [240, 80, 160]);
+
+    // 2. 1-Bit Stencil Cutout maps dark pixels to [0,0,0] and bright pixels to [255,255,255]
+    let st_src = dir.path().join("st_src.png");
+    let st_img = ImageBuffer::from_fn(20, 10, |x, _| {
+        if x < 10 {
+            Rgb([80u8, 80, 80])
+        } else {
+            Rgb([190u8, 190, 190])
+        }
+    });
+    DynamicImage::ImageRgb8(st_img).save(&st_src).unwrap();
+    let st_out = dir.path().join("stencil.png");
+    convert_image(
+        &st_src,
+        &st_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            stencil_threshold: 128,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let st_res = image::open(&st_out).unwrap().to_rgb8();
+    assert_eq!(st_res.get_pixel(4, 5).0, [0, 0, 0]);
+    assert_eq!(st_res.get_pixel(15, 5).0, [255, 255, 255]);
+
+    // 3. Lossless PDF Vector Cover Page prepends 1 page onto a 2-page PDF -> 3 pages
+    let p1 = dir.path().join("cov1.png");
+    let p2 = dir.path().join("cov2.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(100, 140, Rgb([220, 220, 220])))
+        .save(&p1)
+        .unwrap();
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(100, 140, Rgb([200, 200, 200])))
+        .save(&p2)
+        .unwrap();
+    let base_pdf = dir.path().join("report.pdf");
+    merge_images_to_pdf(
+        &[p1, p2],
+        &base_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    let cover_pdf = dir.path().join("report_cover.pdf");
+    let (total_pages, bytes) = add_pdf_cover_page(
+        &base_pdf,
+        &cover_pdf,
+        "Wandel v6.0 Architecture Report",
+        Some("Offline Creator Studio"),
+        Some("Behzad"),
+    )
+    .unwrap();
+    assert_eq!(total_pages, 3);
+    assert!(bytes > 0);
+    assert_eq!(inspect_pdf(&cover_pdf).0, Some(3));
+
+    // 4. End-to-end FFmpeg Karaoke Subtitles + Animated Progress Bar (if ffmpeg is available)
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let ffprobe = find_bin("ffprobe");
+    let hw = probe_hardware(Some(&ffmpeg), ffprobe.as_deref());
+    let clip = dir.path().join("reels_v60.mp4");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x0f172a:s=360x640:d=1.6:r=24",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip)
+        .status()
+        .unwrap()
+        .success());
+
+    let srt = dir.path().join("karaoke.srt");
+    std::fs::write(
+        &srt,
+        "1\n00:00:00,100 --> 00:00:01,500\nKaraoke highlight works offline\n",
+    )
+    .unwrap();
+
+    let out_mp4 = dir.path().join("reels_v60_out.mp4");
+    let settings = VideoSettings {
+        target: VideoTarget::Video(VideoFormat::Mp4H264),
+        use_hardware_accel: false,
+        subtitle_path: Some(srt),
+        subtitle_position: SubtitlePosition::SocialSafe,
+        subtitle_style: SubtitleStyle::ViralPill,
+        subtitle_karaoke: true,
+        subtitle_accent_hex: "#22c55e".into(),
+        progress_bar_hex: Some("#6366f1".into()),
+        ..Default::default()
+    };
+    let out_bytes = convert_video(
+        &clip,
+        &out_mp4,
+        &settings,
+        Some(1.6),
+        &hw,
+        &ffmpeg,
+        2,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(out_bytes > 1000);
+    assert!(out_mp4.exists());
+}

@@ -20,6 +20,9 @@ export function SubtitleEditorModal({
   const [cues, setCues] = useState<SubtitleCue[]>([]);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [showScriptGen, setShowScriptGen] = useState(false);
+  const [scriptText, setScriptText] = useState("");
+  const [scriptDuration, setScriptDuration] = useState(15);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -94,6 +97,43 @@ export function SubtitleEditorModal({
     );
   };
 
+  const handleAutoWrap = async () => {
+    try {
+      const wrapped = await invoke<SubtitleCue[]>("wrap_subtitles_cues", {
+        cues,
+        maxChars: 32,
+      });
+      setCues(wrapped);
+      setStatus("Wrapped all cues to 32 chars/line for Reels & TikTok.");
+    } catch (err) {
+      setStatus(`Wrap failed: ${String(err)}`);
+    }
+  };
+
+  const handleGenerateFromScript = async () => {
+    if (!scriptText.trim()) {
+      setStatus("Paste a voiceover script first.");
+      return;
+    }
+    try {
+      const generated = await invoke<SubtitleCue[]>(
+        "generate_subtitles_from_script",
+        {
+          script: scriptText,
+          durationSecs: Math.max(1, scriptDuration),
+          maxChars: 32,
+        }
+      );
+      if (generated.length > 0) {
+        setCues(generated);
+        setShowScriptGen(false);
+        setStatus(`Generated ${generated.length} timed cues.`);
+      }
+    } catch (err) {
+      setStatus(`Script generation failed: ${String(err)}`);
+    }
+  };
+
   const handleSave = async (saveAs: boolean) => {
     const cleaned = cues
       .filter((c) => c.text.trim().length > 0)
@@ -156,6 +196,21 @@ export function SubtitleEditorModal({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={() => setShowScriptGen((v) => !v)}
+              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 cursor-pointer"
+            >
+              From Script
+            </button>
+            <button
+              type="button"
+              onClick={handleAutoWrap}
+              title="Auto-wrap all lines to 32 characters for portrait 9:16 mobile screens"
+              className="rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              Wrap 32ch
+            </button>
+            <button
+              type="button"
               onClick={() => shiftAll(-0.5)}
               className="rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
             >
@@ -187,6 +242,50 @@ export function SubtitleEditorModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {showScriptGen && (
+            <div className="mb-3 space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  Generate Timed Cues from Plain-Text Script
+                </span>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-300">
+                  <span>Clip Duration (s)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={600}
+                    step={1}
+                    value={scriptDuration}
+                    onChange={(e) => setScriptDuration(Math.max(1, Number(e.target.value) || 15))}
+                    className="w-16 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-xs dark:border-zinc-700 dark:bg-zinc-950"
+                  />
+                </label>
+              </div>
+              <textarea
+                rows={3}
+                value={scriptText}
+                onChange={(e) => setScriptText(e.target.value)}
+                placeholder="Paste your voiceover script here. Wandel will split it into 9:16 mobile-friendly cues weighted across the clip duration..."
+                className="w-full resize-none rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowScriptGen(false)}
+                  className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] text-zinc-600 dark:border-zinc-700 dark:text-zinc-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGenerateFromScript}
+                  className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-emerald-500 cursor-pointer"
+                >
+                  Generate Timed Cues
+                </button>
+              </div>
+            </div>
+          )}
           {loading ? (
             <p className="py-12 text-center text-xs text-zinc-500">Loading cues...</p>
           ) : (

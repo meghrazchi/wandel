@@ -798,6 +798,18 @@ pub fn apply_post_decode_pipeline(
     if settings.dither_levels >= 2 {
         processed = apply_floyd_steinberg_dither(processed, settings.dither_levels.clamp(2, 16));
     }
+    if settings.anaglyph_px >= 2 {
+        processed = apply_anaglyph_3d(processed, settings.anaglyph_px.clamp(2, 24));
+    }
+    if settings.neon_edges > 0.01 {
+        processed = apply_neon_edges(processed, settings.neon_edges.clamp(0.0, 1.0));
+    }
+    if settings.kaleidoscope {
+        processed = apply_kaleidoscope(processed);
+    }
+    if settings.stencil_threshold >= 32 {
+        processed = apply_stencil_cutout(processed, settings.stencil_threshold.clamp(32, 224));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -2848,6 +2860,156 @@ fn apply_floyd_steinberg_dither(img: DynamicImage, levels: u8) -> DynamicImage {
     DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap())
 }
 
+fn apply_anaglyph_3d(img: DynamicImage, shift_px: u32) -> DynamicImage {
+    use rayon::prelude::*;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let src = rgba.as_raw();
+    let w_usize = w as usize;
+    let w_i32 = w as i32;
+    let shift = shift_px.clamp(2, 24) as i32;
+    let mut out = vec![0u8; src.len()];
+
+    out.par_chunks_mut(w_usize * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let row_off = y * w_usize * 4;
+            for x in 0..w_usize {
+                let xi = x as i32;
+                let rx = (xi - shift).clamp(0, w_i32 - 1) as usize;
+                let cx = (xi + shift).clamp(0, w_i32 - 1) as usize;
+                let r_idx = row_off + rx * 4;
+                let c_idx = row_off + cx * 4;
+                let orig_idx = row_off + x * 4;
+                let dst_idx = x * 4;
+                row[dst_idx] = src[r_idx];
+                row[dst_idx + 1] = src[c_idx + 1];
+                row[dst_idx + 2] = src[c_idx + 2];
+                row[dst_idx + 3] = src[orig_idx + 3];
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap_or(rgba))
+}
+
+fn apply_neon_edges(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 3 || h < 3 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let src = rgba.as_raw();
+    let w_usize = w as usize;
+    let h_i32 = h as i32;
+    let w_i32 = w as i32;
+    let s = strength.clamp(0.0, 1.0);
+    let mut out = vec![0u8; src.len()];
+
+    let luma_at = |x: i32, y: i32| -> f32 {
+        let sx = x.clamp(0, w_i32 - 1) as usize;
+        let sy = y.clamp(0, h_i32 - 1) as usize;
+        let i = (sy * w_usize + sx) * 4;
+        0.299 * f32::from(src[i]) + 0.587 * f32::from(src[i + 1]) + 0.114 * f32::from(src[i + 2])
+    };
+
+    out.par_chunks_mut(w_usize * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let yi = y as i32;
+            for x in 0..w_usize {
+                let xi = x as i32;
+                let tl = luma_at(xi - 1, yi - 1);
+                let tc = luma_at(xi, yi - 1);
+                let tr = luma_at(xi + 1, yi - 1);
+                let ml = luma_at(xi - 1, yi);
+                let mr = luma_at(xi + 1, yi);
+                let bl = luma_at(xi - 1, yi + 1);
+                let bc = luma_at(xi, yi + 1);
+                let br = luma_at(xi + 1, yi + 1);
+
+                let gx = -tl + tr - 2.0 * ml + 2.0 * mr - bl + br;
+                let gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+                let mag = ((gx * gx + gy * gy).sqrt() / 320.0).clamp(0.0, 1.0);
+
+                // Electric cyan -> magenta gradient along horizontal axis
+                let t = x as f32 / (w_usize.saturating_sub(1).max(1) as f32);
+                let neon_r = (24.0 + 226.0 * t) * mag;
+                let neon_g = (240.0 - 180.0 * t) * mag;
+                let neon_b = 255.0 * mag;
+
+                let orig_idx = (y * w_usize + x) * 4;
+                let dst_idx = x * 4;
+                let base_r = f32::from(src[orig_idx]);
+                let base_g = f32::from(src[orig_idx + 1]);
+                let base_b = f32::from(src[orig_idx + 2]);
+                // Darken base slightly as strength increases so neon outlines pop
+                let target_r = (base_r * 0.12 + neon_r).clamp(0.0, 255.0);
+                let target_g = (base_g * 0.12 + neon_g).clamp(0.0, 255.0);
+                let target_b = (base_b * 0.16 + neon_b).clamp(0.0, 255.0);
+
+                row[dst_idx] = (base_r + (target_r - base_r) * s).round().clamp(0.0, 255.0) as u8;
+                row[dst_idx + 1] =
+                    (base_g + (target_g - base_g) * s).round().clamp(0.0, 255.0) as u8;
+                row[dst_idx + 2] =
+                    (base_b + (target_b - base_b) * s).round().clamp(0.0, 255.0) as u8;
+                row[dst_idx + 3] = src[orig_idx + 3];
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap_or(rgba))
+}
+
+fn apply_kaleidoscope(img: DynamicImage) -> DynamicImage {
+    use rayon::prelude::*;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 2 || h < 2 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let src = rgba.as_raw();
+    let w_usize = w as usize;
+    let h_usize = h as usize;
+    let mut out = vec![0u8; src.len()];
+
+    out.par_chunks_mut(w_usize * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let sy = y.min(h_usize - 1 - y);
+            let row_off = sy * w_usize * 4;
+            for x in 0..w_usize {
+                let sx = x.min(w_usize - 1 - x);
+                let src_idx = row_off + sx * 4;
+                let dst_idx = x * 4;
+                row[dst_idx..dst_idx + 4].copy_from_slice(&src[src_idx..src_idx + 4]);
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap_or(rgba))
+}
+
+fn apply_stencil_cutout(img: DynamicImage, threshold: u8) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.into_rgba8();
+    let thresh = f32::from(threshold.clamp(32, 224));
+    rgba.as_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .par_iter_mut()
+        .for_each(|px| {
+            let luma =
+                0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2]);
+            let v = if luma >= thresh { 255u8 } else { 0u8 };
+            px[0] = v;
+            px[1] = v;
+            px[2] = v;
+        });
+    DynamicImage::ImageRgba8(rgba)
+}
+
 fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {
     let rgb = img.to_rgb8();
     let mut luma_bins = [0u64; 64];
@@ -3490,6 +3652,97 @@ pub fn save_subtitle_file(cues: &[SubtitleCue], dest: &Path) -> Result<usize> {
     Ok(cues.len())
 }
 
+fn wrap_text_lines(text: &str, max_chars: usize) -> String {
+    let limit = max_chars.clamp(12, 80);
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        if current.is_empty() {
+            current.push_str(word);
+        } else if current.chars().count() + 1 + word.chars().count() <= limit {
+            current.push(' ');
+            current.push_str(word);
+        } else {
+            lines.push(current);
+            current = word.to_string();
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines.join("\n")
+}
+
+/// Wraps every cue's text cleanly for portrait mobile screens (e.g. 32 chars/line).
+pub fn wrap_subtitle_cues(cues: &[SubtitleCue], max_chars_per_line: usize) -> Vec<SubtitleCue> {
+    cues.iter()
+        .map(|c| SubtitleCue {
+            start_secs: c.start_secs,
+            end_secs: c.end_secs,
+            text: wrap_text_lines(&c.text, max_chars_per_line),
+        })
+        .collect()
+}
+
+/// Generates evenly word-weighted timed subtitle cues from a plain-text voiceover script.
+/// Splits into mobile-friendly 1-2 line chunks (up to `2 * max_chars_per_line` characters per cue).
+pub fn generate_srt_from_text(
+    script: &str,
+    total_duration_secs: f64,
+    max_chars_per_line: usize,
+) -> Vec<SubtitleCue> {
+    let line_limit = max_chars_per_line.clamp(14, 60);
+    let cue_char_budget = line_limit * 2;
+    let total_dur = total_duration_secs.max(1.0);
+
+    let words: Vec<&str> = script.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+
+    let mut chunks: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for w in words {
+        let ends_sentence = w.ends_with('.') || w.ends_with('!') || w.ends_with('?');
+        if !cur.is_empty() && cur.chars().count() + 1 + w.chars().count() > cue_char_budget {
+            chunks.push(cur);
+            cur = w.to_string();
+        } else {
+            if !cur.is_empty() {
+                cur.push(' ');
+            }
+            cur.push_str(w);
+        }
+        if ends_sentence && cur.chars().count() >= line_limit / 2 {
+            chunks.push(cur);
+            cur = String::new();
+        }
+    }
+    if !cur.is_empty() {
+        chunks.push(cur);
+    }
+
+    let total_words: usize = chunks
+        .iter()
+        .map(|c| c.split_whitespace().count().max(1))
+        .sum();
+    let mut cursor = 0.0f64;
+    let mut cues = Vec::with_capacity(chunks.len());
+    for chunk in chunks {
+        let wc = chunk.split_whitespace().count().max(1);
+        let dur = (total_dur * (wc as f64 / total_words as f64)).max(0.4);
+        let start = (cursor * 100.0).round() / 100.0;
+        let end = ((cursor + dur).min(total_dur) * 100.0).round() / 100.0;
+        cues.push(SubtitleCue {
+            start_secs: start,
+            end_secs: end.max(start + 0.2),
+            text: wrap_text_lines(&chunk, line_limit),
+        });
+        cursor += dur;
+    }
+    cues
+}
+
 fn parse_sub_timestamp(raw: &str) -> Option<f64> {
     let clean = raw.split_whitespace().next()?.replace(',', ".");
     let parts: Vec<&str> = clean.split(':').collect();
@@ -3625,6 +3878,31 @@ pub fn render_subtitle_cue_png(
     size_percent: f32,
     dest_png: &Path,
 ) -> Result<()> {
+    render_subtitle_cue_png_karaoke(
+        width,
+        height,
+        text,
+        style,
+        position,
+        size_percent,
+        None,
+        "#facc15",
+        dest_png,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_subtitle_cue_png_karaoke(
+    width: u32,
+    height: u32,
+    text: &str,
+    style: crate::settings::SubtitleStyle,
+    position: crate::settings::SubtitlePosition,
+    size_percent: f32,
+    highlight_word: Option<usize>,
+    accent_hex: &str,
+    dest_png: &Path,
+) -> Result<()> {
     use crate::settings::{SubtitlePosition, SubtitleStyle};
 
     let w = width.clamp(160, 3840);
@@ -3697,13 +3975,43 @@ pub fn render_subtitle_cue_png(
         ),
     };
 
+    let clean_accent = if accent_hex.starts_with('#') && accent_hex.len() == 7 {
+        accent_hex
+    } else {
+        "#facc15"
+    };
     let mut text_els = String::new();
+    let mut word_cursor = 0usize;
     for (idx, line) in lines.iter().enumerate() {
-        let escaped = line
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;");
+        let escaped_inner = if let Some(target_w) = highlight_word {
+            let mut spans = String::new();
+            for (wi, word) in line.split_whitespace().enumerate() {
+                if wi > 0 {
+                    spans.push(' ');
+                }
+                let esc = word
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;");
+                if word_cursor == target_w {
+                    spans.push_str(&format!(
+                        r##"<tspan fill="{acc}">{w}</tspan>"##,
+                        acc = clean_accent,
+                        w = esc
+                    ));
+                } else {
+                    spans.push_str(&esc);
+                }
+                word_cursor += 1;
+            }
+            spans
+        } else {
+            line.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
         let ty = start_y + (idx as f32) * line_h + font_px * 0.88;
         if stroke_w > 0.0 {
             text_els.push_str(&format!(
@@ -3714,7 +4022,7 @@ pub fn render_subtitle_cue_png(
                 fill = fill,
                 stroke = stroke,
                 sw = stroke_w,
-                txt = escaped,
+                txt = escaped_inner,
             ));
         } else {
             text_els.push_str(&format!(
@@ -3723,7 +4031,7 @@ pub fn render_subtitle_cue_png(
                 ty = ty,
                 fs = font_px,
                 fill = fill,
-                txt = escaped,
+                txt = escaped_inner,
             ));
         }
     }
@@ -3787,6 +4095,8 @@ pub fn build_subtitle_ffconcat(
     size_percent: f32,
     offset_secs: f64,
     trim_start_secs: f64,
+    karaoke: bool,
+    accent_hex: &str,
     unique_id: u128,
 ) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
     use rayon::prelude::*;
@@ -3808,20 +4118,65 @@ pub fn build_subtitle_ffconcat(
         .save_with_format(&blank_path, image::ImageFormat::Png)
         .map_err(|e| WandelError::ImageEncode(format!("Failed to save blank sub PNG: {}", e)))?;
 
-    let cue_paths: Vec<PathBuf> = (0..cues.len())
+    // Build timed frame list (either 1 frame per cue, or 1 frame per highlighted word in karaoke mode)
+    struct SubFrame {
+        start: f64,
+        end: f64,
+        text: String,
+        highlight_word: Option<usize>,
+    }
+    let mut frames: Vec<SubFrame> = Vec::new();
+    for cue in &cues {
+        if karaoke {
+            let words: Vec<&str> = cue.text.split_whitespace().collect();
+            if words.len() > 1 {
+                let total_chars: usize = words.iter().map(|w| w.chars().count().max(1)).sum();
+                let cue_dur = (cue.end_secs - cue.start_secs).max(0.1);
+                let mut cur_t = cue.start_secs;
+                for (wi, w) in words.iter().enumerate() {
+                    let frac = w.chars().count().max(1) as f64 / total_chars as f64;
+                    let step_dur = (cue_dur * frac).max(0.05);
+                    let next_t = if wi + 1 == words.len() {
+                        cue.end_secs
+                    } else {
+                        (cur_t + step_dur).min(cue.end_secs)
+                    };
+                    frames.push(SubFrame {
+                        start: cur_t,
+                        end: next_t.max(cur_t + 0.04),
+                        text: cue.text.clone(),
+                        highlight_word: Some(wi),
+                    });
+                    cur_t = next_t;
+                }
+                continue;
+            }
+        }
+        frames.push(SubFrame {
+            start: cue.start_secs,
+            end: cue.end_secs,
+            text: cue.text.clone(),
+            highlight_word: if karaoke { Some(0) } else { None },
+        });
+    }
+
+    let cue_paths: Vec<PathBuf> = (0..frames.len())
         .map(|i| tmp_dir.join(format!("wandel_sub_cue_{}_{}_{}.png", pid, unique_id, i)))
         .collect();
 
-    cues.par_iter()
+    frames
+        .par_iter()
         .zip(cue_paths.par_iter())
-        .try_for_each(|(cue, dest)| {
-            render_subtitle_cue_png(
+        .try_for_each(|(fr, dest)| {
+            render_subtitle_cue_png_karaoke(
                 width,
                 height,
-                &cue.text,
+                &fr.text,
                 style,
                 position,
                 size_percent,
+                fr.highlight_word,
+                accent_hex,
                 dest,
             )
         })?;
@@ -3835,13 +4190,13 @@ pub fn build_subtitle_ffconcat(
 
     let mut manifest = String::from("ffconcat version 1.0\n");
     let mut cursor = 0.0f64;
-    for (cue, cue_path) in cues.iter().zip(cue_paths.iter()) {
-        if cue.start_secs > cursor + 0.01 {
-            let gap = cue.start_secs - cursor;
+    for (fr, cue_path) in frames.iter().zip(cue_paths.iter()) {
+        if fr.start > cursor + 0.01 {
+            let gap = fr.start - cursor;
             manifest.push_str(&format!("file '{}'\nduration {:.3}\n", blank_escaped, gap));
-            cursor = cue.start_secs;
+            cursor = fr.start;
         }
-        let dur = (cue.end_secs - cursor).max(0.05);
+        let dur = (fr.end - cursor).max(0.04);
         manifest.push_str(&format!(
             "file '{}'\nduration {:.3}\n",
             escape_concat(cue_path),
