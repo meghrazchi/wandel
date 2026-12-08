@@ -8,13 +8,13 @@ use wandel_core::{
     export_image_data_url, extract_color_palette, extract_pdf_images, extract_video_frames,
     find_duplicate_images, generate_icon_pack, generate_responsive_set, inspect_detailed_metadata,
     inspect_paths, merge_audio, merge_images_to_pdf, merge_pdfs, merge_videos, number_pdf_pages,
-    probe_hardware, reorder_pdf_pages, rotate_pdf_pages, run_batch, save_qr_code,
-    scrub_pdf_metadata, split_image_grid, split_media_segments, split_pdf, stamp_pdf_text,
-    AspectCrop, AudioFormat, ComparisonOptions, ContactSheetOptions, ConversionSettings,
-    FrameGradient, HardwareCapabilities, ImageFilterPreset, ImageFormat, ImageSettings, JobItem,
-    MediaKind, OutputSettings, PdfPageFit, Preset, ProgressEvent, ResizeMode,
-    TextWatermarkSettings, VideoAspectReframe, VideoFormat, VideoPlaybackMode, VideoSettings,
-    VideoTarget, WatermarkPosition,
+    probe_hardware, reorder_pdf_pages, rotate_pdf_pages, run_batch, scrub_pdf_metadata,
+    split_image_grid, split_media_segments, split_pdf, stamp_pdf_text, AspectCrop, AudioFormat,
+    ComparisonOptions, ContactSheetOptions, ConversionSettings, FrameGradient,
+    HardwareCapabilities, ImageFilterPreset, ImageFormat, ImageSettings, JobItem, MediaKind,
+    OutputSettings, PdfPageFit, Preset, ProgressEvent, ResizeMode, TextWatermarkSettings,
+    VideoAspectReframe, VideoFormat, VideoPlaybackMode, VideoSettings, VideoTarget,
+    WatermarkPosition,
 };
 
 /// Shared read-only server context initialized once at startup (avoids per-call FFmpeg probing).
@@ -2171,13 +2171,118 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 return ToolCallOutcome::err("'content' is required for qr");
             };
             let Some(out) = str_arg(args, "output").map(PathBuf::from) else {
-                return ToolCallOutcome::err("'output' file (.svg or .png) is required");
+                return ToolCallOutcome::err(
+                    "'output' file (.svg, .png, .webp, .jpg, or .pdf) is required",
+                );
             };
-            let dark = str_arg(args, "darkHex").unwrap_or("#000000");
-            let light = str_arg(args, "lightHex").unwrap_or("#ffffff");
-            let size = args.get("sizePx").and_then(|v| v.as_u64()).unwrap_or(512) as u32;
-            save_qr_code(content, dark, light, size, &out)
+            let logo_path = match str_arg(args, "logoPath") {
+                Some(lp) => {
+                    let p = PathBuf::from(lp);
+                    if let Err(e) = ctx.validate_path(&p) {
+                        return ToolCallOutcome::err(e);
+                    }
+                    Some(p)
+                }
+                None => None,
+            };
+            let opts = wandel_core::QrOptions {
+                dark_hex: str_arg(args, "darkHex").unwrap_or("#111827").to_string(),
+                light_hex: str_arg(args, "lightHex").unwrap_or("#ffffff").to_string(),
+                gradient_hex: str_arg(args, "gradientHex").map(String::from),
+                eye_hex: str_arg(args, "eyeHex").map(String::from),
+                transparent_bg: args
+                    .get("transparentBg")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                module_style: match str_arg(args, "qrStyle").unwrap_or("square") {
+                    "rounded" => wandel_core::QrModuleStyle::Rounded,
+                    "dots" => wandel_core::QrModuleStyle::Dots,
+                    "diamond" => wandel_core::QrModuleStyle::Diamond,
+                    _ => wandel_core::QrModuleStyle::Square,
+                },
+                eye_style: match str_arg(args, "qrEyeStyle").unwrap_or("square") {
+                    "rounded" => wandel_core::QrEyeStyle::Rounded,
+                    "circle" => wandel_core::QrEyeStyle::Circle,
+                    _ => wandel_core::QrEyeStyle::Square,
+                },
+                ec_level: match str_arg(args, "qrEcLevel").unwrap_or("medium") {
+                    "low" => wandel_core::QrErrorCorrection::Low,
+                    "quartile" => wandel_core::QrErrorCorrection::Quartile,
+                    "high" => wandel_core::QrErrorCorrection::High,
+                    _ => wandel_core::QrErrorCorrection::Medium,
+                },
+                logo_path,
+                logo_scale_percent: args
+                    .get("logoScalePercent")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(20.0) as f32,
+                frame_label: str_arg(args, "frameLabel").map(String::from),
+                ..Default::default()
+            };
+            let size = args.get("sizePx").and_then(|v| v.as_u64()).unwrap_or(1024) as u32;
+            wandel_core::save_styled_qr(content, &opts, size, &out)
                 .map(|bytes| json!({ "output": out, "bytes": bytes }))
+                .map_err(|e| e.to_string())
+        }
+        "qr_scan" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' image path is required for qr_scan");
+            };
+            wandel_core::decode_qr_codes(&input)
+                .map(|codes| json!({ "input": input, "count": codes.len(), "codes": codes }))
+                .map_err(|e| e.to_string())
+        }
+        "qr_batch" => {
+            let Some(out_dir) = str_arg(args, "output").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'output' directory is required for qr_batch");
+            };
+            let Some(arr) = args.get("entries").and_then(|v| v.as_array()) else {
+                return ToolCallOutcome::err(
+                    "'entries' array of {label, content} is required for qr_batch",
+                );
+            };
+            let entries: Vec<(String, String)> = arr
+                .iter()
+                .enumerate()
+                .filter_map(|(i, item)| {
+                    let content = item.get("content").and_then(|v| v.as_str())?;
+                    let label = item
+                        .get("label")
+                        .and_then(|v| v.as_str())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("qr_{:03}", i + 1));
+                    Some((label, content.to_string()))
+                })
+                .collect();
+            let opts = wandel_core::QrOptions {
+                dark_hex: str_arg(args, "darkHex").unwrap_or("#111827").to_string(),
+                light_hex: str_arg(args, "lightHex").unwrap_or("#ffffff").to_string(),
+                gradient_hex: str_arg(args, "gradientHex").map(String::from),
+                eye_hex: str_arg(args, "eyeHex").map(String::from),
+                transparent_bg: args
+                    .get("transparentBg")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                module_style: match str_arg(args, "qrStyle").unwrap_or("square") {
+                    "rounded" => wandel_core::QrModuleStyle::Rounded,
+                    "dots" => wandel_core::QrModuleStyle::Dots,
+                    "diamond" => wandel_core::QrModuleStyle::Diamond,
+                    _ => wandel_core::QrModuleStyle::Square,
+                },
+                eye_style: match str_arg(args, "qrEyeStyle").unwrap_or("square") {
+                    "rounded" => wandel_core::QrEyeStyle::Rounded,
+                    "circle" => wandel_core::QrEyeStyle::Circle,
+                    _ => wandel_core::QrEyeStyle::Square,
+                },
+                frame_label: str_arg(args, "frameLabel").map(String::from),
+                ..Default::default()
+            };
+            let size = args.get("sizePx").and_then(|v| v.as_u64()).unwrap_or(1024) as u32;
+            let fmt = str_arg(args, "format").unwrap_or("png");
+            wandel_core::generate_qr_batch(&entries, &opts, size, fmt, &out_dir)
+                .map(
+                    |files| json!({ "outputDir": out_dir, "count": files.len(), "outputs": files }),
+                )
                 .map_err(|e| e.to_string())
         }
         "data_url" => {

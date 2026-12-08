@@ -68,6 +68,103 @@ pub enum FrameGradient {
 /// Subtitle vertical placement preset for burned-in video captions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum QrModuleStyle {
+    #[default]
+    Square,
+    Rounded,
+    Dots,
+    Diamond,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QrEyeStyle {
+    #[default]
+    Square,
+    Rounded,
+    Circle,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QrErrorCorrection {
+    Low,
+    #[default]
+    Medium,
+    Quartile,
+    High,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrOptions {
+    #[serde(default = "default_qr_dark")]
+    pub dark_hex: String,
+    #[serde(default = "default_qr_light")]
+    pub light_hex: String,
+    #[serde(default)]
+    pub gradient_hex: Option<String>,
+    #[serde(default)]
+    pub eye_hex: Option<String>,
+    #[serde(default)]
+    pub transparent_bg: bool,
+    #[serde(default)]
+    pub module_style: QrModuleStyle,
+    #[serde(default)]
+    pub eye_style: QrEyeStyle,
+    #[serde(default)]
+    pub ec_level: QrErrorCorrection,
+    #[serde(default = "default_qr_margin")]
+    pub margin_modules: u8,
+    #[serde(default)]
+    pub logo_path: Option<PathBuf>,
+    #[serde(default = "default_qr_logo_scale")]
+    pub logo_scale_percent: f32,
+    #[serde(default)]
+    pub frame_label: Option<String>,
+}
+
+fn default_qr_dark() -> String {
+    "#111827".into()
+}
+fn default_qr_light() -> String {
+    "#ffffff".into()
+}
+fn default_qr_margin() -> u8 {
+    3
+}
+fn default_qr_logo_scale() -> f32 {
+    20.0
+}
+
+impl Default for QrOptions {
+    fn default() -> Self {
+        Self {
+            dark_hex: default_qr_dark(),
+            light_hex: default_qr_light(),
+            gradient_hex: None,
+            eye_hex: None,
+            transparent_bg: false,
+            module_style: QrModuleStyle::Square,
+            eye_style: QrEyeStyle::Square,
+            ec_level: QrErrorCorrection::Medium,
+            margin_modules: default_qr_margin(),
+            logo_path: None,
+            logo_scale_percent: default_qr_logo_scale(),
+            frame_label: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecodedQr {
+    pub content: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SubtitlePosition {
     /// ~70% down from top: sits safely above Instagram Reels & TikTok bottom UI buttons
     #[default]

@@ -5155,6 +5155,565 @@ pub fn save_qr_code(
     Ok(std::fs::metadata(output)?.len())
 }
 
+fn sanitize_qr_hex(raw: &str, fallback: &str) -> String {
+    let s = raw.trim();
+    if s.starts_with('#')
+        && (s.len() == 7 || s.len() == 4)
+        && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+    {
+        s.to_string()
+    } else {
+        fallback.to_string()
+    }
+}
+
+fn load_qr_logo_data_uri(logo_path: &Path) -> Result<String> {
+    use base64::Engine as _;
+    let is_svg = logo_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+
+    let rgba = if is_svg {
+        let svg_bytes = std::fs::read(logo_path)?;
+        let opt = resvg::usvg::Options {
+            fontdb: cached_fontdb(),
+            ..Default::default()
+        };
+        let tree = resvg::usvg::Tree::from_data(&svg_bytes, &opt)
+            .map_err(|e| WandelError::ImageDecode(format!("QR logo SVG error: {}", e)))?;
+        let dim = 256u32;
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(dim, dim)
+            .ok_or_else(|| WandelError::ImageEncode("Failed to allocate logo pixmap".into()))?;
+        let sx = dim as f32 / tree.size().width().max(1.0);
+        let sy = dim as f32 / tree.size().height().max(1.0);
+        let scale = sx.min(sy);
+        let ox = (dim as f32 - tree.size().width() * scale) * 0.5;
+        let oy = (dim as f32 - tree.size().height() * scale) * 0.5;
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::from_scale(scale, scale).post_translate(ox, oy),
+            &mut pixmap.as_mut(),
+        );
+        image::RgbaImage::from_raw(dim, dim, pixmap.take())
+            .ok_or_else(|| WandelError::ImageEncode("Invalid logo RGBA buffer".into()))?
+    } else {
+        let loaded = image::open(logo_path)
+            .map_err(|e| WandelError::ImageDecode(format!("QR logo open error: {}", e)))?;
+        loaded.thumbnail(256, 256).to_rgba8()
+    };
+
+    let mut png_bytes = Vec::new();
+    DynamicImage::ImageRgba8(rgba)
+        .write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
+        .map_err(|e| WandelError::ImageEncode(format!("QR logo PNG encode error: {}", e)))?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png_bytes)
+    ))
+}
+
+/// Generates a Pro Studio styled vector QR code SVG supporting custom module shapes,
+/// corner finder eye styles, linear gradients, transparent backgrounds, center brand logo
+/// embedding (with automatic High error correction), and optional Scan-Me CTA frame banners.
+pub fn generate_styled_qr_svg(content: &str, opts: &crate::settings::QrOptions) -> Result<String> {
+    use crate::settings::{QrErrorCorrection, QrEyeStyle, QrModuleStyle};
+    use qrcode::{Color, EcLevel, QrCode};
+
+    if content.trim().is_empty() {
+        return Err(WandelError::InvalidSettings(
+            "QR code content cannot be empty".into(),
+        ));
+    }
+
+    let has_logo = opts.logo_path.as_ref().is_some_and(|p| p.is_file());
+    let ec = if has_logo {
+        EcLevel::H
+    } else {
+        match opts.ec_level {
+            QrErrorCorrection::Low => EcLevel::L,
+            QrErrorCorrection::Medium => EcLevel::M,
+            QrErrorCorrection::Quartile => EcLevel::Q,
+            QrErrorCorrection::High => EcLevel::H,
+        }
+    };
+
+    let code = QrCode::with_error_correction_level(content.as_bytes(), ec)
+        .map_err(|e| WandelError::ImageEncode(format!("QR code encode error: {}", e)))?;
+    let n = code.width();
+    let colors = code.to_colors();
+
+    let margin = usize::from(opts.margin_modules.clamp(1, 8));
+    let dark = sanitize_qr_hex(&opts.dark_hex, "#111827");
+    let light = sanitize_qr_hex(&opts.light_hex, "#ffffff");
+    let grad = opts
+        .gradient_hex
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| sanitize_qr_hex(s, &dark));
+    let eye_color = opts
+        .eye_hex
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| sanitize_qr_hex(s, &dark));
+
+    let total_w = (n + margin * 2) as f32;
+    let frame_label = opts
+        .frame_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let banner_h = if frame_label.is_some() {
+        (total_w * 0.16).clamp(4.5, 9.0)
+    } else {
+        0.0
+    };
+    let total_h = total_w + banner_h;
+
+    let module_fill = if grad.is_some() {
+        "url(#wandel_qrg)"
+    } else {
+        dark.as_str()
+    };
+    let eye_fill = eye_color.as_deref().unwrap_or(module_fill);
+
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw:.2} {vh:.2}" width="512" height="{ph}" shape-rendering="geometricPrecision">"##,
+        vw = total_w,
+        vh = total_h,
+        ph = ((512.0 * (total_h / total_w)).round() as u32),
+    );
+
+    if let Some(ref ghex) = grad {
+        svg.push_str(&format!(
+            r##"<defs><linearGradient id="wandel_qrg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="{vw:.2}" y2="{vw:.2}"><stop offset="0%" stop-color="{d}"/><stop offset="100%" stop-color="{g}"/></linearGradient></defs>"##,
+            vw = total_w,
+            d = dark,
+            g = ghex
+        ));
+    }
+
+    if !opts.transparent_bg {
+        svg.push_str(&format!(
+            r##"<rect x="0" y="0" width="{vw:.2}" height="{vh:.2}" fill="{bg}"/>"##,
+            vw = total_w,
+            vh = total_h,
+            bg = light
+        ));
+    }
+
+    // Compute logo center exclusion box (in QR matrix coordinates)
+    let logo_box = if has_logo {
+        let frac = opts.logo_scale_percent.clamp(10.0, 28.0) / 100.0;
+        let logo_mods = (n as f32 * frac).max(3.0);
+        let pad = 0.65f32;
+        let half = (logo_mods * 0.5) + pad;
+        let center = n as f32 * 0.5;
+        Some((center - half, center + half, logo_mods))
+    } else {
+        None
+    };
+
+    let is_finder =
+        |x: usize, y: usize| -> bool { ((x < 7 || x + 7 >= n) && y < 7) || (x < 7 && y + 7 >= n) };
+
+    // Draw data modules
+    svg.push_str(&format!(r##"<g fill="{f}">"##, f = module_fill));
+    for y in 0..n {
+        for x in 0..n {
+            if is_finder(x, y) || colors[y * n + x] != Color::Dark {
+                continue;
+            }
+            if let Some((min_c, max_c, _)) = logo_box {
+                let fx = x as f32 + 0.5;
+                let fy = y as f32 + 0.5;
+                if fx >= min_c && fx <= max_c && fy >= min_c && fy <= max_c {
+                    continue;
+                }
+            }
+            let px = (x + margin) as f32;
+            let py = (y + margin) as f32;
+            match opts.module_style {
+                QrModuleStyle::Square => {
+                    svg.push_str(&format!(
+                        r##"<rect x="{x:.2}" y="{y:.2}" width="1.03" height="1.03"/>"##,
+                        x = px,
+                        y = py
+                    ));
+                }
+                QrModuleStyle::Rounded => {
+                    svg.push_str(&format!(
+                        r##"<rect x="{x:.2}" y="{y:.2}" width="0.96" height="0.96" rx="0.22" ry="0.22"/>"##,
+                        x = px + 0.02,
+                        y = py + 0.02
+                    ));
+                }
+                QrModuleStyle::Dots => {
+                    svg.push_str(&format!(
+                        r##"<circle cx="{cx:.2}" cy="{cy:.2}" r="0.44"/>"##,
+                        cx = px + 0.5,
+                        cy = py + 0.5
+                    ));
+                }
+                QrModuleStyle::Diamond => {
+                    svg.push_str(&format!(
+                        r##"<polygon points="{cx:.2},{t:.2} {r:.2},{cy:.2} {cx:.2},{b:.2} {l:.2},{cy:.2}"/>"##,
+                        cx = px + 0.5,
+                        cy = py + 0.5,
+                        t = py + 0.04,
+                        r = px + 0.96,
+                        b = py + 0.96,
+                        l = px + 0.04
+                    ));
+                }
+            }
+        }
+    }
+    svg.push_str("</g>");
+
+    // Draw 3 corner finder eyes
+    let eye_origins = [
+        (margin, margin),
+        (margin + n - 7, margin),
+        (margin, margin + n - 7),
+    ];
+    svg.push_str(&format!(r##"<g fill="{ef}">"##, ef = eye_fill));
+    for (ex, ey) in eye_origins {
+        let x = ex as f32;
+        let y = ey as f32;
+        match opts.eye_style {
+            QrEyeStyle::Square => {
+                svg.push_str(&format!(
+                    r##"<path fill-rule="evenodd" d="M{x:.2} {y:.2}h7v7h-7zM{ix:.2} {iy:.2}h5v5h-5z"/><rect x="{dx:.2}" y="{dy:.2}" width="3" height="3"/>"##,
+                    x = x,
+                    y = y,
+                    ix = x + 1.0,
+                    iy = y + 1.0,
+                    dx = x + 2.0,
+                    dy = y + 2.0
+                ));
+            }
+            QrEyeStyle::Rounded => {
+                svg.push_str(&format!(
+                    r##"<rect x="{x:.2}" y="{y:.2}" width="6" height="6" rx="0.55" ry="0.55" fill="none" stroke="{ef}" stroke-width="1"/><rect x="{dx:.2}" y="{dy:.2}" width="3" height="3" rx="0.65" ry="0.65"/>"##,
+                    x = x + 0.5,
+                    y = y + 0.5,
+                    ef = eye_fill,
+                    dx = x + 2.0,
+                    dy = y + 2.0
+                ));
+            }
+            QrEyeStyle::Circle => {
+                svg.push_str(&format!(
+                    r##"<circle cx="{cx:.2}" cy="{cy:.2}" r="3.0" fill="none" stroke="{ef}" stroke-width="1"/><circle cx="{cx:.2}" cy="{cy:.2}" r="1.5"/>"##,
+                    cx = x + 3.5,
+                    cy = y + 3.5,
+                    ef = eye_fill
+                ));
+            }
+        }
+    }
+    svg.push_str("</g>");
+
+    // Center logo badge + embedded logo image
+    if let (Some(logo_path), Some((_, _, logo_mods))) = (opts.logo_path.as_deref(), logo_box) {
+        if logo_path.is_file() {
+            let data_uri = load_qr_logo_data_uri(logo_path)?;
+            let badge_pad = 0.55f32;
+            let badge_size = logo_mods + badge_pad * 2.0;
+            let bx = (total_w - badge_size) * 0.5;
+            let by = (total_w - badge_size) * 0.5;
+            let lx = (total_w - logo_mods) * 0.5;
+            let ly = (total_w - logo_mods) * 0.5;
+            let badge_bg = if opts.transparent_bg {
+                "#ffffff"
+            } else {
+                light.as_str()
+            };
+            svg.push_str(&format!(
+                r##"<rect x="{bx:.2}" y="{by:.2}" width="{bs:.2}" height="{bs:.2}" rx="{r:.2}" ry="{r:.2}" fill="{bg}"/><image x="{lx:.2}" y="{ly:.2}" width="{ls:.2}" height="{ls:.2}" href="{uri}" preserveAspectRatio="xMidYMid meet"/>"##,
+                bx = bx,
+                by = by,
+                bs = badge_size,
+                r = (badge_size * 0.22).min(2.0),
+                bg = badge_bg,
+                lx = lx,
+                ly = ly,
+                ls = logo_mods,
+                uri = data_uri
+            ));
+        }
+    }
+
+    // Optional bottom Scan-Me CTA frame banner
+    if let Some(label) = frame_label {
+        let escaped = label
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;");
+        let pad_x = (margin as f32).max(1.5);
+        let pill_w = (total_w - pad_x * 2.0).max(8.0);
+        let pill_h = (banner_h * 0.72).max(3.0);
+        let pill_y = total_w + (banner_h - pill_h) * 0.35;
+        let font_sz = (pill_h * 0.52).clamp(1.6, 3.8);
+        let text_fill = if opts.transparent_bg {
+            "#ffffff"
+        } else {
+            light.as_str()
+        };
+        svg.push_str(&format!(
+            r##"<rect x="{px:.2}" y="{py:.2}" width="{pw:.2}" height="{ph:.2}" rx="{r:.2}" ry="{r:.2}" fill="{f}"/><text x="{cx:.2}" y="{cy:.2}" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="{fs:.2}" letter-spacing="0.12" fill="{tf}">{txt}</text>"##,
+            px = pad_x,
+            py = pill_y,
+            pw = pill_w,
+            ph = pill_h,
+            r = pill_h * 0.35,
+            f = module_fill,
+            cx = total_w * 0.5,
+            cy = pill_y + pill_h * 0.68,
+            fs = font_sz,
+            tf = text_fill,
+            txt = escaped
+        ));
+    }
+
+    svg.push_str("</svg>");
+    Ok(svg)
+}
+
+/// Saves a styled QR code to `.svg`, `.png`, `.webp`, `.jpg`, or `.pdf`.
+pub fn save_styled_qr(
+    content: &str,
+    opts: &crate::settings::QrOptions,
+    size_px: u32,
+    output: &Path,
+) -> Result<u64> {
+    let svg = generate_styled_qr_svg(content, opts)?;
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let ext = output
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+
+    if ext == "svg" {
+        std::fs::write(output, svg.as_bytes())?;
+        return Ok(svg.len() as u64);
+    }
+
+    let parse_opt = resvg::usvg::Options {
+        fontdb: cached_fontdb(),
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(&svg, &parse_opt)
+        .map_err(|e| WandelError::ImageEncode(format!("Styled QR SVG raster error: {}", e)))?;
+    let dim_w = size_px.clamp(128, 4096);
+    let aspect = tree.size().height() / tree.size().width().max(1.0);
+    let dim_h = ((dim_w as f32) * aspect).round().max(128.0) as u32;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(dim_w, dim_h)
+        .ok_or_else(|| WandelError::ImageEncode("Failed to allocate styled QR pixmap".into()))?;
+    let sx = dim_w as f32 / tree.size().width().max(1.0);
+    let sy = dim_h as f32 / tree.size().height().max(1.0);
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(sx, sy),
+        &mut pixmap.as_mut(),
+    );
+
+    // Un-premultiply RGBA cleanly
+    let mut rgba = vec![0u8; (dim_w as usize) * (dim_h as usize) * 4];
+    for (dst, src) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pixmap.data().as_chunks::<4>().0.iter())
+    {
+        let a = src[3];
+        if a == 0 {
+            continue;
+        }
+        let af = f32::from(a) / 255.0;
+        dst[0] = (f32::from(src[0]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[1] = (f32::from(src[1]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[2] = (f32::from(src[2]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[3] = a;
+    }
+
+    let img = image::RgbaImage::from_raw(dim_w, dim_h, rgba)
+        .ok_or_else(|| WandelError::ImageEncode("Invalid styled QR RGBA buffer".into()))?;
+    let dyn_img = DynamicImage::ImageRgba8(img);
+
+    match ext.as_str() {
+        "webp" => {
+            let rgba_buf = dyn_img.to_rgba8();
+            let encoder = webp::Encoder::from_rgba(rgba_buf.as_raw(), dim_w, dim_h);
+            let mem = encoder.encode_lossless();
+            std::fs::write(output, &*mem)?;
+        }
+        "jpg" | "jpeg" => {
+            let rgb = flatten_alpha_to_rgb(&dyn_img, Some("#ffffff"));
+            let mut jpeg_bytes = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, 95);
+            enc.set_progressive(false);
+            enc.encode(
+                rgb.as_raw(),
+                dim_w as u16,
+                dim_h as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .map_err(|e| WandelError::ImageEncode(format!("QR JPEG encode error: {}", e)))?;
+            std::fs::write(output, jpeg_bytes)?;
+        }
+        "pdf" => {
+            let tmp_png = std::env::temp_dir().join(format!(
+                "wandel_qr_pdf_{}_{}.png",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            ));
+            dyn_img
+                .save_with_format(&tmp_png, image::ImageFormat::Png)
+                .map_err(|e| WandelError::ImageEncode(format!("QR PDF temp PNG error: {}", e)))?;
+            let res = crate::pdf_engine::merge_images_to_pdf(
+                std::slice::from_ref(&tmp_png),
+                output,
+                &crate::settings::ImageSettings::default(),
+                crate::settings::PdfPageFit::FitToImage,
+                None,
+            );
+            let _ = std::fs::remove_file(&tmp_png);
+            res?;
+        }
+        _ => {
+            dyn_img
+                .save_with_format(output, image::ImageFormat::Png)
+                .map_err(|e| WandelError::ImageEncode(format!("QR PNG save error: {}", e)))?;
+        }
+    }
+
+    Ok(std::fs::metadata(output)?.len())
+}
+
+fn classify_qr_payload(content: &str) -> String {
+    let trimmed = content.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        "url".into()
+    } else if lower.starts_with("wifi:") {
+        "wifi".into()
+    } else if lower.starts_with("begin:vcard") {
+        "vcard".into()
+    } else if lower.starts_with("mailto:") {
+        "email".into()
+    } else if lower.starts_with("tel:") {
+        "phone".into()
+    } else if lower.starts_with("smsto:") || lower.starts_with("sms:") {
+        "sms".into()
+    } else if lower.starts_with("begin:vevent") {
+        "calendar".into()
+    } else {
+        "text".into()
+    }
+}
+
+/// Decodes all QR codes found inside an image file (PNG/JPG/WebP/BMP/TIFF) offline in pure Rust.
+pub fn decode_qr_codes(input: &Path) -> Result<Vec<crate::settings::DecodedQr>> {
+    let loaded = image::open(input).map_err(|e| {
+        WandelError::ImageDecode(format!("Failed to open image for QR scan: {}", e))
+    })?;
+    // Flatten transparent backgrounds onto white before luma conversion so transparent QR PNGs scan reliably
+    let rgb = flatten_alpha_to_rgb(&loaded, Some("#ffffff"));
+    let luma = DynamicImage::ImageRgb8(rgb.clone()).to_luma8();
+
+    let run_scan = |gray: image::GrayImage| -> Vec<crate::settings::DecodedQr> {
+        let mut prepared = rqrr::PreparedImage::prepare(gray);
+        let grids = prepared.detect_grids();
+        let mut out = Vec::new();
+        for grid in grids {
+            if let Ok((_meta, content)) = grid.decode() {
+                let kind = classify_qr_payload(&content);
+                out.push(crate::settings::DecodedQr { content, kind });
+            }
+        }
+        out
+    };
+
+    let results = run_scan(luma);
+    if !results.is_empty() {
+        return Ok(results);
+    }
+
+    // Fallback pass: high-contrast min-channel luma for colored/gradient QR codes
+    let min_gray = image::GrayImage::from_fn(rgb.width(), rgb.height(), |x, y| {
+        let p = rgb.get_pixel(x, y).0;
+        let m = p[0].min(p[1]).min(p[2]);
+        image::Luma([if m < 190 { 0 } else { 255 }])
+    });
+    Ok(run_scan(min_gray))
+}
+
+/// Generates a batch of styled QR codes in parallel from `(label, content)` pairs.
+pub fn generate_qr_batch(
+    entries: &[(String, String)],
+    opts: &crate::settings::QrOptions,
+    size_px: u32,
+    format: &str,
+    output_dir: &Path,
+) -> Result<Vec<PathBuf>> {
+    use rayon::prelude::*;
+
+    if entries.is_empty() {
+        return Err(WandelError::InvalidSettings(
+            "QR batch entries cannot be empty".into(),
+        ));
+    }
+    std::fs::create_dir_all(output_dir)?;
+    let ext = match format.trim().to_ascii_lowercase().as_str() {
+        "svg" => "svg",
+        "webp" => "webp",
+        "jpg" | "jpeg" => "jpg",
+        "pdf" => "pdf",
+        _ => "png",
+    };
+
+    entries
+        .par_iter()
+        .enumerate()
+        .map(|(idx, (label, content))| {
+            let safe_name: String = label
+                .trim()
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let stem = if safe_name.is_empty() {
+                format!("qr_{:03}", idx + 1)
+            } else {
+                safe_name
+            };
+            let dest = output_dir.join(format!("{}.{}", stem, ext));
+            save_styled_qr(content, opts, size_px, &dest)?;
+            Ok(dest)
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataUrlExport {

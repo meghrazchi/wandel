@@ -1388,6 +1388,68 @@ pub async fn add_pdf_cover_page(
 }
 
 #[tauri::command]
+pub async fn generate_styled_qr_svg(
+    content: String,
+    options: wandel_core::QrOptions,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::generate_styled_qr_svg(&content, &options)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_styled_qr(
+    content: String,
+    options: wandel_core::QrOptions,
+    size_px: u32,
+    output_path: String,
+) -> Result<u64, String> {
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::save_styled_qr(&content, &options, size_px, &out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn decode_qr_codes(path: String) -> Result<Vec<wandel_core::DecodedQr>, String> {
+    let input = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::decode_qr_codes(&input))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn generate_qr_batch(
+    entries: Vec<(String, String)>,
+    options: wandel_core::QrOptions,
+    size_px: u32,
+    format: String,
+    output_dir: String,
+) -> Result<Vec<String>, String> {
+    let out_dir = PathBuf::from(output_dir);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::generate_qr_batch(&entries, &options, size_px, &format, &out_dir).map(
+            |files| {
+                files
+                    .into_iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect()
+            },
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn stitch_images(
     paths: Vec<String>,
     output_path: String,

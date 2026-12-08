@@ -14,14 +14,15 @@ pub use error::{Result, WandelError};
 pub use formats::{AudioFormat, FileMetadata, ImageFormat, MediaKind, VideoFormat, VideoTarget};
 pub use image_engine::{
     create_animated_gif, create_comparison_image, create_contact_sheet, create_pixel_diff,
-    create_sprite_sheet, export_image_data_url, extract_color_palette, extract_gif_frames,
-    find_duplicate_images, format_srt, format_vtt, generate_filter_previews, generate_icon_pack,
-    generate_image_preview, generate_lqip, generate_qr_svg, generate_responsive_set,
-    generate_social_kit, generate_srt_from_text, parse_subtitle_file, render_subtitle_cue_png,
-    render_text_watermark_png, render_video_caption_png, save_qr_code, save_subtitle_file,
-    split_image_grid, stitch_images, wrap_subtitle_cues, ColorSwatch, ComparisonOptions,
-    DataUrlExport, DuplicateGroup, FilterPreviewThumb, ImagePreview, PixelDiffResult,
-    ResponsiveSetResult, SpriteSheetResult, SubtitleCue,
+    create_sprite_sheet, decode_qr_codes, export_image_data_url, extract_color_palette,
+    extract_gif_frames, find_duplicate_images, format_srt, format_vtt, generate_filter_previews,
+    generate_icon_pack, generate_image_preview, generate_lqip, generate_qr_batch, generate_qr_svg,
+    generate_responsive_set, generate_social_kit, generate_srt_from_text, generate_styled_qr_svg,
+    parse_subtitle_file, render_subtitle_cue_png, render_text_watermark_png,
+    render_video_caption_png, save_qr_code, save_styled_qr, save_subtitle_file, split_image_grid,
+    stitch_images, wrap_subtitle_cues, ColorSwatch, ComparisonOptions, DataUrlExport,
+    DuplicateGroup, FilterPreviewThumb, ImagePreview, PixelDiffResult, ResponsiveSetResult,
+    SpriteSheetResult, SubtitleCue,
 };
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{
@@ -38,10 +39,11 @@ pub use pdf_engine::{
 };
 pub use scheduler::{bundle_files_to_zip, run_batch, JobItem, ProgressEvent};
 pub use settings::{
-    AspectCrop, AudioEqPreset, ContactSheetOptions, ConversionSettings, FrameGradient, FrameStyle,
-    ImageFilterPreset, ImageSettings, NormalizedCrop, OutputSettings, PdfPageFit, PdfSettings,
-    Preset, ResizeMode, SubtitlePosition, SubtitleStyle, TextWatermarkSettings, VideoAspectReframe,
-    VideoColorFilter, VideoPlaybackMode, VideoSettings, WatermarkPosition, WatermarkSettings,
+    AspectCrop, AudioEqPreset, ContactSheetOptions, ConversionSettings, DecodedQr, FrameGradient,
+    FrameStyle, ImageFilterPreset, ImageSettings, NormalizedCrop, OutputSettings, PdfPageFit,
+    PdfSettings, Preset, QrErrorCorrection, QrEyeStyle, QrModuleStyle, QrOptions, ResizeMode,
+    SubtitlePosition, SubtitleStyle, TextWatermarkSettings, VideoAspectReframe, VideoColorFilter,
+    VideoPlaybackMode, VideoSettings, WatermarkPosition, WatermarkSettings,
 };
 pub use video_engine::{
     create_audio_waveform, create_podcast_video, create_slideshow_video, create_video_storyboard,

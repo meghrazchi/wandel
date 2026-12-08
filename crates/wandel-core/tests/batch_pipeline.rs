@@ -5304,3 +5304,79 @@ fn v60_karaoke_subs_progress_bar_kaleidoscope_stencil_and_pdf_cover() {
     assert!(out_bytes > 1000);
     assert!(out_mp4.exists());
 }
+
+#[test]
+fn v61_qr_studio_styled_logo_scan_and_batch() {
+    use image::Rgb;
+    use wandel_core::{
+        decode_qr_codes, generate_qr_batch, generate_styled_qr_svg, save_styled_qr,
+        QrErrorCorrection, QrEyeStyle, QrModuleStyle, QrOptions,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // Create a small brand logo PNG
+    let logo_path = dir.path().join("logo.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(64, 64, Rgb([79, 70, 229])))
+        .save(&logo_path)
+        .unwrap();
+
+    // 1. Generate styled SVG with rounded dots, gradient, eye accent, center logo, and CTA frame
+    let opts = QrOptions {
+        dark_hex: "#4f46e5".into(),
+        light_hex: "#ffffff".into(),
+        gradient_hex: Some("#ec4899".into()),
+        eye_hex: Some("#111827".into()),
+        transparent_bg: false,
+        module_style: QrModuleStyle::Rounded,
+        eye_style: QrEyeStyle::Rounded,
+        ec_level: QrErrorCorrection::Medium,
+        margin_modules: 3,
+        logo_path: Some(logo_path),
+        logo_scale_percent: 18.0,
+        frame_label: Some("SCAN ME".into()),
+    };
+    let payload = "https://github.com/meghrazchi/wandel";
+    let svg = generate_styled_qr_svg(payload, &opts).unwrap();
+    assert!(svg.contains("<linearGradient"));
+    assert!(svg.contains("data:image/png;base64,"));
+    assert!(svg.contains("SCAN ME"));
+
+    // 2. Save as PNG, WebP, and PDF, then round-trip decode the styled PNG with rqrr!
+    let qr_png = dir.path().join("styled_qr.png");
+    let qr_webp = dir.path().join("styled_qr.webp");
+    let qr_pdf = dir.path().join("styled_qr.pdf");
+    assert!(save_styled_qr(payload, &opts, 512, &qr_png).unwrap() > 1000);
+    assert!(save_styled_qr(payload, &opts, 512, &qr_webp).unwrap() > 1000);
+    assert!(save_styled_qr(payload, &opts, 512, &qr_pdf).unwrap() > 1000);
+
+    let decoded = decode_qr_codes(&qr_png).unwrap();
+    assert_eq!(
+        decoded.len(),
+        1,
+        "Styled QR with rounded modules + gradient + logo + CTA frame must decode cleanly"
+    );
+    assert_eq!(decoded[0].content, payload);
+    assert_eq!(decoded[0].kind, "url");
+
+    // 3. Verify Wi-Fi payload classification on scan
+    let wifi_png = dir.path().join("wifi_qr.png");
+    let wifi_payload = "WIFI:T:WPA;S:StudioGuest;P:secret123;H:false;;";
+    save_styled_qr(wifi_payload, &QrOptions::default(), 512, &wifi_png).unwrap();
+    let wifi_decoded = decode_qr_codes(&wifi_png).unwrap();
+    assert_eq!(wifi_decoded.len(), 1);
+    assert_eq!(wifi_decoded[0].kind, "wifi");
+    assert_eq!(wifi_decoded[0].content, wifi_payload);
+
+    // 4. Parallel batch QR generation
+    let batch_dir = dir.path().join("qr_batch");
+    let entries = vec![
+        ("table_01".to_string(), "https://example.com/1".to_string()),
+        ("table_02".to_string(), "https://example.com/2".to_string()),
+        ("table_03".to_string(), "https://example.com/3".to_string()),
+    ];
+    let files = generate_qr_batch(&entries, &QrOptions::default(), 256, "png", &batch_dir).unwrap();
+    assert_eq!(files.len(), 3);
+    assert!(batch_dir.join("table_01.png").exists());
+    assert!(batch_dir.join("table_03.png").exists());
+}

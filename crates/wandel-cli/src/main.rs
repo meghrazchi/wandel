@@ -8,11 +8,11 @@ use wandel_core::{
     export_image_data_url, extract_color_palette, extract_pdf_images, extract_video_frames,
     find_duplicate_images, generate_icon_pack, generate_responsive_set, inspect_detailed_metadata,
     inspect_paths, merge_audio, merge_images_to_pdf, merge_pdfs, merge_videos, number_pdf_pages,
-    probe_hardware, reorder_pdf_pages, rotate_pdf_pages, run_batch, save_qr_code,
-    scrub_pdf_metadata, split_image_grid, split_media_segments, stamp_pdf_text, AspectCrop,
-    AudioFormat, ComparisonOptions, ContactSheetOptions, ConversionSettings, ImageFilterPreset,
-    ImageFormat, ImageSettings, JobItem, OutputSettings, PdfPageFit, Preset, ProgressEvent,
-    ResizeMode, VideoAspectReframe, VideoFormat, VideoSettings, VideoTarget,
+    probe_hardware, reorder_pdf_pages, rotate_pdf_pages, run_batch, scrub_pdf_metadata,
+    split_image_grid, split_media_segments, stamp_pdf_text, AspectCrop, AudioFormat,
+    ComparisonOptions, ContactSheetOptions, ConversionSettings, ImageFilterPreset, ImageFormat,
+    ImageSettings, JobItem, OutputSettings, PdfPageFit, Preset, ProgressEvent, ResizeMode,
+    VideoAspectReframe, VideoFormat, VideoSettings, VideoTarget,
 };
 
 #[derive(Parser)]
@@ -765,18 +765,77 @@ enum Commands {
         count: usize,
     },
 
-    /// Generate a QR code as SVG or PNG
+    /// Generate a styled Pro QR code as SVG, PNG, WebP, JPG, or PDF
     Qr {
         /// Text or URL to encode
         content: String,
         #[arg(short = 'o', long)]
         output: PathBuf,
-        #[arg(long, default_value = "#000000")]
+        #[arg(long, default_value = "#111827")]
         dark: String,
         #[arg(long, default_value = "#ffffff")]
         light: String,
-        #[arg(long, default_value_t = 512)]
+        /// Optional diagonal gradient end hex color (e.g. #ec4899)
+        #[arg(long)]
+        gradient: Option<String>,
+        /// Optional corner finder eye accent hex color
+        #[arg(long)]
+        eye_color: Option<String>,
+        /// Transparent background (SVG / PNG / WebP)
+        #[arg(long)]
+        transparent: bool,
+        /// Module shape (square, rounded, dots, diamond)
+        #[arg(long, default_value = "square")]
+        style: String,
+        /// Corner finder eye shape (square, rounded, circle)
+        #[arg(long, default_value = "square")]
+        eye: String,
+        /// Error correction level (l, m, q, h; auto-upgrades to h when --logo is set)
+        #[arg(long, default_value = "m")]
+        ec: String,
+        /// Quiet zone margin in modules (1..=8, default 3)
+        #[arg(long, default_value_t = 3)]
+        margin: u8,
+        /// Optional center brand logo image path (PNG, JPG, WebP, or SVG)
+        #[arg(long)]
+        logo: Option<PathBuf>,
+        /// Center logo size as % of QR width (10..=28, default 20)
+        #[arg(long, default_value_t = 20.0)]
+        logo_scale: f32,
+        /// Optional Scan-Me CTA frame label beneath the QR code (e.g. "SCAN ME")
+        #[arg(long)]
+        frame: Option<String>,
+        #[arg(long, default_value_t = 1024)]
         size: u32,
+    },
+
+    /// Scan and decode all QR codes from an image file offline in pure Rust
+    QrScan { input: PathBuf },
+
+    /// Generate a batch of styled QR codes in parallel from a CSV or line-delimited text file
+    QrBatch {
+        /// Text/CSV file with `label,content` or one `content` per line
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output_dir: PathBuf,
+        #[arg(long, default_value = "png")]
+        format: String,
+        #[arg(long, default_value_t = 1024)]
+        size: u32,
+        #[arg(long, default_value = "#111827")]
+        dark: String,
+        #[arg(long, default_value = "#ffffff")]
+        light: String,
+        #[arg(long)]
+        gradient: Option<String>,
+        #[arg(long, default_value = "rounded")]
+        style: String,
+        #[arg(long, default_value = "rounded")]
+        eye: String,
+        #[arg(long)]
+        logo: Option<PathBuf>,
+        #[arg(long)]
+        frame: Option<String>,
     },
 
     /// Concatenate multiple audio tracks into a single audio file
@@ -1706,18 +1765,136 @@ fn run() {
             output,
             dark,
             light,
+            gradient,
+            eye_color,
+            transparent,
+            style,
+            eye,
+            ec,
+            margin,
+            logo,
+            logo_scale,
+            frame,
             size,
-        } => match save_qr_code(&content, &dark, &light, size, &output) {
-            Ok(bytes) => println!(
-                "Generated QR code -> {} ({:.1} KB)",
-                output.display(),
-                bytes as f64 / 1024.0
-            ),
+        } => {
+            let opts = wandel_core::QrOptions {
+                dark_hex: dark,
+                light_hex: light,
+                gradient_hex: gradient,
+                eye_hex: eye_color,
+                transparent_bg: transparent,
+                module_style: match style.to_ascii_lowercase().as_str() {
+                    "rounded" => wandel_core::QrModuleStyle::Rounded,
+                    "dots" | "dot" => wandel_core::QrModuleStyle::Dots,
+                    "diamond" => wandel_core::QrModuleStyle::Diamond,
+                    _ => wandel_core::QrModuleStyle::Square,
+                },
+                eye_style: match eye.to_ascii_lowercase().as_str() {
+                    "rounded" => wandel_core::QrEyeStyle::Rounded,
+                    "circle" | "dots" => wandel_core::QrEyeStyle::Circle,
+                    _ => wandel_core::QrEyeStyle::Square,
+                },
+                ec_level: match ec.to_ascii_lowercase().as_str() {
+                    "l" | "low" => wandel_core::QrErrorCorrection::Low,
+                    "q" | "quartile" => wandel_core::QrErrorCorrection::Quartile,
+                    "h" | "high" => wandel_core::QrErrorCorrection::High,
+                    _ => wandel_core::QrErrorCorrection::Medium,
+                },
+                margin_modules: margin.clamp(1, 8),
+                logo_path: logo,
+                logo_scale_percent: logo_scale.clamp(10.0, 28.0),
+                frame_label: frame,
+            };
+            match wandel_core::save_styled_qr(&content, &opts, size, &output) {
+                Ok(bytes) => println!(
+                    "Generated QR code -> {} ({:.1} KB)",
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("QR generation failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::QrScan { input } => match wandel_core::decode_qr_codes(&input) {
+            Ok(found) if found.is_empty() => {
+                println!("No QR codes detected in {}", input.display());
+            }
+            Ok(found) => {
+                for (i, qr) in found.iter().enumerate() {
+                    println!("[{}] ({}) {}", i + 1, qr.kind, qr.content);
+                }
+            }
             Err(e) => {
-                eprintln!("QR generation failed: {}", e);
+                eprintln!("QR scan failed: {}", e);
                 std::process::exit(1);
             }
         },
+        Commands::QrBatch {
+            input,
+            output_dir,
+            format,
+            size,
+            dark,
+            light,
+            gradient,
+            style,
+            eye,
+            logo,
+            frame,
+        } => {
+            let raw = match std::fs::read_to_string(&input) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Failed to read '{}': {}", input.display(), e);
+                    std::process::exit(1);
+                }
+            };
+            let entries: Vec<(String, String)> = raw
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .enumerate()
+                .map(|(i, line)| {
+                    if let Some((lbl, val)) = line.split_once(',') {
+                        (lbl.trim().to_string(), val.trim().to_string())
+                    } else {
+                        (format!("qr_{:03}", i + 1), line.to_string())
+                    }
+                })
+                .collect();
+            let opts = wandel_core::QrOptions {
+                dark_hex: dark,
+                light_hex: light,
+                gradient_hex: gradient,
+                module_style: match style.to_ascii_lowercase().as_str() {
+                    "rounded" => wandel_core::QrModuleStyle::Rounded,
+                    "dots" | "dot" => wandel_core::QrModuleStyle::Dots,
+                    "diamond" => wandel_core::QrModuleStyle::Diamond,
+                    _ => wandel_core::QrModuleStyle::Square,
+                },
+                eye_style: match eye.to_ascii_lowercase().as_str() {
+                    "rounded" => wandel_core::QrEyeStyle::Rounded,
+                    "circle" => wandel_core::QrEyeStyle::Circle,
+                    _ => wandel_core::QrEyeStyle::Square,
+                },
+                logo_path: logo,
+                frame_label: frame,
+                ..Default::default()
+            };
+            match wandel_core::generate_qr_batch(&entries, &opts, size, &format, &output_dir) {
+                Ok(files) => println!(
+                    "Generated {} QR code(s) in {}",
+                    files.len(),
+                    output_dir.display()
+                ),
+                Err(e) => {
+                    eprintln!("QR batch generation failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::AudioMerge { inputs, output } => {
             let Some(ffmpeg_bin) = ffmpeg.as_deref() else {
                 eprintln!("FFmpeg not found in PATH");

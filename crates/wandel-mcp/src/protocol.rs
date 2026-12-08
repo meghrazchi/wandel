@@ -578,6 +578,8 @@ pub fn tool_definitions() -> Value {
                             "palette",
                             "dedupe",
                             "qr",
+                            "qr_scan",
+                            "qr_batch",
                             "data_url",
                             "social_kit",
                             "make_gif",
@@ -604,7 +606,28 @@ pub fn tool_definitions() -> Value {
                     "content": { "type": "string", "description": "Text or URL for QR code generation." },
                     "darkHex": { "type": "string", "default": "#000000" },
                     "lightHex": { "type": "string", "default": "#ffffff" },
-                    "sizePx": { "type": "integer", "minimum": 16, "maximum": 2048, "default": 512 },
+                    "gradientHex": { "type": "string", "description": "Optional diagonal gradient end hex color for styled QR codes." },
+                    "eyeHex": { "type": "string", "description": "Optional corner finder eye accent hex color for styled QR codes." },
+                    "transparentBg": { "type": "boolean", "default": false, "description": "Transparent background for styled QR codes." },
+                    "qrStyle": { "type": "string", "enum": ["square", "rounded", "dots", "diamond"], "default": "square", "description": "Module dot shape for styled QR codes." },
+                    "qrEyeStyle": { "type": "string", "enum": ["square", "rounded", "circle"], "default": "square", "description": "Corner finder eye style for styled QR codes." },
+                    "qrEcLevel": { "type": "string", "enum": ["low", "medium", "quartile", "high"], "default": "medium", "description": "QR error correction level (auto-upgrades to high when logoPath is set)." },
+                    "logoPath": { "type": "string", "description": "Optional center brand logo image path (PNG/JPG/WebP/SVG) for styled QR codes." },
+                    "logoScalePercent": { "type": "number", "minimum": 10, "maximum": 28, "default": 20, "description": "Center logo scale as % of QR width." },
+                    "frameLabel": { "type": "string", "description": "Optional Scan-Me CTA frame label beneath the QR code." },
+                    "entries": {
+                        "type": "array",
+                        "description": "Array of {label, content} pairs for action='qr_batch'.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "label": { "type": "string" },
+                                "content": { "type": "string" }
+                            },
+                            "required": ["content"]
+                        }
+                    },
+                    "sizePx": { "type": "integer", "minimum": 16, "maximum": 4096, "default": 1024 },
                     "delayMs": { "type": "integer", "minimum": 20, "maximum": 10000, "default": 300, "description": "Frame delay in milliseconds for make_gif." },
                     "maxWidth": { "type": "integer", "minimum": 16, "description": "Optional max width for make_gif." },
                     "direction": { "type": "string", "enum": ["vertical", "horizontal"], "default": "vertical", "description": "Stitch direction for action='stitch'." },
