@@ -16,19 +16,19 @@ pub use image_engine::{
     create_animated_gif, create_comparison_image, create_contact_sheet, create_pixel_diff,
     create_sprite_sheet, decode_qr_codes, export_image_data_url, extract_color_palette,
     extract_gif_frames, find_duplicate_images, format_srt, format_vtt, generate_filter_previews,
-    generate_icon_pack, generate_image_preview, generate_lqip, generate_qr_batch, generate_qr_svg,
-    generate_responsive_set, generate_social_kit, generate_srt_from_text, generate_styled_qr_svg,
-    parse_subtitle_file, render_subtitle_cue_png, render_text_watermark_png,
-    render_video_caption_png, save_qr_code, save_styled_qr, save_subtitle_file, split_image_grid,
-    stitch_images, wrap_subtitle_cues, ColorSwatch, ComparisonOptions, DataUrlExport,
-    DuplicateGroup, FilterPreviewThumb, ImagePreview, PixelDiffResult, ResponsiveSetResult,
-    SpriteSheetResult, SubtitleCue,
+    generate_icon_pack, generate_image_preview, generate_lqip, generate_qr_batch,
+    generate_qr_sheet_pdf, generate_qr_svg, generate_responsive_set, generate_social_kit,
+    generate_srt_from_text, generate_styled_qr_svg, parse_subtitle_file, render_subtitle_cue_png,
+    render_text_watermark_png, render_video_caption_png, save_qr_code, save_styled_qr,
+    save_subtitle_file, split_image_grid, stitch_images, wrap_subtitle_cues, ColorSwatch,
+    ComparisonOptions, DataUrlExport, DuplicateGroup, FilterPreviewThumb, ImagePreview,
+    PixelDiffResult, ResponsiveSetResult, SpriteSheetResult, SubtitleCue,
 };
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{
     add_pdf_cover_page, add_pdf_margins, bates_number_pdf, compress_pdf, convert_pdf_dark_mode,
-    convert_pdf_four_up, convert_pdf_grayscale, convert_pdf_to_images, convert_pdf_two_up,
-    create_booklet_pdf, crop_pdf_box, crop_pdf_margins, duplicate_pdf_pages,
+    convert_pdf_four_up, convert_pdf_grayscale, convert_pdf_to_images, convert_pdf_to_long_image,
+    convert_pdf_two_up, create_booklet_pdf, crop_pdf_box, crop_pdf_margins, duplicate_pdf_pages,
     export_pdf_markdown_file, export_pdf_text_file, extract_pdf_images, extract_pdf_text,
     insert_blank_pdf_pages, inspect_pdf, interleave_pdfs, merge_images_to_pdf, merge_pdfs,
     normalize_pdf_pages, number_pdf_pages, organize_pdf_pages, remove_blank_pdf_pages,
@@ -39,14 +39,14 @@ pub use pdf_engine::{
 };
 pub use scheduler::{bundle_files_to_zip, run_batch, JobItem, ProgressEvent};
 pub use settings::{
-    AspectCrop, AudioEqPreset, ContactSheetOptions, ConversionSettings, DecodedQr, FrameGradient,
-    FrameStyle, ImageFilterPreset, ImageSettings, NormalizedCrop, OutputSettings, PdfPageFit,
-    PdfSettings, Preset, QrErrorCorrection, QrEyeStyle, QrModuleStyle, QrOptions, ResizeMode,
-    SubtitlePosition, SubtitleStyle, TextWatermarkSettings, VideoAspectReframe, VideoColorFilter,
-    VideoPlaybackMode, VideoSettings, WatermarkPosition, WatermarkSettings,
+    AspectCrop, AudioEqPreset, ChannelSwapMode, ContactSheetOptions, ConversionSettings, DecodedQr,
+    FrameGradient, FrameStyle, ImageFilterPreset, ImageSettings, NormalizedCrop, OutputSettings,
+    PdfPageFit, PdfSettings, Preset, QrErrorCorrection, QrEyeStyle, QrModuleStyle, QrOptions,
+    ResizeMode, SubtitlePosition, SubtitleStyle, TextWatermarkSettings, VideoAspectReframe,
+    VideoColorFilter, VideoPlaybackMode, VideoSettings, WatermarkPosition, WatermarkSettings,
 };
 pub use video_engine::{
-    create_audio_waveform, create_podcast_video, create_slideshow_video, create_video_storyboard,
-    extract_video_frames, extract_video_poster, merge_audio, merge_videos, probe_hardware,
-    split_media_segments, HardwareCapabilities,
+    create_audio_waveform, create_comparison_video, create_podcast_video, create_slideshow_video,
+    create_video_storyboard, extract_video_frames, extract_video_poster, merge_audio, merge_videos,
+    probe_hardware, split_media_segments, HardwareCapabilities,
 };

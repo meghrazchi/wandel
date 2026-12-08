@@ -5380,3 +5380,151 @@ fn v61_qr_studio_styled_logo_scan_and_batch() {
     assert!(batch_dir.join("table_01.png").exists());
     assert!(batch_dir.join("table_03.png").exists());
 }
+
+#[test]
+fn v62_qr_sheet_video_compare_scanlines_channels_and_pdf_long_image() {
+    use image::Rgb;
+    use std::process::Command;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        convert_pdf_to_long_image, create_comparison_video, generate_qr_sheet_pdf, inspect_pdf,
+        merge_images_to_pdf, ChannelSwapMode, PdfPageFit, QrOptions,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Printable A4 QR Sticker Sheet PDF: 7 entries on a 2x3 grid -> 2 PDF sheets
+    let entries: Vec<(String, String)> = (1..=7)
+        .map(|i| {
+            (
+                format!("Table {:02}", i),
+                format!("https://example.com/t/{}", i),
+            )
+        })
+        .collect();
+    let sheet_pdf = dir.path().join("qr_sheet.pdf");
+    let (sheets, sheet_bytes) =
+        generate_qr_sheet_pdf(&entries, &QrOptions::default(), 2, 3, &sheet_pdf).unwrap();
+    assert_eq!(sheets, 2);
+    assert!(sheet_bytes > 2000);
+    assert_eq!(inspect_pdf(&sheet_pdf).0, Some(2));
+
+    // 2. CRT Scanlines darkens odd rows relative to even rows
+    let flat_src = dir.path().join("flat.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(24, 24, Rgb([150u8, 150, 150])))
+        .save(&flat_src)
+        .unwrap();
+    let scan_out = dir.path().join("scanlines.png");
+    convert_image(
+        &flat_src,
+        &scan_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            scanlines: 1.0,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let scan_img = image::open(&scan_out).unwrap().to_rgb8();
+    assert!(
+        scan_img.get_pixel(10, 0).0[0] > scan_img.get_pixel(10, 1).0[0] + 60,
+        "Even scanline should be much brighter than odd scanline"
+    );
+
+    // 3. Channel Swap (BGR) & Infrared Aerochrome
+    let color_src = dir.path().join("color.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(16, 16, Rgb([30u8, 200, 50])))
+        .save(&color_src)
+        .unwrap();
+    let bgr_out = dir.path().join("bgr.png");
+    convert_image(
+        &color_src,
+        &bgr_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            channel_swap: ChannelSwapMode::Bgr,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        image::open(&bgr_out).unwrap().to_rgb8().get_pixel(4, 4).0,
+        [50, 200, 30]
+    );
+    let ir_out = dir.path().join("ir.png");
+    convert_image(
+        &color_src,
+        &ir_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            channel_swap: ChannelSwapMode::Infrared,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ir_px = image::open(&ir_out).unwrap().to_rgb8().get_pixel(4, 4).0;
+    assert!(
+        ir_px[0] > 200 && ir_px[0] > ir_px[1] + 100,
+        "Infrared Aerochrome should turn green foliage vivid red, got {:?}",
+        ir_px
+    );
+
+    // 4. PDF -> Single Long Scrolling Image
+    let p1 = dir.path().join("lp1.png");
+    let p2 = dir.path().join("lp2.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 160, Rgb([230, 230, 240])))
+        .save(&p1)
+        .unwrap();
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 160, Rgb([210, 220, 230])))
+        .save(&p2)
+        .unwrap();
+    let two_pdf = dir.path().join("two.pdf");
+    merge_images_to_pdf(
+        &[p1, p2],
+        &two_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    let long_png = dir.path().join("two_long.png");
+    let (pages, lw, lh, lbytes) = convert_pdf_to_long_image(&two_pdf, &long_png, 72, 10).unwrap();
+    assert_eq!(pages, 2);
+    assert!(lw > 100 && lh > lw * 2);
+    assert!(lbytes > 500);
+
+    // 5. Before/After Side-by-Side Video Comparison (if ffmpeg available)
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let v1 = dir.path().join("before.mp4");
+    let v2 = dir.path().join("after.mp4");
+    for (p, color) in [(&v1, "0x1e293b"), (&v2, "0x4f46e5")] {
+        assert!(Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c={}:s=160x120:d=0.8:r=24", color),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(p)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let cmp_mp4 = dir.path().join("compare.mp4");
+    let cmp_bytes = create_comparison_video(&v1, &v2, &cmp_mp4, false, &ffmpeg).unwrap();
+    assert!(cmp_bytes > 1000);
+    assert!(cmp_mp4.exists());
+}

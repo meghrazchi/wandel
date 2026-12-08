@@ -762,6 +762,18 @@ where
         let st_u8 = st as u8;
         settings.image.stencil_threshold = if st_u8 >= 32 { st_u8.clamp(32, 224) } else { 0 };
     }
+    if let Some(sl) = args.get("scanlines").and_then(|v| v.as_f64()) {
+        settings.image.scanlines = (sl as f32).clamp(0.0, 1.0);
+    }
+    if let Some(cs) = str_arg(args, "channelSwap") {
+        settings.image.channel_swap = match cs {
+            "rbg" => wandel_core::ChannelSwapMode::Rbg,
+            "grb" => wandel_core::ChannelSwapMode::Grb,
+            "bgr" => wandel_core::ChannelSwapMode::Bgr,
+            "infrared" => wandel_core::ChannelSwapMode::Infrared,
+            _ => wandel_core::ChannelSwapMode::None,
+        };
+    }
     if let Some(cc) = args.get("customCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
             cc.get("x").and_then(|v| v.as_f64()),
@@ -1992,6 +2004,18 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             })
             .map_err(|e| e.to_string())
         }
+        "to_long_image" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for to_long_image");
+            };
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
+            let gap = args.get("gapPx").and_then(|v| v.as_u64()).unwrap_or(16) as u32;
+            wandel_core::convert_pdf_to_long_image(&input, &output, dpi, gap)
+                .map(|(pages, width, height, bytes)| {
+                    json!({ "output": output_str, "pages": pages, "width": width, "height": height, "bytes": bytes })
+                })
+                .map_err(|e| e.to_string())
+        }
         other => Err(format!("Unknown PDF action '{}'", other)),
     };
 
@@ -2285,6 +2309,55 @@ fn tool_image_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 )
                 .map_err(|e| e.to_string())
         }
+        "qr_sheet" => {
+            let Some(out_pdf) = str_arg(args, "output").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'output' PDF path is required for qr_sheet");
+            };
+            let Some(arr) = args.get("entries").and_then(|v| v.as_array()) else {
+                return ToolCallOutcome::err(
+                    "'entries' array of {label, content} is required for qr_sheet",
+                );
+            };
+            let entries: Vec<(String, String)> = arr
+                .iter()
+                .enumerate()
+                .filter_map(|(i, item)| {
+                    let content = item.get("content").and_then(|v| v.as_str())?;
+                    let label = item
+                        .get("label")
+                        .and_then(|v| v.as_str())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("QR {:02}", i + 1));
+                    Some((label, content.to_string()))
+                })
+                .collect();
+            let opts = wandel_core::QrOptions {
+                dark_hex: str_arg(args, "darkHex").unwrap_or("#111827").to_string(),
+                light_hex: str_arg(args, "lightHex").unwrap_or("#ffffff").to_string(),
+                gradient_hex: str_arg(args, "gradientHex").map(String::from),
+                eye_hex: str_arg(args, "eyeHex").map(String::from),
+                module_style: match str_arg(args, "qrStyle").unwrap_or("rounded") {
+                    "square" => wandel_core::QrModuleStyle::Square,
+                    "dots" => wandel_core::QrModuleStyle::Dots,
+                    "diamond" => wandel_core::QrModuleStyle::Diamond,
+                    _ => wandel_core::QrModuleStyle::Rounded,
+                },
+                eye_style: match str_arg(args, "qrEyeStyle").unwrap_or("rounded") {
+                    "square" => wandel_core::QrEyeStyle::Square,
+                    "circle" => wandel_core::QrEyeStyle::Circle,
+                    _ => wandel_core::QrEyeStyle::Rounded,
+                },
+                frame_label: str_arg(args, "frameLabel").map(String::from),
+                ..Default::default()
+            };
+            let cols = args.get("cols").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
+            let rows = args.get("rows").and_then(|v| v.as_u64()).unwrap_or(4) as usize;
+            wandel_core::generate_qr_sheet_pdf(&entries, &opts, cols, rows, &out_pdf)
+                .map(|(sheets, bytes)| {
+                    json!({ "output": out_pdf, "sheets": sheets, "codes": entries.len(), "bytes": bytes })
+                })
+                .map_err(|e| e.to_string())
+        }
         "data_url" => {
             let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
                 return ToolCallOutcome::err("'input' is required");
@@ -2569,6 +2642,29 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             let cues = wandel_core::generate_srt_from_text(text, duration, max_chars);
             wandel_core::save_subtitle_file(&cues, &output)
                 .map(|count| json!({ "output": output_str, "cues": count, "durationSecs": duration }))
+                .map_err(|e| e.to_string())
+        }
+        "compare_videos" => {
+            let inputs: Vec<PathBuf> = args
+                .get("inputs")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if inputs.len() < 2 {
+                return ToolCallOutcome::err(
+                    "'inputs' must contain 2 video paths for compare_videos",
+                );
+            }
+            let vertical = args
+                .get("vertical")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            wandel_core::create_comparison_video(&inputs[0], &inputs[1], &output, vertical, ffmpeg)
+                .map(|bytes| json!({ "output": output_str, "bytes": bytes, "vertical": vertical }))
                 .map_err(|e| e.to_string())
         }
         other => Err(format!("Unknown media action '{}'", other)),

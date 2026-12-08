@@ -230,6 +230,8 @@ pub fn tool_definitions() -> Value {
                     "neonEdges": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Electric cyan/magenta Sobel neon edge glow blend strength (0.0 to 1.0)." },
                     "kaleidoscope": { "type": "boolean", "default": false, "description": "Apply 4-way symmetrical kaleidoscope mirror to images." },
                     "stencilThreshold": { "type": "integer", "minimum": 0, "maximum": 224, "default": 0, "description": "1-bit graphic stencil cutout threshold (0 = off, 32 to 224)." },
+                    "scanlines": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Retro CRT horizontal scanlines blend strength (0.0 to 1.0)." },
+                    "channelSwap": { "type": "string", "enum": ["none", "rbg", "grb", "bgr", "infrared"], "default": "none", "description": "RGB channel permutation or Kodak Aerochrome false-color infrared look." },
                     "customCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for images ({x, y, width, height} in 0.0..=1.0).",
@@ -483,7 +485,8 @@ pub fn tool_definitions() -> Value {
                             "duplicate_pages",
                             "split_chunks",
                             "insert_blanks",
-                            "add_cover"
+                            "add_cover",
+                            "to_long_image"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
@@ -547,7 +550,8 @@ pub fn tool_definitions() -> Value {
                     "collate": { "type": "boolean", "default": true, "description": "Collate copies (1,2,1,2) vs uncollated (1,1,2,2) for action='duplicate_pages'." },
                     "pagesPerChunk": { "type": "integer", "minimum": 1, "default": 5, "description": "Number of pages per output PDF chunk for action='split_chunks'." },
                     "afterEvery": { "type": "integer", "minimum": 1, "default": 1, "description": "Insert a blank page after every N pages for action='insert_blanks'." },
-                    "subtitle": { "type": "string", "description": "Optional cover page subtitle for action='add_cover'." }
+                    "subtitle": { "type": "string", "description": "Optional cover page subtitle for action='add_cover'." },
+                    "gapPx": { "type": "integer", "minimum": 0, "maximum": 200, "default": 16, "description": "Vertical gap in pixels between pages for action='to_long_image'." }
                 },
                 "required": ["action"],
                 "additionalProperties": false
@@ -580,6 +584,7 @@ pub fn tool_definitions() -> Value {
                             "qr",
                             "qr_scan",
                             "qr_batch",
+                            "qr_sheet",
                             "data_url",
                             "social_kit",
                             "make_gif",
@@ -664,11 +669,13 @@ pub fn tool_definitions() -> Value {
                             "split_segments",
                             "poster",
                             "convert_subtitles",
-                            "script_to_subtitles"
+                            "script_to_subtitles",
+                            "compare_videos"
                         ]
                     },
                     "input": { "type": "string" },
                     "inputs": { "type": "array", "items": { "type": "string" } },
+                    "vertical": { "type": "boolean", "default": false, "description": "Stack top-and-bottom instead of side-by-side for action='compare_videos'." },
                     "cover": { "type": "string", "description": "Cover image path for audiogram." },
                     "audio": { "type": "string", "description": "Optional soundtrack path for slideshow." },
                     "output": { "type": "string", "description": "Output file or directory path." },

@@ -230,6 +230,8 @@ export function SettingsPanel({
     ((img.neonEdges ?? 0) > 0 ? 1 : 0) +
     (img.kaleidoscope ? 1 : 0) +
     ((img.stencilThreshold ?? 0) >= 32 ? 1 : 0) +
+    ((img.scanlines ?? 0) > 0 ? 1 : 0) +
+    (img.channelSwap && img.channelSwap !== "none" ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -1218,6 +1220,7 @@ export function SettingsPanel({
                 { label: "3D Anaglyph", min: 0, max: 24, step: 1, val: img.anaglyphPx ?? 0, set: (v: number) => updateImage({ anaglyphPx: v === 1 ? 2 : v }), disp: (img.anaglyphPx ?? 0) < 2 ? "Off" : `${img.anaglyphPx}px` },
                 { label: "Neon Edges", min: 0, max: 100, step: 1, val: Math.round((img.neonEdges ?? 0) * 100), set: (v: number) => updateImage({ neonEdges: v / 100 }), disp: `${Math.round((img.neonEdges ?? 0) * 100)}%` },
                 { label: "Stencil Cutout", min: 0, max: 224, step: 8, val: img.stencilThreshold ?? 0, set: (v: number) => updateImage({ stencilThreshold: v > 0 && v < 32 ? 32 : v }), disp: (img.stencilThreshold ?? 0) < 32 ? "Off" : `${img.stencilThreshold}` },
+                { label: "CRT Scanlines", min: 0, max: 100, step: 5, val: Math.round((img.scanlines ?? 0) * 100), set: (v: number) => updateImage({ scanlines: v / 100 }), disp: `${Math.round((img.scanlines ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1248,6 +1251,25 @@ export function SettingsPanel({
                   }
                   className="h-3.5 w-3.5 accent-indigo-600"
                 />
+              </label>
+              <label className="flex items-center justify-between gap-2 pt-1 text-[11px] text-zinc-700 dark:text-zinc-300">
+                <span>Channel Swap / IR</span>
+                <select
+                  value={img.channelSwap ?? "none"}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateImage({
+                      channelSwap: e.target.value as "none" | "rbg" | "grb" | "bgr" | "infrared",
+                    })
+                  }
+                  className="rounded-lg border border-zinc-200 bg-white px-2 py-0.5 text-[10px] dark:border-zinc-800 dark:bg-zinc-900"
+                >
+                  <option value="none">Normal (RGB)</option>
+                  <option value="infrared">Infrared Aerochrome</option>
+                  <option value="rbg">Swap RBG</option>
+                  <option value="grb">Swap GRB</option>
+                  <option value="bgr">Swap BGR</option>
+                </select>
               </label>
               <div className="space-y-1 pt-1">
                 <div className="flex items-center justify-between text-[10px] text-zinc-500">

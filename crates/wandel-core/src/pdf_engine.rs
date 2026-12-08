@@ -4242,6 +4242,101 @@ pub fn add_pdf_cover_page(
     Ok((total_pages, bytes))
 }
 
+/// Renders all pages of a PDF in parallel and stitches them vertically into one continuous
+/// scrolling PNG, WebP, or JPG image. Returns `(page_count, width, height, output_bytes)`.
+pub fn convert_pdf_to_long_image(
+    input: &Path,
+    output: &Path,
+    dpi: u16,
+    gap_px: u32,
+) -> Result<(usize, u32, u32, u64)> {
+    let bytes = Arc::new(std::fs::read(input)?);
+    let pdf = HayroPdf::new(Arc::clone(&bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let total_pages = pdf.pages().len();
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("PDF contains no pages".into()));
+    }
+
+    let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
+    let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
+                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+            let page = thread_pdf
+                .pages()
+                .get(idx)
+                .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            );
+            Ok(pixmap_to_dynamic_image(pixmap)?.to_rgb8())
+        })
+        .collect();
+    let rendered = rendered?;
+
+    let gap = gap_px.min(200);
+    let canvas_w = rendered.iter().map(|im| im.width()).max().unwrap_or(1);
+    let canvas_h: u32 = rendered
+        .iter()
+        .map(|im| im.height())
+        .sum::<u32>()
+        .saturating_add(gap.saturating_mul(rendered.len().saturating_sub(1) as u32));
+
+    let mut canvas = image::RgbImage::from_pixel(canvas_w, canvas_h, image::Rgb([255, 255, 255]));
+    let mut y_cursor = 0i64;
+    for im in &rendered {
+        let ox = i64::from(canvas_w.saturating_sub(im.width()) / 2);
+        image::imageops::overlay(&mut canvas, im, ox, y_cursor);
+        y_cursor += i64::from(im.height()) + i64::from(gap);
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let ext = output
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "webp" => {
+            let enc = webp::Encoder::from_rgb(canvas.as_raw(), canvas_w, canvas_h);
+            std::fs::write(output, &*enc.encode(88.0))?;
+        }
+        "jpg" | "jpeg" => {
+            let mut jpeg_bytes = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, 90);
+            enc.set_progressive(false);
+            enc.encode(
+                canvas.as_raw(),
+                canvas_w as u16,
+                canvas_h as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .map_err(|e| WandelError::ImageEncode(format!("PDF long JPG error: {}", e)))?;
+            std::fs::write(output, jpeg_bytes)?;
+        }
+        _ => {
+            DynamicImage::ImageRgb8(canvas)
+                .save_with_format(output, image::ImageFormat::Png)
+                .map_err(|e| WandelError::ImageEncode(format!("PDF long PNG error: {}", e)))?;
+        }
+    }
+    let size = std::fs::metadata(output)?.len();
+    Ok((total_pages, canvas_w, canvas_h, size))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

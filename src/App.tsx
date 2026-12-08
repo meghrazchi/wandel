@@ -1199,6 +1199,74 @@ export default function App() {
     }
   }, []);
 
+  const handlePdfLongImage = useCallback(async (item: QueueItem) => {
+    const dest = await save({
+      title: "Export PDF as Single Long Scrolling Image",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_long.png"),
+      filters: [
+        { name: "PNG Image", extensions: ["png"] },
+        { name: "WebP Image", extensions: ["webp"] },
+        { name: "JPEG Image", extensions: ["jpg"] },
+      ],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Rendering PDF pages into a single long image...");
+    try {
+      const [pages, w, h, bytes] = await invoke<[number, number, number, number]>(
+        "convert_pdf_to_long_image",
+        {
+          path: item.path,
+          outputPath: dest,
+          dpi: settings.pdf.dpi,
+          gapPx: 16,
+        }
+      );
+      setBatchSummary(
+        `Exported ${pages}-page PDF as ${w}x${h} image (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF long image failed: ${String(err)}`);
+    }
+  }, [settings.pdf.dpi]);
+
+  const handleCompareVideos = useCallback(async () => {
+    const vids = items.filter((i) => i.mediaKind === "video");
+    if (vids.length < 2) {
+      setBatchSummary("Add at least 2 videos to create a Before / After comparison.");
+      return;
+    }
+    const orient = window.prompt(
+      "Layout: 'side' (side-by-side) or 'vertical' (top-and-bottom):",
+      "side"
+    );
+    if (orient === null) return;
+    const vertical = orient.trim().toLowerCase().startsWith("v");
+    const dest = await save({
+      title: "Save Before / After Comparison Video",
+      defaultPath: "wandel_compare.mp4",
+      filters: [{ name: "MP4 Video", extensions: ["mp4"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Compositing Before / After comparison video...");
+    try {
+      const bytes = await invoke<number>("create_comparison_video", {
+        firstPath: vids[0].path,
+        secondPath: vids[1].path,
+        outputPath: dest,
+        vertical,
+      });
+      setBatchSummary(
+        `Created ${vertical ? "vertical" : "side-by-side"} comparison video (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Video comparison failed: ${String(err)}`);
+    }
+  }, [items]);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -3016,6 +3084,7 @@ export default function App() {
               onStitchImages={handleStitchImages}
               onCreateSpriteSheet={handleCreateSpriteSheet}
               onMergeVideos={handleMergeVideos}
+              onCompareVideos={handleCompareVideos}
               onMergePdfs={handleMergePdfs}
               onInterleavePdfs={handleInterleavePdfs}
               onSplitPdf={handleSplitPdf}
@@ -3047,6 +3116,7 @@ export default function App() {
               onFourUpPdf={handleFourUpPdf}
               onInsertBlankPdfPages={handleInsertBlankPdfPages}
               onAddPdfCover={handleAddPdfCover}
+              onPdfLongImage={handlePdfLongImage}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}

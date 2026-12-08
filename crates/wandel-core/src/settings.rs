@@ -165,6 +165,17 @@ pub struct DecodedQr {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum ChannelSwapMode {
+    #[default]
+    None,
+    Rbg,
+    Grb,
+    Bgr,
+    Infrared,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SubtitlePosition {
     /// ~70% down from top: sits safely above Instagram Reels & TikTok bottom UI buttons
     #[default]
@@ -735,6 +746,12 @@ pub struct ImageSettings {
     /// 1-bit high-contrast graphic stencil cutout threshold (0 = off, 32..=224)
     #[serde(default)]
     pub stencil_threshold: u8,
+    /// Retro CRT horizontal scanlines blend strength (0.0..=1.0)
+    #[serde(default)]
+    pub scanlines: f32,
+    /// RGB channel permutation or false-color Infrared Aerochrome look
+    #[serde(default)]
+    pub channel_swap: ChannelSwapMode,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -857,6 +874,8 @@ impl Default for ImageSettings {
             neon_edges: 0.0,
             kaleidoscope: false,
             stencil_threshold: 0,
+            scanlines: 0.0,
+            channel_swap: ChannelSwapMode::None,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,

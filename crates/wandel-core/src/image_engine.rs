@@ -810,6 +810,12 @@ pub fn apply_post_decode_pipeline(
     if settings.stencil_threshold >= 32 {
         processed = apply_stencil_cutout(processed, settings.stencil_threshold.clamp(32, 224));
     }
+    if settings.channel_swap != crate::settings::ChannelSwapMode::None {
+        processed = apply_channel_swap(processed, settings.channel_swap);
+    }
+    if settings.scanlines > 0.01 {
+        processed = apply_crt_scanlines(processed, settings.scanlines.clamp(0.0, 1.0));
+    }
     if settings.grayscale {
         processed = processed.grayscale();
     }
@@ -3006,6 +3012,72 @@ fn apply_stencil_cutout(img: DynamicImage, threshold: u8) -> DynamicImage {
             px[0] = v;
             px[1] = v;
             px[2] = v;
+        });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+fn apply_channel_swap(img: DynamicImage, mode: crate::settings::ChannelSwapMode) -> DynamicImage {
+    use crate::settings::ChannelSwapMode;
+    use rayon::prelude::*;
+    let mut rgba = img.into_rgba8();
+    rgba.as_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .par_iter_mut()
+        .for_each(|px| {
+            let [r, g, b, _] = *px;
+            match mode {
+                ChannelSwapMode::None => {}
+                ChannelSwapMode::Rbg => {
+                    px[1] = b;
+                    px[2] = g;
+                }
+                ChannelSwapMode::Grb => {
+                    px[0] = g;
+                    px[1] = r;
+                }
+                ChannelSwapMode::Bgr => {
+                    px[0] = b;
+                    px[2] = r;
+                }
+                ChannelSwapMode::Infrared => {
+                    // Kodak Aerochrome false-color infrared: green foliage -> vivid crimson/magenta
+                    let rf = f32::from(r);
+                    let gf = f32::from(g);
+                    let bf = f32::from(b);
+                    px[0] = (gf * 1.15 + rf * 0.15 - bf * 0.10)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                    px[1] = (rf * 0.72 + bf * 0.18).round().clamp(0.0, 255.0) as u8;
+                    px[2] = (bf * 0.85 + gf * 0.20).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+    DynamicImage::ImageRgba8(rgba)
+}
+
+fn apply_crt_scanlines(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.into_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let s = strength.clamp(0.0, 1.0);
+    let w_usize = w as usize;
+    let dark_mul = 1.0 - 0.65 * s;
+    let bright_mul = 1.0 + 0.10 * s;
+
+    rgba.as_mut()
+        .par_chunks_mut(w_usize * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let mul = if y % 2 == 1 { dark_mul } else { bright_mul };
+            for px in row.as_chunks_mut::<4>().0.iter_mut() {
+                px[0] = (f32::from(px[0]) * mul).round().clamp(0.0, 255.0) as u8;
+                px[1] = (f32::from(px[1]) * mul).round().clamp(0.0, 255.0) as u8;
+                px[2] = (f32::from(px[2]) * mul).round().clamp(0.0, 255.0) as u8;
+            }
         });
     DynamicImage::ImageRgba8(rgba)
 }
@@ -5712,6 +5784,213 @@ pub fn generate_qr_batch(
             Ok(dest)
         })
         .collect()
+}
+
+/// Generates a print-ready multi-page A4 PDF sticker/label sheet of styled QR codes
+/// arranged in a `cols x rows` grid with centered captions underneath each code.
+/// Returns `(sheet_count, output_bytes)`.
+pub fn generate_qr_sheet_pdf(
+    entries: &[(String, String)],
+    opts: &crate::settings::QrOptions,
+    cols: usize,
+    rows: usize,
+    output: &Path,
+) -> Result<(usize, u64)> {
+    use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str};
+    use rayon::prelude::*;
+
+    if entries.is_empty() {
+        return Err(WandelError::InvalidSettings(
+            "QR sheet entries cannot be empty".into(),
+        ));
+    }
+    let c = cols.clamp(1, 6);
+    let r = rows.clamp(1, 8);
+    let per_page = c * r;
+
+    // Rasterize all QR codes to crisp RGB JPEGs in parallel
+    type QrSheetTile = (String, Vec<u8>, u32, u32);
+    let rendered: Result<Vec<QrSheetTile>> = entries
+        .par_iter()
+        .map(|(label, content)| {
+            let svg = generate_styled_qr_svg(content, opts)?;
+            let parse_opt = resvg::usvg::Options {
+                fontdb: cached_fontdb(),
+                ..Default::default()
+            };
+            let tree = resvg::usvg::Tree::from_str(&svg, &parse_opt)
+                .map_err(|e| WandelError::ImageEncode(format!("QR sheet SVG error: {}", e)))?;
+            let dim_w = 512u32;
+            let aspect = tree.size().height() / tree.size().width().max(1.0);
+            let dim_h = ((dim_w as f32) * aspect).round().max(128.0) as u32;
+            let mut pixmap = resvg::tiny_skia::Pixmap::new(dim_w, dim_h)
+                .ok_or_else(|| WandelError::ImageEncode("QR sheet pixmap error".into()))?;
+            let sx = dim_w as f32 / tree.size().width().max(1.0);
+            let sy = dim_h as f32 / tree.size().height().max(1.0);
+            resvg::render(
+                &tree,
+                resvg::tiny_skia::Transform::from_scale(sx, sy),
+                &mut pixmap.as_mut(),
+            );
+            let mut rgba = vec![0u8; (dim_w as usize) * (dim_h as usize) * 4];
+            for (dst, src) in rgba
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(pixmap.data().as_chunks::<4>().0.iter())
+            {
+                let a = src[3];
+                if a == 0 {
+                    continue;
+                }
+                let af = f32::from(a) / 255.0;
+                dst[0] = (f32::from(src[0]) / af).round().clamp(0.0, 255.0) as u8;
+                dst[1] = (f32::from(src[1]) / af).round().clamp(0.0, 255.0) as u8;
+                dst[2] = (f32::from(src[2]) / af).round().clamp(0.0, 255.0) as u8;
+                dst[3] = a;
+            }
+            let img = image::RgbaImage::from_raw(dim_w, dim_h, rgba)
+                .ok_or_else(|| WandelError::ImageEncode("QR sheet RGBA mismatch".into()))?;
+            let rgb = flatten_alpha_to_rgb(&DynamicImage::ImageRgba8(img), Some("#ffffff"));
+            let mut jpeg_bytes = Vec::new();
+            let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, 92);
+            enc.set_progressive(false);
+            enc.encode(
+                rgb.as_raw(),
+                dim_w as u16,
+                dim_h as u16,
+                jpeg_encoder::ColorType::Rgb,
+            )
+            .map_err(|e| WandelError::ImageEncode(format!("QR sheet JPEG error: {}", e)))?;
+            Ok((label.clone(), jpeg_bytes, dim_w, dim_h))
+        })
+        .collect();
+    let rendered = rendered?;
+
+    let chunks: Vec<&[QrSheetTile]> = rendered.chunks(per_page).collect();
+    let sheet_count = chunks.len();
+
+    let mut pdf = Pdf::new();
+    let catalog_id = Ref::new(1);
+    let page_tree_id = Ref::new(2);
+    let font_id = Ref::new(3);
+    let mut next_id = 4i32;
+
+    pdf.type1_font(font_id).base_font(Name(b"Helvetica"));
+
+    let mut page_ids = Vec::with_capacity(sheet_count);
+    let mut page_specs = Vec::with_capacity(sheet_count);
+    for chunk in &chunks {
+        let p_id = Ref::new(next_id);
+        let content_id = Ref::new(next_id + 1);
+        next_id += 2;
+        let mut img_ids = Vec::with_capacity(chunk.len());
+        for _ in *chunk {
+            img_ids.push(Ref::new(next_id));
+            next_id += 1;
+        }
+        page_ids.push(p_id);
+        page_specs.push((p_id, content_id, img_ids));
+    }
+
+    pdf.catalog(catalog_id).pages(page_tree_id);
+    pdf.pages(page_tree_id)
+        .kids(page_ids.iter().copied())
+        .count(page_ids.len() as i32);
+
+    let page_w = 595.0f32;
+    let page_h = 842.0f32;
+    let margin = 36.0f32;
+    let gap = 14.0f32;
+    let cell_w = (page_w - margin * 2.0 - gap * (c.saturating_sub(1) as f32)) / c as f32;
+    let cell_h = (page_h - margin * 2.0 - gap * (r.saturating_sub(1) as f32)) / r as f32;
+    let label_h = 16.0f32;
+
+    for (chunk, (p_id, content_id, img_ids)) in chunks.iter().zip(page_specs) {
+        let mut page = pdf.page(p_id);
+        page.parent(page_tree_id);
+        page.media_box(Rect::new(0.0, 0.0, page_w, page_h));
+        page.contents(content_id);
+        {
+            let mut resources = page.resources();
+            resources.fonts().pair(Name(b"F1"), font_id);
+            let mut xobjs = resources.x_objects();
+            for (i, &img_id) in img_ids.iter().enumerate() {
+                let name = format!("Im{}", i);
+                xobjs.pair(Name(name.as_bytes()), img_id);
+            }
+            xobjs.finish();
+            resources.finish();
+        }
+        page.finish();
+
+        let mut content = Content::new();
+        for (i, ((label, jpeg_bytes, iw, ih), &img_id)) in
+            chunk.iter().zip(img_ids.iter()).enumerate()
+        {
+            let mut xobj = pdf.image_xobject(img_id, jpeg_bytes);
+            xobj.filter(Filter::DctDecode);
+            xobj.width(*iw as i32);
+            xobj.height(*ih as i32);
+            xobj.color_space().device_rgb();
+            xobj.bits_per_component(8);
+            xobj.finish();
+
+            let col = i % c;
+            let row = i / c;
+            let cx = margin + (col as f32) * (cell_w + gap);
+            let cy_top = page_h - margin - (row as f32) * (cell_h + gap);
+            let avail_w = cell_w - 8.0;
+            let avail_h = (cell_h - label_h - 8.0).max(24.0);
+            let aspect = *iw as f32 / (*ih).max(1) as f32;
+            let (draw_w, draw_h) = if avail_w / avail_h > aspect {
+                (avail_h * aspect, avail_h)
+            } else {
+                (avail_w, avail_w / aspect)
+            };
+            let dx = cx + (cell_w - draw_w) * 0.5;
+            let dy = cy_top - draw_h - 4.0;
+
+            let name = format!("Im{}", i);
+            content.save_state();
+            content.transform([draw_w, 0.0, 0.0, draw_h, dx, dy]);
+            content.x_object(Name(name.as_bytes()));
+            content.restore_state();
+
+            let clean_label: String = label
+                .trim()
+                .chars()
+                .take(28)
+                .map(|ch| {
+                    if ch.is_ascii() && !ch.is_control() {
+                        ch
+                    } else {
+                        ' '
+                    }
+                })
+                .collect();
+            if !clean_label.is_empty() {
+                let font_sz = 9.0f32;
+                let est_w = clean_label.len() as f32 * font_sz * 0.52;
+                let tx = cx + ((cell_w - est_w) * 0.5).max(2.0);
+                let ty = (dy - 11.0).max(margin * 0.5);
+                content.begin_text();
+                content.set_fill_rgb(0.15, 0.16, 0.20);
+                content.set_font(Name(b"F1"), font_sz);
+                content.set_text_matrix([1.0, 0.0, 0.0, 1.0, tx, ty]);
+                content.show(Str(clean_label.as_bytes()));
+                content.end_text();
+            }
+        }
+        pdf.stream(content_id, &content.finish());
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let final_bytes = pdf.finish();
+    std::fs::write(output, &final_bytes)?;
+    Ok((sheet_count, final_bytes.len() as u64))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

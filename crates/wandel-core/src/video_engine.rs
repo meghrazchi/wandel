@@ -2561,3 +2561,66 @@ pub fn extract_video_poster(
     }
     Ok(size)
 }
+
+/// Composites two videos side-by-side (`hstack`) or stacked vertically (`vstack`) for
+/// Before/After visual comparisons, normalizing resolutions automatically via `scale2ref`.
+pub fn create_comparison_video(
+    first: &Path,
+    second: &Path,
+    output: &Path,
+    vertical: bool,
+    ffmpeg_path: &Path,
+) -> Result<u64> {
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let filter_graph = if vertical {
+        "[1:v][0:v]scale2ref=w=iw:h='trunc(ow/mdar/2)*2'[v1][v0];[v0][v1]vstack=inputs=2[vout]"
+    } else {
+        "[1:v][0:v]scale2ref=w='trunc(oh*mdar/2)*2':h=ih[v1][v0];[v0][v1]hstack=inputs=2[vout]"
+    };
+
+    let out = Command::new(ffmpeg_path)
+        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+        .arg(first)
+        .arg("-i")
+        .arg(second)
+        .args([
+            "-filter_complex",
+            filter_graph,
+            "-map",
+            "[vout]",
+            "-map",
+            "0:a?",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+        ])
+        .arg(output)
+        .output()?;
+
+    if !out.status.success() {
+        return Err(WandelError::FfmpegFailed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    let size = std::fs::metadata(output)?.len();
+    if size == 0 {
+        return Err(WandelError::FfmpegFailed(
+            "Video comparison produced an empty file".into(),
+        ));
+    }
+    Ok(size)
+}

@@ -272,6 +272,8 @@ export interface ImageSettings {
   neonEdges?: number;
   kaleidoscope?: boolean;
   stencilThreshold?: number;
+  scanlines?: number;
+  channelSwap?: ChannelSwapMode;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -283,6 +285,8 @@ export interface ImageSettings {
   captionText?: string | null;
   duotone?: [string, string] | null;
 }
+
+export type ChannelSwapMode = "none" | "rbg" | "grb" | "bgr" | "infrared";
 
 export type SubtitlePosition = "social_safe" | "bottom" | "center" | "top";
 

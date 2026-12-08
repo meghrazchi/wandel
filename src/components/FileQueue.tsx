@@ -89,6 +89,7 @@ interface FileQueueProps {
   onStitchImages: (vertical: boolean) => void;
   onCreateSpriteSheet: () => void;
   onMergeVideos: () => void;
+  onCompareVideos: () => void;
   onMergePdfs: () => void;
   onInterleavePdfs: () => void;
   onSplitPdf: (item: QueueItem) => void;
@@ -120,6 +121,7 @@ interface FileQueueProps {
   onFourUpPdf: (item: QueueItem) => void;
   onInsertBlankPdfPages: (item: QueueItem) => void;
   onAddPdfCover: (item: QueueItem) => void;
+  onPdfLongImage: (item: QueueItem) => void;
   onEditPdfMeta: (item: QueueItem) => void;
   onDeblankPdf: (item: QueueItem) => void;
   onCropPdfMargins: (item: QueueItem) => void;
@@ -170,6 +172,7 @@ export function FileQueue({
   onStitchImages,
   onCreateSpriteSheet,
   onMergeVideos,
+  onCompareVideos,
   onMergePdfs,
   onInterleavePdfs,
   onSplitPdf,
@@ -201,6 +204,7 @@ export function FileQueue({
   onFourUpPdf,
   onInsertBlankPdfPages,
   onAddPdfCover,
+  onPdfLongImage,
   onEditPdfMeta,
   onDeblankPdf,
   onCropPdfMargins,
@@ -401,7 +405,10 @@ export function FileQueue({
                     </>
                   )}
                   {rawVideoCount >= 2 && (
-                    <MenuRow icon={<Film className="h-3.5 w-3.5 text-indigo-500" />} label={`Merge ${rawVideoCount} Videos`} onClick={() => { setBatchMenuOpen(false); onMergeVideos(); }} />
+                    <>
+                      <MenuRow icon={<Film className="h-3.5 w-3.5 text-indigo-500" />} label={`Merge ${rawVideoCount} Videos`} onClick={() => { setBatchMenuOpen(false); onMergeVideos(); }} />
+                      <MenuRow icon={<Film className="h-3.5 w-3.5 text-indigo-500" />} label="Before / After Video Compare" onClick={() => { setBatchMenuOpen(false); onCompareVideos(); }} />
+                    </>
                   )}
                   <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
                   <MenuRow icon={<Wrench className="h-3.5 w-3.5 text-indigo-500" />} label="Run Multi-Step Pipeline..." onClick={() => { setBatchMenuOpen(false); onOpenPipeline(); }} />
@@ -792,6 +799,7 @@ export function FileQueue({
                               <MenuRow icon={<Layers className="h-3.5 w-3.5 text-indigo-500" />} label="4-Up Handout (2x2 Grid)" onClick={() => { setOpenRowMenuId(null); onFourUpPdf(item); }} />
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Insert Blank Note Pages" onClick={() => { setOpenRowMenuId(null); onInsertBlankPdfPages(item); }} />
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Add Cover / Title Page" onClick={() => { setOpenRowMenuId(null); onAddPdfCover(item); }} />
+                              <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Export as Long Image" onClick={() => { setOpenRowMenuId(null); onPdfLongImage(item); }} />
                               <MenuRow icon={<Info className="h-3.5 w-3.5 text-amber-500" />} label="Edit PDF Metadata" onClick={() => { setOpenRowMenuId(null); onEditPdfMeta(item); }} />
                               <MenuRow icon={<Trash2 className="h-3.5 w-3.5 text-indigo-500" />} label="Remove Blank Pages" onClick={() => { setOpenRowMenuId(null); onDeblankPdf(item); }} />
                               <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-indigo-500" />} label="Auto-Crop White Margins" onClick={() => { setOpenRowMenuId(null); onCropPdfMargins(item); }} />

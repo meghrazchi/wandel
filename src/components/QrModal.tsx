@@ -103,6 +103,7 @@ export function QrModal({ onClose }: QrModalProps) {
     "table_01,https://example.com/menu?t=1\ntable_02,https://example.com/menu?t=2\ntable_03,https://example.com/menu?t=3"
   );
   const [batchFormat, setBatchFormat] = useState<"png" | "svg" | "webp" | "pdf">("png");
+  const [sheetGrid, setSheetGrid] = useState<"2x3" | "3x4" | "4x5">("3x4");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -392,6 +393,47 @@ export function QrModal({ onClose }: QrModalProps) {
       if (files[0]) await revealItemInDir(files[0]);
     } catch (err) {
       setStatus(`Batch failed: ${String(err)}`);
+    }
+  };
+
+  const handleRunSheetPdf = async () => {
+    const entries: [string, string][] = batchText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !l.startsWith("#"))
+      .map((line, i) => {
+        const comma = line.indexOf(",");
+        if (comma > 0) {
+          return [line.slice(0, comma).trim(), line.slice(comma + 1).trim()];
+        }
+        return [`QR ${String(i + 1).padStart(2, "0")}`, line];
+      });
+    if (entries.length === 0) {
+      setStatus("Enter at least one line to generate a printable QR sheet.");
+      return;
+    }
+    const dest = await save({
+      title: "Save Printable A4 QR Sticker Sheet (PDF)",
+      defaultPath: "wandel_qr_sheet.pdf",
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+    const [cols, rows] = sheetGrid.split("x").map(Number);
+    setStatus(`Imposing ${entries.length} QR codes onto printable A4 sheet (${sheetGrid})...`);
+    try {
+      const [sheets, bytes] = await invoke<[number, number]>("generate_qr_sheet_pdf", {
+        entries,
+        options: qrOptions,
+        cols,
+        rows,
+        outputPath: dest,
+      });
+      setStatus(
+        `Saved ${sheets}-page A4 QR sheet (${entries.length} codes, ${(bytes / 1024).toFixed(0)} KB)!`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setStatus(`QR sheet failed: ${String(err)}`);
     }
   };
 
@@ -1059,14 +1101,34 @@ export function QrModal({ onClose }: QrModalProps) {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => void handleRunBatch()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Export Batch Folder
-              </button>
+              <div className="flex items-center gap-2">
+                <select
+                  value={sheetGrid}
+                  onChange={(e) => setSheetGrid(e.target.value as "2x3" | "3x4" | "4x5")}
+                  title="A4 sticker grid layout"
+                  className="rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+                >
+                  <option value="2x3">2x3 (6/page)</option>
+                  <option value="3x4">3x4 (12/page)</option>
+                  <option value="4x5">4x5 (20/page)</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void handleRunSheetPdf()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-300 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Printable A4 Sheet (PDF)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRunBatch()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export Batch Folder
+                </button>
+              </div>
             </div>
             {status && (
               <p className="text-center text-xs font-medium text-emerald-500">{status}</p>

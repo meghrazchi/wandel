@@ -647,6 +647,14 @@ enum Commands {
         #[arg(long, default_value_t = 0)]
         stencil: u8,
 
+        /// Retro CRT horizontal scanlines strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        scanlines: f32,
+
+        /// RGB channel swap or false-color Infrared Aerochrome look (rbg, grb, bgr, infrared)
+        #[arg(long)]
+        channel_swap: Option<String>,
+
         /// Broadcast voice noise gate for audio (agate)
         #[arg(long)]
         audio_gate: bool,
@@ -1431,6 +1439,53 @@ enum Commands {
         /// Optional cover page author / date footer
         #[arg(long)]
         author: Option<String>,
+    },
+
+    /// Export all pages of a PDF as a single continuous vertical scrolling image
+    PdfLongImage {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 150)]
+        dpi: u16,
+        #[arg(long, default_value_t = 16)]
+        gap: u32,
+    },
+
+    /// Generate a printable multi-page A4 PDF sticker/label sheet of QR codes from a CSV/text file
+    QrSheet {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 3)]
+        cols: usize,
+        #[arg(long, default_value_t = 4)]
+        rows: usize,
+        #[arg(long, default_value = "#111827")]
+        dark: String,
+        #[arg(long, default_value = "#ffffff")]
+        light: String,
+        #[arg(long)]
+        gradient: Option<String>,
+        #[arg(long, default_value = "rounded")]
+        style: String,
+        #[arg(long, default_value = "rounded")]
+        eye: String,
+        #[arg(long)]
+        logo: Option<PathBuf>,
+        #[arg(long)]
+        frame: Option<String>,
+    },
+
+    /// Composite two videos side-by-side (or top/bottom) for Before/After comparison
+    VideoCompare {
+        first: PathBuf,
+        second: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Stack top-and-bottom instead of side-by-side
+        #[arg(long)]
+        vertical: bool,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -3060,6 +3115,120 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::PdfLongImage {
+            input,
+            output,
+            dpi,
+            gap,
+        } => match wandel_core::convert_pdf_to_long_image(&input, &output, dpi, gap) {
+            Ok((pages, w, h, bytes)) => println!(
+                "Exported {}-page PDF -> {} ({}x{}, {:.1} KB)",
+                pages,
+                output.display(),
+                w,
+                h,
+                bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF long image failed: {}", e);
+                std::process::exit(1);
+            }
+        },
+        Commands::QrSheet {
+            input,
+            output,
+            cols,
+            rows,
+            dark,
+            light,
+            gradient,
+            style,
+            eye,
+            logo,
+            frame,
+        } => {
+            let raw = match std::fs::read_to_string(&input) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Failed to read '{}': {}", input.display(), e);
+                    std::process::exit(1);
+                }
+            };
+            let entries: Vec<(String, String)> = raw
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .enumerate()
+                .map(|(i, line)| {
+                    if let Some((lbl, val)) = line.split_once(',') {
+                        (lbl.trim().to_string(), val.trim().to_string())
+                    } else {
+                        (format!("QR {:02}", i + 1), line.to_string())
+                    }
+                })
+                .collect();
+            let opts = wandel_core::QrOptions {
+                dark_hex: dark,
+                light_hex: light,
+                gradient_hex: gradient,
+                module_style: match style.to_ascii_lowercase().as_str() {
+                    "rounded" => wandel_core::QrModuleStyle::Rounded,
+                    "dots" | "dot" => wandel_core::QrModuleStyle::Dots,
+                    "diamond" => wandel_core::QrModuleStyle::Diamond,
+                    _ => wandel_core::QrModuleStyle::Square,
+                },
+                eye_style: match eye.to_ascii_lowercase().as_str() {
+                    "rounded" => wandel_core::QrEyeStyle::Rounded,
+                    "circle" => wandel_core::QrEyeStyle::Circle,
+                    _ => wandel_core::QrEyeStyle::Square,
+                },
+                logo_path: logo,
+                frame_label: frame,
+                ..Default::default()
+            };
+            match wandel_core::generate_qr_sheet_pdf(&entries, &opts, cols, rows, &output) {
+                Ok((sheets, bytes)) => println!(
+                    "Generated {}-page printable QR sheet ({} codes) -> {} ({:.1} KB)",
+                    sheets,
+                    entries.len(),
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("QR sheet generation failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::VideoCompare {
+            first,
+            second,
+            output,
+            vertical,
+        } => {
+            let Some(ffmpeg_bin) = ffmpeg.as_deref() else {
+                eprintln!("FFmpeg not found in PATH");
+                std::process::exit(1);
+            };
+            match wandel_core::create_comparison_video(
+                &first,
+                &second,
+                &output,
+                vertical,
+                ffmpeg_bin,
+            ) {
+                Ok(bytes) => println!(
+                    "Created {} video comparison -> {} ({:.1} KB)",
+                    if vertical { "vertical" } else { "side-by-side" },
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Video comparison failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -3260,6 +3429,8 @@ fn run() {
             progress_bar,
             kaleidoscope,
             stencil,
+            scanlines,
+            channel_swap,
             audio_gate,
             video_negate,
             video_edges,
@@ -3388,6 +3559,16 @@ fn run() {
             } else {
                 0
             };
+            settings.image.scanlines = scanlines.clamp(0.0, 1.0);
+            if let Some(cs) = channel_swap {
+                settings.image.channel_swap = match cs.to_ascii_lowercase().as_str() {
+                    "rbg" => wandel_core::ChannelSwapMode::Rbg,
+                    "grb" => wandel_core::ChannelSwapMode::Grb,
+                    "bgr" => wandel_core::ChannelSwapMode::Bgr,
+                    "infrared" | "ir" | "aerochrome" => wandel_core::ChannelSwapMode::Infrared,
+                    _ => wandel_core::ChannelSwapMode::None,
+                };
+            }
             settings.video.mix_audio_volume = mix_audio_vol.map(|v| v.clamp(0.05, 1.0));
             settings.video.video_hue_deg = video_hue.clamp(-180.0, 180.0);
             settings.video.video_motion_blur = video_motion_blur;
