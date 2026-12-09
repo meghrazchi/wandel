@@ -810,8 +810,17 @@ pub fn apply_post_decode_pipeline(
     if settings.stencil_threshold >= 32 {
         processed = apply_stencil_cutout(processed, settings.stencil_threshold.clamp(32, 224));
     }
+    if settings.auto_white_balance {
+        processed = apply_auto_white_balance(processed);
+    }
     if settings.channel_swap != crate::settings::ChannelSwapMode::None {
         processed = apply_channel_swap(processed, settings.channel_swap);
+    }
+    if settings.light_leak > 0.01 {
+        processed = apply_analog_light_leak(processed, settings.light_leak.clamp(0.0, 1.0));
+    }
+    if settings.lens_distortion.abs() > 0.01 {
+        processed = apply_lens_distortion(processed, settings.lens_distortion.clamp(-1.0, 1.0));
     }
     if settings.scanlines > 0.01 {
         processed = apply_crt_scanlines(processed, settings.scanlines.clamp(0.0, 1.0));
@@ -898,6 +907,16 @@ pub fn apply_post_decode_pipeline(
         if !twm.text.trim().is_empty() {
             processed = apply_text_watermark(processed, twm)?;
         }
+    }
+
+    if let Some(qro) = &settings.qr_overlay {
+        if !qro.content.trim().is_empty() {
+            processed = apply_qr_overlay(processed, qro)?;
+        }
+    }
+
+    if settings.reflection_percent >= 5 {
+        processed = apply_glossy_reflection(processed, settings.reflection_percent.clamp(5, 50));
     }
 
     if let Some(cap) = &settings.caption_text {
@@ -3080,6 +3099,281 @@ fn apply_crt_scanlines(img: DynamicImage, strength: f32) -> DynamicImage {
             }
         });
     DynamicImage::ImageRgba8(rgba)
+}
+
+/// Radial barrel/pincushion lens distortion (`k` in `-1.0..=1.0`, negative de-fishes, positive
+/// applies fisheye bulge) using parallel bilinear sampling.
+fn apply_lens_distortion(img: DynamicImage, k: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let src = img.to_rgba8();
+    let (w, h) = src.dimensions();
+    if w < 4 || h < 4 || k.abs() <= 0.01 {
+        return DynamicImage::ImageRgba8(src);
+    }
+    let src_raw = src.as_raw();
+    let cx = (w as f32 - 1.0) * 0.5;
+    let cy = (h as f32 - 1.0) * 0.5;
+    let max_r = cx.hypot(cy).max(1.0);
+    let stride = (w as usize) * 4;
+    let mut out_raw = vec![0u8; (w as usize) * (h as usize) * 4];
+
+    out_raw
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let dy = (y as f32 - cy) / max_r;
+            for x in 0..w as usize {
+                let dx = (x as f32 - cx) / max_r;
+                let r2 = dx * dx + dy * dy;
+                // Inverse radial mapping: positive k magnifies center (fisheye bulge);
+                // negative k pulls corners inward (barrel de-fish).
+                let denom = (1.0 + k * r2).max(0.15);
+                let sx = cx + (dx / denom) * max_r;
+                let sy = cy + (dy / denom) * max_r;
+                let dst = x * 4;
+                if sx >= 0.0 && sy >= 0.0 && sx <= (w - 1) as f32 && sy <= (h - 1) as f32 {
+                    let x0 = sx.floor() as usize;
+                    let y0 = sy.floor() as usize;
+                    let x1 = (x0 + 1).min(w as usize - 1);
+                    let y1 = (y0 + 1).min(h as usize - 1);
+                    let fx = sx - x0 as f32;
+                    let fy = sy - y0 as f32;
+                    let i00 = y0 * stride + x0 * 4;
+                    let i10 = y0 * stride + x1 * 4;
+                    let i01 = y1 * stride + x0 * 4;
+                    let i11 = y1 * stride + x1 * 4;
+                    for c in 0..4 {
+                        let top =
+                            src_raw[i00 + c] as f32 * (1.0 - fx) + src_raw[i10 + c] as f32 * fx;
+                        let bot =
+                            src_raw[i01 + c] as f32 * (1.0 - fx) + src_raw[i11 + c] as f32 * fx;
+                        let val = top * (1.0 - fy) + bot * fy;
+                        row[dst + c] = val.round().clamp(0.0, 255.0) as u8;
+                    }
+                } else {
+                    row[dst..dst + 4].copy_from_slice(&[0, 0, 0, 255]);
+                }
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(src))
+}
+
+/// Appends a glossy vertically-mirrored, smoothly alpha-faded floor reflection directly below
+/// the image (height = `percent`% of original height, clamped to `5..=50`).
+fn apply_glossy_reflection(img: DynamicImage, percent: u8) -> DynamicImage {
+    use rayon::prelude::*;
+    let src = img.to_rgba8();
+    let (w, h) = src.dimensions();
+    let refl_h = ((h as f32 * f32::from(percent.clamp(5, 50)) / 100.0).round() as u32).max(4);
+    let total_h = h.saturating_add(refl_h);
+    let stride = (w as usize) * 4;
+    let src_raw = src.as_raw();
+    let mut out_raw = vec![0u8; (w as usize) * (total_h as usize) * 4];
+    out_raw[..src_raw.len()].copy_from_slice(src_raw);
+
+    let refl_slice = &mut out_raw[src_raw.len()..];
+    refl_slice
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(ry, row)| {
+            let src_y = (h as usize - 1).saturating_sub(ry);
+            let t = ry as f32 / refl_h.max(1) as f32;
+            // Smooth quadratic falloff starting at 52% peak gloss opacity
+            let fade = 0.52 * (1.0 - t) * (1.0 - t);
+            let src_row = &src_raw[src_y * stride..(src_y + 1) * stride];
+            for (dst_px, src_px) in row
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(src_row.as_chunks::<4>().0)
+            {
+                dst_px[0] = src_px[0];
+                dst_px[1] = src_px[1];
+                dst_px[2] = src_px[2];
+                dst_px[3] = ((src_px[3] as f32) * fade).round().clamp(0.0, 255.0) as u8;
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, total_h, out_raw).unwrap_or(src))
+}
+
+fn apply_auto_white_balance(img: DynamicImage) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.into_rgba8();
+    let (sum_r, sum_g, sum_b, count) = rgba
+        .as_raw()
+        .as_chunks::<4>()
+        .0
+        .par_iter()
+        .fold(
+            || (0.0f64, 0.0f64, 0.0f64, 0u64),
+            |acc, px| {
+                if px[3] > 16 {
+                    (
+                        acc.0 + f64::from(px[0]),
+                        acc.1 + f64::from(px[1]),
+                        acc.2 + f64::from(px[2]),
+                        acc.3 + 1,
+                    )
+                } else {
+                    acc
+                }
+            },
+        )
+        .reduce(
+            || (0.0, 0.0, 0.0, 0),
+            |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2, a.3 + b.3),
+        );
+
+    if count == 0 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let avg_r = (sum_r / count as f64).max(1.0);
+    let avg_g = (sum_g / count as f64).max(1.0);
+    let avg_b = (sum_b / count as f64).max(1.0);
+    let gray = (avg_r + avg_g + avg_b) / 3.0;
+    let gain_r = (gray / avg_r).clamp(0.5, 2.0) as f32;
+    let gain_g = (gray / avg_g).clamp(0.5, 2.0) as f32;
+    let gain_b = (gray / avg_b).clamp(0.5, 2.0) as f32;
+
+    rgba.as_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .par_iter_mut()
+        .for_each(|px| {
+            px[0] = (f32::from(px[0]) * gain_r).round().clamp(0.0, 255.0) as u8;
+            px[1] = (f32::from(px[1]) * gain_g).round().clamp(0.0, 255.0) as u8;
+            px[2] = (f32::from(px[2]) * gain_b).round().clamp(0.0, 255.0) as u8;
+        });
+
+    DynamicImage::ImageRgba8(rgba)
+}
+
+fn apply_analog_light_leak(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let mut rgba = img.into_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+    let s = strength.clamp(0.0, 1.0);
+    let wf = w as f32;
+    let hf = h as f32;
+    let w_usize = w as usize;
+
+    rgba.as_mut()
+        .par_chunks_mut(w_usize * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let ny = y as f32 / hf;
+            for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let nx = x as f32 / wf;
+                // Warm amber/coral glow radiating from left edge & top-left corner
+                let left_band = (1.0 - (nx / 0.48).min(1.0)).powf(2.2);
+                let corner_flare = (1.0 - ((nx * nx + ny * ny).sqrt() / 0.65).min(1.0)).powf(2.0);
+                let leak = ((left_band * 0.7 + corner_flare * 0.65) * s).clamp(0.0, 0.92);
+                if leak <= 0.002 {
+                    continue;
+                }
+                let lr = 255.0 * leak;
+                let lg = (110.0 + 75.0 * (1.0 - ny)) * leak;
+                let lb = 42.0 * leak;
+                // Screen blend: 1 - (1 - a)(1 - b)
+                let screen = |base: u8, add: f32| -> u8 {
+                    let a = f32::from(base) / 255.0;
+                    let b = (add / 255.0).clamp(0.0, 1.0);
+                    ((1.0 - (1.0 - a) * (1.0 - b)) * 255.0)
+                        .round()
+                        .clamp(0.0, 255.0) as u8
+                };
+                px[0] = screen(px[0], lr);
+                px[1] = screen(px[1], lg);
+                px[2] = screen(px[2], lb);
+            }
+        });
+
+    DynamicImage::ImageRgba8(rgba)
+}
+
+fn apply_qr_overlay(
+    img: DynamicImage,
+    overlay: &crate::settings::QrOverlaySettings,
+) -> Result<DynamicImage> {
+    let mut base = img.into_rgba8();
+    let (bw, bh) = base.dimensions();
+    let opts = crate::settings::QrOptions {
+        dark_hex: overlay.dark_hex.clone(),
+        light_hex: overlay.light_hex.clone(),
+        module_style: crate::settings::QrModuleStyle::Rounded,
+        eye_style: crate::settings::QrEyeStyle::Rounded,
+        margin_modules: 2,
+        frame_label: overlay.frame_label.clone(),
+        ..Default::default()
+    };
+    let svg = generate_styled_qr_svg(&overlay.content, &opts)?;
+    let parse_opt = resvg::usvg::Options {
+        fontdb: cached_fontdb(),
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(&svg, &parse_opt)
+        .map_err(|e| WandelError::ImageEncode(format!("QR overlay SVG error: {}", e)))?;
+
+    let target_w = ((bw as f32) * (overlay.scale_percent.clamp(6.0, 45.0) / 100.0))
+        .round()
+        .clamp(48.0, (bw as f32 * 0.5).max(48.0)) as u32;
+    let aspect = tree.size().height() / tree.size().width().max(1.0);
+    let target_h = ((target_w as f32) * aspect).round().max(48.0) as u32;
+
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(target_w, target_h)
+        .ok_or_else(|| WandelError::ImageEncode("QR overlay pixmap error".into()))?;
+    let sx = target_w as f32 / tree.size().width().max(1.0);
+    let sy = target_h as f32 / tree.size().height().max(1.0);
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(sx, sy),
+        &mut pixmap.as_mut(),
+    );
+
+    let mut rgba = vec![0u8; (target_w as usize) * (target_h as usize) * 4];
+    for (dst, src) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pixmap.data().as_chunks::<4>().0.iter())
+    {
+        let a = src[3];
+        if a == 0 {
+            continue;
+        }
+        let af = f32::from(a) / 255.0;
+        dst[0] = (f32::from(src[0]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[1] = (f32::from(src[1]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[2] = (f32::from(src[2]) / af).round().clamp(0.0, 255.0) as u8;
+        dst[3] = a;
+    }
+    let qr_img = image::RgbaImage::from_raw(target_w, target_h, rgba)
+        .ok_or_else(|| WandelError::ImageEncode("QR overlay RGBA mismatch".into()))?;
+
+    let m = overlay.margin_px.min(bw / 4).min(bh / 4);
+    let max_x = bw.saturating_sub(target_w);
+    let max_y = bh.saturating_sub(target_h);
+    let (ox, oy) = match overlay.position {
+        WatermarkPosition::TopLeft => (m.min(max_x), m.min(max_y)),
+        WatermarkPosition::TopCenter => (max_x / 2, m.min(max_y)),
+        WatermarkPosition::TopRight => (max_x.saturating_sub(m), m.min(max_y)),
+        WatermarkPosition::MiddleLeft => (m.min(max_x), max_y / 2),
+        WatermarkPosition::Center => (max_x / 2, max_y / 2),
+        WatermarkPosition::MiddleRight => (max_x.saturating_sub(m), max_y / 2),
+        WatermarkPosition::BottomLeft => (m.min(max_x), max_y.saturating_sub(m)),
+        WatermarkPosition::BottomCenter => (max_x / 2, max_y.saturating_sub(m)),
+        WatermarkPosition::BottomRight | WatermarkPosition::Custom => {
+            (max_x.saturating_sub(m), max_y.saturating_sub(m))
+        }
+    };
+
+    image::imageops::overlay(&mut base, &qr_img, i64::from(ox), i64::from(oy));
+    Ok(DynamicImage::ImageRgba8(base))
 }
 
 fn compute_histograms(img: &DynamicImage) -> (Vec<u8>, [Vec<u8>; 3]) {
@@ -5677,7 +5971,7 @@ pub fn save_styled_qr(
     Ok(std::fs::metadata(output)?.len())
 }
 
-fn classify_qr_payload(content: &str) -> String {
+pub(crate) fn classify_qr_payload(content: &str) -> String {
     let trimmed = content.trim();
     let lower = trimmed.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {

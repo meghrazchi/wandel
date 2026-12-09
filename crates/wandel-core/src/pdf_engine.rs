@@ -4337,6 +4337,249 @@ pub fn convert_pdf_to_long_image(
     Ok((total_pages, canvas_w, canvas_h, size))
 }
 
+/// Scans every page of a PDF in parallel (`hayro` + `rayon` + `rqrr`) and returns all embedded
+/// QR codes found along with their 1-based page numbers and classified payload types.
+pub fn scan_pdf_qr_codes(input: &Path, dpi: u16) -> Result<Vec<crate::settings::PdfQrHit>> {
+    let bytes = Arc::new(std::fs::read(input)?);
+    let pdf = HayroPdf::new(Arc::clone(&bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let total_pages = pdf.pages().len();
+    if total_pages == 0 {
+        return Ok(Vec::new());
+    }
+
+    let scale = f32::from(dpi.clamp(96, 240)) / 72.0;
+    let per_page: Result<Vec<Vec<crate::settings::PdfQrHit>>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
+                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+            let page = thread_pdf
+                .pages()
+                .get(idx)
+                .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            );
+            let gray = pixmap_to_dynamic_image(pixmap)?.to_luma8();
+            let mut prepared = rqrr::PreparedImage::prepare(gray);
+            let grids = prepared.detect_grids();
+            let mut hits = Vec::new();
+            for grid in grids {
+                if let Ok((_meta, content)) = grid.decode() {
+                    let kind = crate::image_engine::classify_qr_payload(&content);
+                    hits.push(crate::settings::PdfQrHit {
+                        page: idx + 1,
+                        content,
+                        kind,
+                    });
+                }
+            }
+            Ok(hits)
+        })
+        .collect();
+
+    Ok(per_page?.into_iter().flatten().collect())
+}
+
+/// Visually compares two PDFs page-by-page in parallel (`hayro` + `rayon`), highlights pixel-level
+/// changes in vivid magenta over a dimmed grayscale page canvas, and writes a multi-page Diff PDF.
+pub fn compare_pdfs(
+    pdf_a: &Path,
+    pdf_b: &Path,
+    output: &Path,
+    dpi: u16,
+    threshold: u8,
+) -> Result<crate::settings::PdfDiffResult> {
+    let bytes_a = Arc::new(std::fs::read(pdf_a)?);
+    let bytes_b = Arc::new(std::fs::read(pdf_b)?);
+    let doc_a = HayroPdf::new(Arc::clone(&bytes_a))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse first PDF: {:?}", e)))?;
+    let doc_b = HayroPdf::new(Arc::clone(&bytes_b))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse second PDF: {:?}", e)))?;
+    let count_a = doc_a.pages().len();
+    let count_b = doc_b.pages().len();
+    let total_pages = count_a.max(count_b);
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("Both PDFs have 0 pages".into()));
+    }
+
+    let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
+    let thresh = threshold.max(1);
+
+    let rendered: Result<Vec<(crate::settings::PdfDiffPage, image::RgbImage)>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let render_one = |bytes: &Arc<Vec<u8>>, page_idx: usize| -> Result<image::RgbImage> {
+                let pdf = HayroPdf::new(Arc::clone(bytes))
+                    .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+                let page = pdf
+                    .pages()
+                    .get(page_idx)
+                    .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+                let cache = RenderCache::new();
+                let pixmap = hayro::render(
+                    page,
+                    &cache,
+                    &InterpreterSettings::default(),
+                    &RenderSettings::default(),
+                    &PixmapSettings {
+                        x_scale: scale,
+                        y_scale: scale,
+                        bg_color: WHITE,
+                    },
+                );
+                Ok(pixmap_to_dynamic_image(pixmap)?.to_rgb8())
+            };
+
+            let img_a_opt = if idx < count_a {
+                Some(render_one(&bytes_a, idx)?)
+            } else {
+                None
+            };
+            let img_b_opt = if idx < count_b {
+                Some(render_one(&bytes_b, idx)?)
+            } else {
+                None
+            };
+
+            let (img_a, img_b) = match (img_a_opt, img_b_opt) {
+                (Some(a), Some(b)) => {
+                    if a.dimensions() == b.dimensions() {
+                        (a, b)
+                    } else {
+                        let resized = image::imageops::resize(
+                            &b,
+                            a.width(),
+                            a.height(),
+                            image::imageops::FilterType::Triangle,
+                        );
+                        (a, resized)
+                    }
+                }
+                (Some(a), None) => {
+                    let blank = image::RgbImage::from_pixel(
+                        a.width(),
+                        a.height(),
+                        image::Rgb([255, 255, 255]),
+                    );
+                    (a, blank)
+                }
+                (None, Some(b)) => {
+                    let blank = image::RgbImage::from_pixel(
+                        b.width(),
+                        b.height(),
+                        image::Rgb([255, 255, 255]),
+                    );
+                    (blank, b)
+                }
+                (None, None) => unreachable!(),
+            };
+
+            let (w, h) = img_a.dimensions();
+            let mut diff_img = image::RgbImage::new(w, h);
+            let mut changed_pixels: u64 = 0;
+            let total_pixels = u64::from(w) * u64::from(h);
+
+            for (dst, (pa, pb)) in diff_img
+                .pixels_mut()
+                .zip(img_a.pixels().zip(img_b.pixels()))
+            {
+                let dr = pa.0[0].abs_diff(pb.0[0]);
+                let dg = pa.0[1].abs_diff(pb.0[1]);
+                let db = pa.0[2].abs_diff(pb.0[2]);
+                if dr.max(dg).max(db) > thresh {
+                    changed_pixels += 1;
+                    dst.0 = [236, 72, 153];
+                } else {
+                    let luma = (u16::from(pa.0[0]) * 30
+                        + u16::from(pa.0[1]) * 59
+                        + u16::from(pa.0[2]) * 11)
+                        / 100;
+                    let soft = ((luma + 255) / 2) as u8;
+                    dst.0 = [soft, soft, soft];
+                }
+            }
+
+            let diff_percent = if total_pixels > 0 {
+                (changed_pixels as f32 / total_pixels as f32) * 100.0
+            } else {
+                0.0
+            };
+
+            Ok((
+                crate::settings::PdfDiffPage {
+                    page: idx + 1,
+                    changed_pixels,
+                    total_pixels,
+                    diff_percent,
+                },
+                diff_img,
+            ))
+        })
+        .collect();
+
+    let results = rendered?;
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_dir = TempDirGuard(std::env::temp_dir().join(format!(
+        "wandel_pdf_diff_{}_{}",
+        std::process::id(),
+        nanos
+    )));
+    std::fs::create_dir_all(&tmp_dir.0)?;
+    let mut img_paths = Vec::with_capacity(results.len());
+    let mut pages = Vec::with_capacity(results.len());
+    let mut changed_pages = 0usize;
+    let mut max_diff_percent = 0.0f32;
+
+    for (i, (stat, img)) in results.into_iter().enumerate() {
+        if stat.changed_pixels > 0 {
+            changed_pages += 1;
+        }
+        if stat.diff_percent > max_diff_percent {
+            max_diff_percent = stat.diff_percent;
+        }
+        pages.push(stat);
+        let p = tmp_dir.0.join(format!("diff_{:04}.png", i));
+        img.save(&p)
+            .map_err(|e| WandelError::ImageEncode(e.to_string()))?;
+        img_paths.push(p);
+    }
+
+    let output_bytes = merge_images_to_pdf(
+        &img_paths,
+        output,
+        &crate::settings::ImageSettings::default(),
+        crate::settings::PdfPageFit::FitToImage,
+        None,
+    )?;
+
+    Ok(crate::settings::PdfDiffResult {
+        pages,
+        changed_pages,
+        max_diff_percent,
+        output_bytes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

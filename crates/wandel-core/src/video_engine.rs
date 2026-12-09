@@ -415,6 +415,32 @@ where
         }
     }
 
+    // Optional branded corner QR code overlay PNG rendered once in pure Rust
+    let mut qr_overlay_png: Option<PathBuf> = None;
+    if is_regular_video {
+        if let Some(ref qro) = settings.qr_overlay {
+            if !qro.content.trim().is_empty() {
+                let tmp_qr_png = std::env::temp_dir().join(format!(
+                    "wandel_vid_qr_{}_{}.png",
+                    std::process::id(),
+                    unique_ns
+                ));
+                let qr_opts = crate::settings::QrOptions {
+                    dark_hex: qro.dark_hex.clone(),
+                    light_hex: qro.light_hex.clone(),
+                    module_style: crate::settings::QrModuleStyle::Rounded,
+                    eye_style: crate::settings::QrEyeStyle::Rounded,
+                    margin_modules: 2,
+                    frame_label: qro.frame_label.clone(),
+                    ..Default::default()
+                };
+                crate::image_engine::save_styled_qr(&qro.content, &qr_opts, 512, &tmp_qr_png)?;
+                temp_guard.0.push(tmp_qr_png.clone());
+                qr_overlay_png = Some(tmp_qr_png);
+            }
+        }
+    }
+
     let auto_crop_filter = if settings.auto_crop_black
         && !settings.remux_only
         && matches!(settings.target, VideoTarget::Video(_))
@@ -441,6 +467,7 @@ where
         text_wm_png.as_deref(),
         caption_png.as_deref(),
         sub_ffconcat.as_deref(),
+        qr_overlay_png.as_deref(),
     );
 
     let first_attempt = run_ffmpeg_with_progress(
@@ -476,6 +503,7 @@ where
                 text_wm_png.as_deref(),
                 caption_png.as_deref(),
                 sub_ffconcat.as_deref(),
+                qr_overlay_png.as_deref(),
             );
             run_ffmpeg_with_progress(
                 ffmpeg_path,
@@ -675,6 +703,7 @@ fn build_ffmpeg_args(
     text_wm_png: Option<&Path>,
     caption_png: Option<&Path>,
     sub_ffconcat: Option<&Path>,
+    qr_overlay_png: Option<&Path>,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-y".into(),
@@ -729,6 +758,7 @@ fn build_ffmpeg_args(
     let mut sub_burn_idx = None;
     let mut sub_soft_idx = None;
     let mut pbar_input_idx = None;
+    let mut qr_input_idx = None;
 
     if let Some(audio_path) = settings.replace_audio_path.as_ref().filter(|p| p.is_file()) {
         args.extend(["-i".into(), audio_path.to_string_lossy().into_owned()]);
@@ -806,6 +836,15 @@ fn build_ffmpeg_args(
                 format!("color=c=0x{}:s=16x8", valid_hex),
             ]);
             pbar_input_idx = Some(next_input_idx);
+            next_input_idx += 1;
+        }
+    }
+
+    if matches!(settings.target, VideoTarget::Video(fmt) if !matches!(fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp))
+    {
+        if let Some(qp) = qr_overlay_png.filter(|p| p.is_file()) {
+            args.extend(["-i".into(), qp.to_string_lossy().into_owned()]);
+            qr_input_idx = Some(next_input_idx);
         }
     }
 
@@ -814,13 +853,23 @@ fn build_ffmpeg_args(
         && !settings.mute_audio
         && settings.playback_mode != VideoPlaybackMode::Boomerang;
 
+    let has_audio_wave = matches!(settings.target, VideoTarget::Video(fmt) if !matches!(fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp))
+        && !settings.mute_audio
+        && settings.playback_mode != VideoPlaybackMode::Boomerang
+        && settings
+            .audio_wave_hex
+            .as_deref()
+            .is_some_and(|h| !h.trim().is_empty());
+
     let uses_filter_complex = matches!(settings.target, VideoTarget::Video(fmt) if !matches!(fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp))
         && (wm_input_idx.is_some()
             || twm_input_idx.is_some()
             || cap_input_idx.is_some()
             || sub_burn_idx.is_some()
             || pbar_input_idx.is_some()
+            || qr_input_idx.is_some()
             || has_audio_mix
+            || has_audio_wave
             || settings.aspect_reframe != VideoAspectReframe::None
             || settings.playback_mode == VideoPlaybackMode::Boomerang);
 
@@ -1173,6 +1222,7 @@ fn build_ffmpeg_args(
                 || cap_input_idx.is_some()
                 || sub_burn_idx.is_some()
                 || pbar_input_idx.is_some()
+                || qr_input_idx.is_some()
                 || has_audio_mix
             {
                 let mut stages: Vec<String> = Vec::new();
@@ -1305,6 +1355,33 @@ fn build_ffmpeg_args(
                     cur = "[vpbar]".to_string();
                 }
 
+                if let (Some(qidx), Some(qro)) = (qr_input_idx, &settings.qr_overlay) {
+                    let frac = (qro.scale_percent.clamp(6.0, 45.0) / 100.0).clamp(0.06, 0.45);
+                    let m = qro.margin_px;
+                    let (ox, oy) = match qro.position {
+                        WatermarkPosition::TopLeft => (format!("{m}"), format!("{m}")),
+                        WatermarkPosition::TopCenter => ("(W-w)/2".into(), format!("{m}")),
+                        WatermarkPosition::TopRight => (format!("W-w-{m}"), format!("{m}")),
+                        WatermarkPosition::MiddleLeft => (format!("{m}"), "(H-h)/2".into()),
+                        WatermarkPosition::Center => ("(W-w)/2".into(), "(H-h)/2".into()),
+                        WatermarkPosition::MiddleRight => (format!("W-w-{m}"), "(H-h)/2".into()),
+                        WatermarkPosition::BottomLeft => (format!("{m}"), format!("H-h-{m}")),
+                        WatermarkPosition::BottomCenter => ("(W-w)/2".into(), format!("H-h-{m}")),
+                        WatermarkPosition::BottomRight | WatermarkPosition::Custom => {
+                            (format!("W-w-{m}"), format!("H-h-{m}"))
+                        }
+                    };
+                    stages.push(format!(
+                        "[{q}:v]{cur}scale2ref=w='trunc(iw*{sf:.4}/2)*2':h='trunc(ow/mdar/2)*2'[qrs][qref];[qref][qrs]overlay={ox}:{oy}[vqr]",
+                        q = qidx,
+                        cur = cur,
+                        sf = frac,
+                        ox = ox,
+                        oy = oy,
+                    ));
+                    cur = "[vqr]".to_string();
+                }
+
                 if has_boomerang {
                     stages.push(format!(
                         "{cur}split[bm_f][bm_r];[bm_r]reverse[bm_rv];[bm_f][bm_rv]concat=n=2:v=1:a=0[vbm]"
@@ -1324,6 +1401,30 @@ fn build_ffmpeg_args(
                         ));
                         mixed_audio_label = Some("[amix_out]");
                     }
+                }
+
+                if has_audio_wave {
+                    let raw_hex = settings.audio_wave_hex.as_deref().unwrap_or("#6366f1");
+                    let trimmed = raw_hex.trim().trim_start_matches('#');
+                    let valid_hex =
+                        if trimmed.len() == 6 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+                            trimmed
+                        } else {
+                            "6366f1"
+                        };
+                    let wave_audio_src = if let Some(lbl) = mixed_audio_label {
+                        stages.push(format!("{lbl}asplit=2[amix_enc][amix_wave]"));
+                        mixed_audio_label = Some("[amix_enc]");
+                        "[amix_wave]".to_string()
+                    } else if let Some(aidx) = replace_audio_idx {
+                        format!("[{aidx}:a]")
+                    } else {
+                        "[0:a]".to_string()
+                    };
+                    stages.push(format!(
+                        "{wave_audio_src}showwaves=s=960x110:mode=cline:colors=0x{valid_hex}:rate=30,format=rgba[awave];[awave]{cur}scale2ref=w=iw:h='trunc(ih*0.14/2)*2'[aw_s][aw_ref];[aw_ref][aw_s]overlay=(W-w)/2:H-h-16:shortest=1[vaw]"
+                    ));
+                    cur = "[vaw]".to_string();
                 }
 
                 let video_map = if cur == "[0:v]" {
@@ -1459,7 +1560,9 @@ fn build_ffmpeg_args(
                 && cap_input_idx.is_none()
                 && sub_burn_idx.is_none()
                 && pbar_input_idx.is_none()
+                && qr_input_idx.is_none()
                 && !has_audio_mix
+                && !has_audio_wave
                 && matches!(
                     video_fmt,
                     VideoFormat::Mp4H264
@@ -2620,6 +2723,181 @@ pub fn create_comparison_video(
     if size == 0 {
         return Err(WandelError::FfmpegFailed(
             "Video comparison produced an empty file".into(),
+        ));
+    }
+    Ok(size)
+}
+
+/// Composites a secondary Picture-in-Picture (PiP) overlay video inside any corner of a primary
+/// video (`scale2ref` + `overlay` + `-shortest`), preserving main video audio if present.
+pub fn create_pip_video(
+    main_video: &Path,
+    overlay_video: &Path,
+    output: &Path,
+    position: WatermarkPosition,
+    scale_percent: f32,
+    margin_px: u32,
+    ffmpeg_path: &Path,
+) -> Result<u64> {
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let sf = (scale_percent.clamp(10.0, 50.0) / 100.0).clamp(0.10, 0.50);
+    let m = margin_px;
+    let (ox, oy) = match position {
+        WatermarkPosition::TopLeft => (format!("{m}"), format!("{m}")),
+        WatermarkPosition::TopCenter => ("(W-w)/2".into(), format!("{m}")),
+        WatermarkPosition::TopRight => (format!("W-w-{m}"), format!("{m}")),
+        WatermarkPosition::MiddleLeft => (format!("{m}"), "(H-h)/2".into()),
+        WatermarkPosition::Center => ("(W-w)/2".into(), "(H-h)/2".into()),
+        WatermarkPosition::MiddleRight => (format!("W-w-{m}"), "(H-h)/2".into()),
+        WatermarkPosition::BottomLeft => (format!("{m}"), format!("H-h-{m}")),
+        WatermarkPosition::BottomCenter => ("(W-w)/2".into(), format!("H-h-{m}")),
+        WatermarkPosition::BottomRight | WatermarkPosition::Custom => {
+            (format!("W-w-{m}"), format!("H-h-{m}"))
+        }
+    };
+    let filter_graph = format!(
+        "[1:v][0:v]scale2ref=w='trunc(iw*{sf:.4}/2)*2':h='trunc(ow/mdar/2)*2'[pip][base];[base][pip]overlay={ox}:{oy}:shortest=1[vout]"
+    );
+
+    let out = Command::new(ffmpeg_path)
+        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+        .arg(main_video)
+        .arg("-i")
+        .arg(overlay_video)
+        .args([
+            "-filter_complex",
+            &filter_graph,
+            "-map",
+            "[vout]",
+            "-map",
+            "0:a?",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+        ])
+        .arg(output)
+        .output()?;
+
+    if !out.status.success() {
+        return Err(WandelError::FfmpegFailed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    let size = std::fs::metadata(output)?.len();
+    if size == 0 {
+        return Err(WandelError::FfmpegFailed(
+            "PiP video composition produced an empty file".into(),
+        ));
+    }
+    Ok(size)
+}
+
+/// Composites 2 to 4 videos into a synchronized 2x2 (or 2x1 for 2 clips) multi-cam grid MP4
+/// using FFmpeg `xstack`, preserving audio from the first clip when present.
+pub fn create_video_grid(
+    inputs: &[PathBuf],
+    output: &Path,
+    tile_width: u32,
+    tile_height: u32,
+    ffmpeg_path: &Path,
+) -> Result<u64> {
+    if inputs.len() < 2 {
+        return Err(WandelError::FfmpegFailed(
+            "Video grid requires at least 2 input videos".into(),
+        ));
+    }
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let clips = &inputs[..inputs.len().min(4)];
+    let tw = ((tile_width.clamp(160, 1920)) / 2) * 2;
+    let th = ((tile_height.clamp(120, 1080)) / 2) * 2;
+
+    let mut cmd = Command::new(ffmpeg_path);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+    for p in clips {
+        cmd.arg("-i").arg(p);
+    }
+    let pad_fourth = clips.len() == 3;
+    if pad_fourth {
+        cmd.args([
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("color=c=0x0f172a:s={tw}x{th}"),
+        ]);
+    }
+
+    let mut parts = Vec::new();
+    for i in 0..clips.len() {
+        parts.push(format!(
+            "[{i}:v]scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:color=0x0f172a,setsar=1[v{i}]"
+        ));
+    }
+    if pad_fourth {
+        parts.push("[3:v]setsar=1[v3]".to_string());
+    }
+
+    if clips.len() == 2 {
+        parts.push("[v0][v1]xstack=inputs=2:layout=0_0|w0_0:shortest=1[vout]".to_string());
+    } else {
+        parts.push(
+            "[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0:shortest=1[vout]"
+                .to_string(),
+        );
+    }
+
+    let filter_graph = parts.join(";");
+    let out = cmd
+        .args([
+            "-filter_complex",
+            &filter_graph,
+            "-map",
+            "[vout]",
+            "-map",
+            "0:a?",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+        ])
+        .arg(output)
+        .output()?;
+
+    if !out.status.success() {
+        return Err(WandelError::FfmpegFailed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    let size = std::fs::metadata(output)?.len();
+    if size == 0 {
+        return Err(WandelError::FfmpegFailed(
+            "Video grid composition produced an empty file".into(),
         ));
     }
     Ok(size)

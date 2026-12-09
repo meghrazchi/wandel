@@ -1652,3 +1652,89 @@ pub async fn preview_filter_thumbnails(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn create_pip_video(
+    main_path: String,
+    overlay_path: String,
+    output_path: String,
+    position: Option<wandel_core::WatermarkPosition>,
+    scale_percent: Option<f32>,
+    margin_px: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<u64, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let main = PathBuf::from(main_path);
+    let overlay = PathBuf::from(overlay_path);
+    let out = PathBuf::from(output_path);
+    let pos = position.unwrap_or(wandel_core::WatermarkPosition::BottomRight);
+    let scale = scale_percent.unwrap_or(28.0);
+    let margin = margin_px.unwrap_or(24);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::create_pip_video(&main, &overlay, &out, pos, scale, margin, &ffmpeg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn scan_pdf_qr_codes(
+    path: String,
+    dpi: Option<u16>,
+) -> Result<Vec<wandel_core::PdfQrHit>, String> {
+    let input = PathBuf::from(path);
+    let d = dpi.unwrap_or(180);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::scan_pdf_qr_codes(&input, d))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_video_grid(
+    paths: Vec<String>,
+    output_path: String,
+    tile_width: Option<u32>,
+    tile_height: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<u64, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let out = PathBuf::from(output_path);
+    let tw = tile_width.unwrap_or(640);
+    let th = tile_height.unwrap_or(360);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::create_video_grid(&inputs, &out, tw, th, &ffmpeg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn compare_pdfs(
+    first_path: String,
+    second_path: String,
+    output_path: String,
+    dpi: Option<u16>,
+    threshold: Option<u8>,
+) -> Result<wandel_core::PdfDiffResult, String> {
+    let p1 = PathBuf::from(first_path);
+    let p2 = PathBuf::from(second_path);
+    let out = PathBuf::from(output_path);
+    let d = dpi.unwrap_or(150);
+    let thresh = threshold.unwrap_or(12);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::compare_pdfs(&p1, &p2, &out, d, thresh)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}

@@ -774,6 +774,57 @@ where
             _ => wandel_core::ChannelSwapMode::None,
         };
     }
+    if let Some(v) = args.get("autoWhiteBalance").and_then(|v| v.as_bool()) {
+        settings.image.auto_white_balance = v;
+    }
+    if let Some(ll) = args.get("lightLeak").and_then(|v| v.as_f64()) {
+        settings.image.light_leak = (ll as f32).clamp(0.0, 1.0);
+    }
+    if let Some(qro_obj) = args.get("qrOverlay").and_then(|v| v.as_object()) {
+        if let Some(content) = qro_obj.get("content").and_then(|v| v.as_str()) {
+            let qro = wandel_core::QrOverlaySettings {
+                content: content.to_string(),
+                position: parse_watermark_pos(qro_obj.get("position").and_then(|v| v.as_str())),
+                scale_percent: qro_obj
+                    .get("scalePercent")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(16.0) as f32,
+                margin_px: qro_obj
+                    .get("marginPx")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(24) as u32,
+                dark_hex: qro_obj
+                    .get("darkHex")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("#111827")
+                    .to_string(),
+                light_hex: qro_obj
+                    .get("lightHex")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("#ffffff")
+                    .to_string(),
+                frame_label: qro_obj
+                    .get("frameLabel")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
+            };
+            settings.image.qr_overlay = Some(qro.clone());
+            settings.video.qr_overlay = Some(qro);
+        }
+    }
+    if let Some(ld) = args.get("lensDistortion").and_then(|v| v.as_f64()) {
+        settings.image.lens_distortion = (ld as f32).clamp(-1.0, 1.0);
+    }
+    if let Some(rp) = args.get("reflectionPercent").and_then(|v| v.as_u64()) {
+        settings.image.reflection_percent = (rp as u8).min(50);
+    }
+    if let Some(aw) = args
+        .get("audioWaveHex")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+    {
+        settings.video.audio_wave_hex = Some(aw.trim().to_string());
+    }
     if let Some(cc) = args.get("customCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
             cc.get("x").and_then(|v| v.as_f64()),
@@ -2016,6 +2067,48 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 })
                 .map_err(|e| e.to_string())
         }
+        "scan_qr" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for scan_qr");
+            };
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
+            wandel_core::scan_pdf_qr_codes(&input, dpi)
+                .map(|hits| json!({ "input": input, "count": hits.len(), "codes": hits }))
+                .map_err(|e| e.to_string())
+        }
+        "diff" => {
+            let inputs_arr: Vec<PathBuf> = args
+                .get("inputs")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let (pdf_a, pdf_b) = if inputs_arr.len() >= 2 {
+                (inputs_arr[0].clone(), inputs_arr[1].clone())
+            } else if let (Some(a), Some(b)) =
+                (str_arg(args, "input"), str_arg(args, "secondInput"))
+            {
+                if let Err(e) = ctx.validate_path(Path::new(b)) {
+                    return ToolCallOutcome::err(e);
+                }
+                (PathBuf::from(a), PathBuf::from(b))
+            } else {
+                return ToolCallOutcome::err(
+                    "Provide 'inputs': [pdfA, pdfB] or both 'input' and 'secondInput' for diff",
+                );
+            };
+            let Some(output_str) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' is required for diff");
+            };
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(150) as u16;
+            let threshold = args.get("threshold").and_then(|v| v.as_u64()).unwrap_or(12) as u8;
+            wandel_core::compare_pdfs(&pdf_a, &pdf_b, Path::new(output_str), dpi, threshold)
+                .map(|res| json!({ "output": output_str, "result": res }))
+                .map_err(|e| e.to_string())
+        }
         other => Err(format!("Unknown PDF action '{}'", other)),
     };
 
@@ -2665,6 +2758,60 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 .unwrap_or(false);
             wandel_core::create_comparison_video(&inputs[0], &inputs[1], &output, vertical, ffmpeg)
                 .map(|bytes| json!({ "output": output_str, "bytes": bytes, "vertical": vertical }))
+                .map_err(|e| e.to_string())
+        }
+        "pip_video" => {
+            let inputs: Vec<PathBuf> = args
+                .get("inputs")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if inputs.len() < 2 {
+                return ToolCallOutcome::err(
+                    "'inputs' must contain [main, overlay] video paths for pip_video",
+                );
+            }
+            let pos = parse_watermark_pos(str_arg(args, "position"));
+            let scale = args
+                .get("scalePercent")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(28.0) as f32;
+            let margin = args.get("marginPx").and_then(|v| v.as_u64()).unwrap_or(24) as u32;
+            wandel_core::create_pip_video(
+                &inputs[0], &inputs[1], &output, pos, scale, margin, ffmpeg,
+            )
+            .map(|bytes| json!({ "output": output_str, "bytes": bytes }))
+            .map_err(|e| e.to_string())
+        }
+        "video_grid" => {
+            let inputs: Vec<PathBuf> = args
+                .get("inputs")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if inputs.len() < 2 {
+                return ToolCallOutcome::err(
+                    "'inputs' must contain 2 to 4 video paths for video_grid",
+                );
+            }
+            let tw = args
+                .get("tileWidth")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(640) as u32;
+            let th = args
+                .get("tileHeight")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(360) as u32;
+            wandel_core::create_video_grid(&inputs, &output, tw, th, ffmpeg)
+                .map(|bytes| json!({ "output": output_str, "count": inputs.len().min(4), "bytes": bytes }))
                 .map_err(|e| e.to_string())
         }
         other => Err(format!("Unknown media action '{}'", other)),

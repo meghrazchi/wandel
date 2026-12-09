@@ -274,6 +274,11 @@ export interface ImageSettings {
   stencilThreshold?: number;
   scanlines?: number;
   channelSwap?: ChannelSwapMode;
+  autoWhiteBalance?: boolean;
+  lightLeak?: number;
+  qrOverlay?: QrOverlaySettings | null;
+  lensDistortion?: number;
+  reflectionPercent?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -287,6 +292,36 @@ export interface ImageSettings {
 }
 
 export type ChannelSwapMode = "none" | "rbg" | "grb" | "bgr" | "infrared";
+
+export interface QrOverlaySettings {
+  content: string;
+  position: WatermarkPosition;
+  scalePercent: number;
+  marginPx: number;
+  darkHex: string;
+  lightHex: string;
+  frameLabel?: string | null;
+}
+
+export interface PdfQrHit {
+  page: number;
+  content: string;
+  kind: string;
+}
+
+export interface PdfDiffPage {
+  page: number;
+  changedPixels: number;
+  totalPixels: number;
+  diffPercent: number;
+}
+
+export interface PdfDiffResult {
+  pages: PdfDiffPage[];
+  changedPages: number;
+  maxDiffPercent: number;
+  outputBytes: number;
+}
 
 export type SubtitlePosition = "social_safe" | "bottom" | "center" | "top";
 
@@ -339,6 +374,8 @@ export interface VideoSettings {
   subtitleKaraoke?: boolean;
   subtitleAccentHex?: string;
   progressBarHex?: string | null;
+  qrOverlay?: QrOverlaySettings | null;
+  audioWaveHex?: string | null;
   watermark: WatermarkSettings | null;
   textWatermark?: TextWatermarkSettings | null;
   watermarkStartSecs?: number | null;
@@ -655,6 +692,11 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     radialBlur: 0,
     solarizeThreshold: 0,
     embossStrength: 0,
+    autoWhiteBalance: false,
+    lightLeak: 0,
+    qrOverlay: null,
+    lensDistortion: 0,
+    reflectionPercent: 0,
     backgroundHex: "#ffffff",
     watermark: null,
     textWatermark: null,
@@ -750,6 +792,8 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     subtitleKaraoke: false,
     subtitleAccentHex: "#facc15",
     progressBarHex: null,
+    qrOverlay: null,
+    audioWaveHex: null,
   },
   pdf: {
     dpi: 150,

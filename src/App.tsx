@@ -50,7 +50,9 @@ import {
   ImageFormat,
   LifetimeStats,
   Locale,
+  PdfDiffResult,
   PdfPageFit,
+  PdfQrHit,
   Preset,
   ProgressEvent,
   QueueItem,
@@ -1266,6 +1268,131 @@ export default function App() {
       setBatchSummary(`Video comparison failed: ${String(err)}`);
     }
   }, [items]);
+
+  const handlePipVideos = useCallback(async () => {
+    const vids = items.filter((i) => i.mediaKind === "video");
+    if (vids.length < 2) {
+      setBatchSummary("Add at least 2 videos to create a Picture-in-Picture overlay.");
+      return;
+    }
+    const pos = window.prompt(
+      "Overlay corner: bottom_right, bottom_left, top_right, or top_left:",
+      "bottom_right"
+    );
+    if (pos === null) return;
+    const scaleRaw = window.prompt("Overlay width % of main video (10 to 60):", "28");
+    if (scaleRaw === null) return;
+    const scalePercent = Math.max(10, Math.min(60, Number.parseInt(scaleRaw, 10) || 28));
+    const dest = await save({
+      title: "Save Picture-in-Picture Video",
+      defaultPath: "wandel_pip.mp4",
+      filters: [{ name: "MP4 Video", extensions: ["mp4"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Compositing Picture-in-Picture video...");
+    try {
+      const bytes = await invoke<number>("create_pip_video", {
+        mainPath: vids[0].path,
+        overlayPath: vids[1].path,
+        outputPath: dest,
+        position: pos.trim() || "bottom_right",
+        scalePercent,
+        marginPx: 24,
+      });
+      setBatchSummary(
+        `Created Picture-in-Picture video (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PiP video failed: ${String(err)}`);
+    }
+  }, [items]);
+
+  const handleScanPdfQr = useCallback(async (item: QueueItem) => {
+    setBatchSummary(`Scanning all pages of ${item.fileName} for QR codes...`);
+    try {
+      const hits = await invoke<PdfQrHit[]>("scan_pdf_qr_codes", {
+        path: item.path,
+        dpi: Math.max(150, settings.pdf.dpi),
+      });
+      if (hits.length === 0) {
+        setBatchSummary(`No QR codes found in ${item.fileName}.`);
+        return;
+      }
+      const lines = hits.map((h) => `Page ${h.page} [${h.kind}]: ${h.content}`);
+      setBatchSummary(`Found ${hits.length} QR code(s) in ${item.fileName}: ${lines[0]}`);
+      try {
+        await navigator.clipboard.writeText(lines.join("\n"));
+      } catch {
+        // Clipboard permission is optional.
+      }
+      window.alert(`Found ${hits.length} QR code(s) in ${item.fileName} (copied to clipboard):\n\n${lines.join("\n")}`);
+    } catch (err) {
+      setBatchSummary(`PDF QR scan failed: ${String(err)}`);
+    }
+  }, [settings.pdf.dpi]);
+
+  const handleVideoGrid = useCallback(async () => {
+    const vids = items.filter((i) => i.mediaKind === "video").slice(0, 4);
+    if (vids.length < 2) {
+      setBatchSummary("Add 2 to 4 videos to create a 2x2 Multi-Cam Video Grid.");
+      return;
+    }
+    const dest = await save({
+      title: "Save 2x2 Multi-Cam Video Grid",
+      defaultPath: "wandel_grid.mp4",
+      filters: [{ name: "MP4 Video", extensions: ["mp4"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary(`Compositing ${vids.length} videos into a synchronized grid...`);
+    try {
+      const bytes = await invoke<number>("create_video_grid", {
+        paths: vids.map((v) => v.path),
+        outputPath: dest,
+        tileWidth: 640,
+        tileHeight: 360,
+      });
+      setBatchSummary(
+        `Created ${vids.length}-clip video grid (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Video grid failed: ${String(err)}`);
+    }
+  }, [items]);
+
+  const handleComparePdfs = useCallback(async () => {
+    const pdfs = items.filter((i) => i.mediaKind === "pdf");
+    if (pdfs.length < 2) {
+      setBatchSummary("Add at least 2 PDFs to run an offline Visual PDF Diff.");
+      return;
+    }
+    const dest = await save({
+      title: "Save Visual PDF Diff",
+      defaultPath: "wandel_pdf_diff.pdf",
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Comparing PDFs page-by-page offline...");
+    try {
+      const res = await invoke<PdfDiffResult>("compare_pdfs", {
+        firstPath: pdfs[0].path,
+        secondPath: pdfs[1].path,
+        outputPath: dest,
+        dpi: settings.pdf.dpi,
+        threshold: 12,
+      });
+      setBatchSummary(
+        `PDF Diff: ${res.changedPages}/${res.pages.length} page(s) changed (max ${res.maxDiffPercent.toFixed(2)}% diff, ${(res.outputBytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Visual PDF diff failed: ${String(err)}`);
+    }
+  }, [items, settings.pdf.dpi]);
 
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
@@ -3085,6 +3212,9 @@ export default function App() {
               onCreateSpriteSheet={handleCreateSpriteSheet}
               onMergeVideos={handleMergeVideos}
               onCompareVideos={handleCompareVideos}
+              onPipVideos={handlePipVideos}
+              onVideoGrid={handleVideoGrid}
+              onComparePdfs={handleComparePdfs}
               onMergePdfs={handleMergePdfs}
               onInterleavePdfs={handleInterleavePdfs}
               onSplitPdf={handleSplitPdf}
@@ -3117,6 +3247,7 @@ export default function App() {
               onInsertBlankPdfPages={handleInsertBlankPdfPages}
               onAddPdfCover={handleAddPdfCover}
               onPdfLongImage={handlePdfLongImage}
+              onScanPdfQr={handleScanPdfQr}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}

@@ -163,6 +163,58 @@ pub struct DecodedQr {
     pub kind: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfQrHit {
+    pub page: usize,
+    pub content: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfDiffPage {
+    pub page: usize,
+    pub changed_pixels: u64,
+    pub total_pixels: u64,
+    pub diff_percent: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfDiffResult {
+    pub pages: Vec<PdfDiffPage>,
+    pub changed_pages: usize,
+    pub max_diff_percent: f32,
+    pub output_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrOverlaySettings {
+    pub content: String,
+    #[serde(default)]
+    pub position: WatermarkPosition,
+    #[serde(default = "default_qr_overlay_scale")]
+    pub scale_percent: f32,
+    #[serde(default = "default_qr_overlay_margin")]
+    pub margin_px: u32,
+    #[serde(default = "default_qr_dark")]
+    pub dark_hex: String,
+    #[serde(default = "default_qr_light")]
+    pub light_hex: String,
+    #[serde(default)]
+    pub frame_label: Option<String>,
+}
+
+fn default_qr_overlay_scale() -> f32 {
+    16.0
+}
+
+fn default_qr_overlay_margin() -> u32 {
+    24
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChannelSwapMode {
@@ -752,6 +804,21 @@ pub struct ImageSettings {
     /// RGB channel permutation or false-color Infrared Aerochrome look
     #[serde(default)]
     pub channel_swap: ChannelSwapMode,
+    /// Gray-World automatic white-balance color-cast neutralizer
+    #[serde(default)]
+    pub auto_white_balance: bool,
+    /// 35mm analog film-edge warm light leak screen-blend strength (0.0..=1.0)
+    #[serde(default)]
+    pub light_leak: f32,
+    /// Optional branded corner QR code overlay stamped onto the image
+    #[serde(default)]
+    pub qr_overlay: Option<QrOverlaySettings>,
+    /// Radial lens barrel/pincushion distortion (-1.0 de-fish to +1.0 fisheye)
+    #[serde(default)]
+    pub lens_distortion: f32,
+    /// Glossy floor mirror reflection height as percent of image height (0..=50)
+    #[serde(default)]
+    pub reflection_percent: u8,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -876,6 +943,11 @@ impl Default for ImageSettings {
             stencil_threshold: 0,
             scanlines: 0.0,
             channel_swap: ChannelSwapMode::None,
+            auto_white_balance: false,
+            light_leak: 0.0,
+            qr_overlay: None,
+            lens_distortion: 0.0,
+            reflection_percent: 0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,
@@ -1124,6 +1196,12 @@ pub struct VideoSettings {
     /// Optional hex color for an animated top-edge viral video progress bar (e.g. "#6366f1")
     #[serde(default)]
     pub progress_bar_hex: Option<String>,
+    /// Optional branded corner QR code overlay composited onto the video
+    #[serde(default)]
+    pub qr_overlay: Option<QrOverlaySettings>,
+    /// Optional hex color for a live reactive bottom audio waveform overlay (e.g. "#6366f1")
+    #[serde(default)]
+    pub audio_wave_hex: Option<String>,
 }
 
 fn default_subtitle_accent() -> String {
@@ -1228,6 +1306,8 @@ impl Default for VideoSettings {
             subtitle_karaoke: false,
             subtitle_accent_hex: default_subtitle_accent(),
             progress_bar_hex: None,
+            qr_overlay: None,
+            audio_wave_hex: None,
         }
     }
 }

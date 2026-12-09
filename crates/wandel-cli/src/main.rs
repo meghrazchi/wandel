@@ -655,6 +655,42 @@ enum Commands {
         #[arg(long)]
         channel_swap: Option<String>,
 
+        /// Gray-World automatic white balance color-cast removal for images
+        #[arg(long)]
+        auto_wb: bool,
+
+        /// 35mm analog warm film-edge light leak strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        light_leak: f32,
+
+        /// Optional branded corner QR code URL/text overlay stamped onto images or videos
+        #[arg(long)]
+        qr_overlay: Option<String>,
+
+        /// Corner QR overlay position (top_left, top_right, bottom_left, bottom_right, center)
+        #[arg(long, default_value = "bottom_right")]
+        qr_overlay_pos: String,
+
+        /// Corner QR overlay size as % of image/video width (6..=45, default 16)
+        #[arg(long, default_value_t = 16.0)]
+        qr_overlay_size: f32,
+
+        /// Optional Scan-Me CTA label beneath the corner QR overlay
+        #[arg(long)]
+        qr_overlay_label: Option<String>,
+
+        /// Radial barrel/pincushion lens distortion for images (-1.0 de-fish to +1.0 fisheye)
+        #[arg(long, allow_hyphen_values = true, default_value_t = 0.0)]
+        lens_distortion: f32,
+
+        /// Glossy floor mirror reflection height as % of image height (0 = off, 5..=50)
+        #[arg(long, default_value_t = 0)]
+        reflection: u8,
+
+        /// Optional hex color for a live reactive bottom audio waveform overlay on video (e.g. "#6366f1")
+        #[arg(long)]
+        audio_wave: Option<String>,
+
         /// Broadcast voice noise gate for audio (agate)
         #[arg(long)]
         audio_gate: bool,
@@ -1486,6 +1522,56 @@ enum Commands {
         /// Stack top-and-bottom instead of side-by-side
         #[arg(long)]
         vertical: bool,
+    },
+
+    /// Composite a secondary Picture-in-Picture (PiP) overlay video inside any corner of a primary video
+    VideoPip {
+        main: PathBuf,
+        overlay: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Corner anchor (top_left, top_right, bottom_left, bottom_right, center)
+        #[arg(long, default_value = "bottom_right")]
+        pos: String,
+        /// Overlay width as % of main video width (10..=50, default 28)
+        #[arg(long, default_value_t = 28.0)]
+        scale: f32,
+        /// Edge margin in pixels (default 24)
+        #[arg(long, default_value_t = 24)]
+        margin: u32,
+    },
+
+    /// Scan every page of a PDF offline in parallel and extract all embedded QR codes
+    PdfQrScan {
+        input: PathBuf,
+        #[arg(long, default_value_t = 150)]
+        dpi: u16,
+    },
+
+    /// Composite 2 to 4 videos into a synchronized 2x2 multi-cam grid MP4
+    VideoGrid {
+        #[arg(required = true, num_args = 2..=4)]
+        inputs: Vec<PathBuf>,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Per-tile width in pixels (default 640)
+        #[arg(long, default_value_t = 640)]
+        tile_width: u32,
+        /// Per-tile height in pixels (default 360)
+        #[arg(long, default_value_t = 360)]
+        tile_height: u32,
+    },
+
+    /// Visually compare two PDFs page-by-page offline and write a highlighted Diff PDF
+    PdfDiff {
+        first: PathBuf,
+        second: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = 150)]
+        dpi: u16,
+        #[arg(long, default_value_t = 12)]
+        threshold: u8,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -3229,6 +3315,106 @@ fn run() {
                 }
             }
         }
+        Commands::VideoPip {
+            main,
+            overlay,
+            output,
+            pos,
+            scale,
+            margin,
+        } => {
+            let Some(ffmpeg_bin) = ffmpeg.as_deref() else {
+                eprintln!("FFmpeg not found in PATH");
+                std::process::exit(1);
+            };
+            let position = match pos.to_ascii_lowercase().as_str() {
+                "top_left" => wandel_core::WatermarkPosition::TopLeft,
+                "top_center" => wandel_core::WatermarkPosition::TopCenter,
+                "top_right" => wandel_core::WatermarkPosition::TopRight,
+                "middle_left" => wandel_core::WatermarkPosition::MiddleLeft,
+                "center" => wandel_core::WatermarkPosition::Center,
+                "middle_right" => wandel_core::WatermarkPosition::MiddleRight,
+                "bottom_left" => wandel_core::WatermarkPosition::BottomLeft,
+                "bottom_center" => wandel_core::WatermarkPosition::BottomCenter,
+                _ => wandel_core::WatermarkPosition::BottomRight,
+            };
+            match wandel_core::create_pip_video(
+                &main,
+                &overlay,
+                &output,
+                position,
+                scale,
+                margin,
+                ffmpeg_bin,
+            ) {
+                Ok(bytes) => println!(
+                    "Created Picture-in-Picture video -> {} ({:.1} KB)",
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Video PiP failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfQrScan { input, dpi } => match wandel_core::scan_pdf_qr_codes(&input, dpi) {
+            Ok(hits) if hits.is_empty() => {
+                println!("No QR codes detected in {}", input.display());
+            }
+            Ok(hits) => {
+                for h in &hits {
+                    println!("[Page {}] ({}) {}", h.page, h.kind, h.content);
+                }
+            }
+            Err(e) => {
+                eprintln!("PDF QR scan failed: {}", e);
+                std::process::exit(1);
+            }
+        },
+        Commands::VideoGrid {
+            inputs,
+            output,
+            tile_width,
+            tile_height,
+        } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            match wandel_core::create_video_grid(&inputs, &output, tile_width, tile_height, ff) {
+                Ok(bytes) => println!(
+                    "Created {}x video grid -> {} ({:.1} KB)",
+                    inputs.len().min(4),
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Video grid failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfDiff {
+            first,
+            second,
+            output,
+            dpi,
+            threshold,
+        } => match wandel_core::compare_pdfs(&first, &second, &output, dpi, threshold) {
+            Ok(res) => println!(
+                "Compared {} page(s) ({} changed, max {:.2}% diff) -> {} ({:.1} KB)",
+                res.pages.len(),
+                res.changed_pages,
+                res.max_diff_percent,
+                output.display(),
+                res.output_bytes as f64 / 1024.0
+            ),
+            Err(e) => {
+                eprintln!("PDF visual diff failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -3431,6 +3617,15 @@ fn run() {
             stencil,
             scanlines,
             channel_swap,
+            auto_wb,
+            light_leak,
+            qr_overlay,
+            qr_overlay_pos,
+            qr_overlay_size,
+            qr_overlay_label,
+            lens_distortion,
+            reflection,
+            audio_wave,
             audio_gate,
             video_negate,
             video_edges,
@@ -3560,6 +3755,35 @@ fn run() {
                 0
             };
             settings.image.scanlines = scanlines.clamp(0.0, 1.0);
+            settings.image.auto_white_balance = auto_wb;
+            settings.image.light_leak = light_leak.clamp(0.0, 1.0);
+            if let Some(qr_text) = qr_overlay.filter(|s| !s.trim().is_empty()) {
+                let qpos = match qr_overlay_pos.to_ascii_lowercase().as_str() {
+                    "top_left" => wandel_core::WatermarkPosition::TopLeft,
+                    "top_center" => wandel_core::WatermarkPosition::TopCenter,
+                    "top_right" => wandel_core::WatermarkPosition::TopRight,
+                    "middle_left" => wandel_core::WatermarkPosition::MiddleLeft,
+                    "center" => wandel_core::WatermarkPosition::Center,
+                    "middle_right" => wandel_core::WatermarkPosition::MiddleRight,
+                    "bottom_left" => wandel_core::WatermarkPosition::BottomLeft,
+                    "bottom_center" => wandel_core::WatermarkPosition::BottomCenter,
+                    _ => wandel_core::WatermarkPosition::BottomRight,
+                };
+                let qro = wandel_core::QrOverlaySettings {
+                    content: qr_text,
+                    position: qpos,
+                    scale_percent: qr_overlay_size.clamp(6.0, 45.0),
+                    margin_px: 24,
+                    dark_hex: "#111827".into(),
+                    light_hex: "#ffffff".into(),
+                    frame_label: qr_overlay_label,
+                };
+                settings.image.qr_overlay = Some(qro.clone());
+                settings.video.qr_overlay = Some(qro);
+            }
+            settings.image.lens_distortion = lens_distortion.clamp(-1.0, 1.0);
+            settings.image.reflection_percent = reflection.min(50);
+            settings.video.audio_wave_hex = audio_wave.filter(|s| !s.trim().is_empty());
             if let Some(cs) = channel_swap {
                 settings.image.channel_swap = match cs.to_ascii_lowercase().as_str() {
                     "rbg" => wandel_core::ChannelSwapMode::Rbg,

@@ -45,6 +45,7 @@ import {
   VideoColorFilter,
   VideoFormat,
   VideoPlaybackMode,
+  WatermarkPosition,
 } from "../types";
 import { FilterGallery } from "./FilterGallery";
 import { SectionAccordion } from "./SectionAccordion";
@@ -232,6 +233,10 @@ export function SettingsPanel({
     ((img.stencilThreshold ?? 0) >= 32 ? 1 : 0) +
     ((img.scanlines ?? 0) > 0 ? 1 : 0) +
     (img.channelSwap && img.channelSwap !== "none" ? 1 : 0) +
+    (img.autoWhiteBalance ? 1 : 0) +
+    ((img.lightLeak ?? 0) > 0 ? 1 : 0) +
+    (Math.abs(img.lensDistortion ?? 0) > 0.01 ? 1 : 0) +
+    ((img.reflectionPercent ?? 0) >= 5 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
     (img.vignetteStrength > 0 ? 1 : 0) +
@@ -246,7 +251,9 @@ export function SettingsPanel({
     (img.framePaddingPx > 0 ? 1 : 0);
 
   const imgWatermarkCount =
-    (img.watermark ? 1 : 0) + (img.textWatermark ? 1 : 0);
+    (img.watermark ? 1 : 0) +
+    (img.textWatermark ? 1 : 0) +
+    (img.qrOverlay?.content.trim() ? 1 : 0);
 
   const vidTrimCount =
     (vid.trimStartSecs != null ? 1 : 0) +
@@ -289,6 +296,8 @@ export function SettingsPanel({
     ((vid.videoRgbShift ?? 0) >= 1 ? 1 : 0) +
     (vid.videoNoir ? 1 : 0) +
     (vid.progressBarHex ? 1 : 0) +
+    (vid.audioWaveHex ? 1 : 0) +
+    (vid.qrOverlay?.content.trim() ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
 
@@ -1221,6 +1230,9 @@ export function SettingsPanel({
                 { label: "Neon Edges", min: 0, max: 100, step: 1, val: Math.round((img.neonEdges ?? 0) * 100), set: (v: number) => updateImage({ neonEdges: v / 100 }), disp: `${Math.round((img.neonEdges ?? 0) * 100)}%` },
                 { label: "Stencil Cutout", min: 0, max: 224, step: 8, val: img.stencilThreshold ?? 0, set: (v: number) => updateImage({ stencilThreshold: v > 0 && v < 32 ? 32 : v }), disp: (img.stencilThreshold ?? 0) < 32 ? "Off" : `${img.stencilThreshold}` },
                 { label: "CRT Scanlines", min: 0, max: 100, step: 5, val: Math.round((img.scanlines ?? 0) * 100), set: (v: number) => updateImage({ scanlines: v / 100 }), disp: `${Math.round((img.scanlines ?? 0) * 100)}%` },
+                { label: "Light Leak", min: 0, max: 100, step: 5, val: Math.round((img.lightLeak ?? 0) * 100), set: (v: number) => updateImage({ lightLeak: v / 100 }), disp: `${Math.round((img.lightLeak ?? 0) * 100)}%` },
+                { label: "Lens Warp", min: -100, max: 100, step: 5, val: Math.round((img.lensDistortion ?? 0) * 100), set: (v: number) => updateImage({ lensDistortion: v / 100 }), disp: `${Math.round((img.lensDistortion ?? 0) * 100)}%` },
+                { label: "Reflection", min: 0, max: 50, step: 5, val: img.reflectionPercent ?? 0, set: (v: number) => updateImage({ reflectionPercent: v }), disp: (img.reflectionPercent ?? 0) < 5 ? "Off" : `${img.reflectionPercent}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },
                 { label: "Vignette", min: 0, max: 100, step: 1, val: Math.round(img.vignetteStrength * 100), set: (v: number) => updateImage({ vignetteStrength: v / 100 }), disp: `${Math.round(img.vignetteStrength * 100)}%` },
@@ -1240,6 +1252,18 @@ export function SettingsPanel({
                   <span className="w-8 text-right">{s.disp}</span>
                 </div>
               ))}
+              <label className="flex items-center justify-between pt-1 text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <span>Auto White Balance (Gray-World)</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(img.autoWhiteBalance)}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateImage({ autoWhiteBalance: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+              </label>
               <label className="flex items-center justify-between pt-1 text-[11px] text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <span>4-Way Kaleidoscope Mirror</span>
                 <input
@@ -1271,6 +1295,53 @@ export function SettingsPanel({
                   <option value="bgr">Swap BGR</option>
                 </select>
               </label>
+              <div className="space-y-1 pt-1">
+                <span className="text-[10px] font-medium text-zinc-500">Corner QR Overlay</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="https://... (stamps scannable QR)"
+                    disabled={disabled}
+                    value={img.qrOverlay?.content ?? ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateImage({
+                        qrOverlay: val.trim()
+                          ? {
+                              content: val,
+                              position: img.qrOverlay?.position ?? "bottom_right",
+                              scalePercent: img.qrOverlay?.scalePercent ?? 16,
+                              marginPx: img.qrOverlay?.marginPx ?? 24,
+                              darkHex: img.qrOverlay?.darkHex ?? "#111827",
+                              lightHex: img.qrOverlay?.lightHex ?? "#ffffff",
+                              frameLabel: img.qrOverlay?.frameLabel ?? null,
+                            }
+                          : null,
+                      });
+                    }}
+                    className="flex-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[10px] dark:border-zinc-800 dark:bg-zinc-900"
+                  />
+                  {img.qrOverlay?.content.trim() && (
+                    <select
+                      value={img.qrOverlay.position}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        updateImage({
+                          qrOverlay: img.qrOverlay
+                            ? { ...img.qrOverlay, position: e.target.value as WatermarkPosition }
+                            : null,
+                        })
+                      }
+                      className="rounded-lg border border-zinc-200 bg-white px-1.5 py-1 text-[10px] dark:border-zinc-800 dark:bg-zinc-900"
+                    >
+                      <option value="bottom_right">BR</option>
+                      <option value="bottom_left">BL</option>
+                      <option value="top_right">TR</option>
+                      <option value="top_left">TL</option>
+                    </select>
+                  )}
+                </div>
+              </div>
               <div className="space-y-1 pt-1">
                 <div className="flex items-center justify-between text-[10px] text-zinc-500">
                   <span>Color Splash</span>
@@ -2443,6 +2514,80 @@ export function SettingsPanel({
                           className="h-5 w-7 cursor-pointer rounded border border-zinc-300 bg-transparent p-0 dark:border-zinc-700"
                         />
                       )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-700 dark:text-zinc-300">
+                      <label className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(vid.audioWaveHex)}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            updateVideo({
+                              audioWaveHex: e.target.checked ? "#6366f1" : null,
+                            })
+                          }
+                          className="h-3.5 w-3.5 accent-indigo-600"
+                        />
+                        <span>Live Audio Waveform</span>
+                      </label>
+                      {vid.audioWaveHex && (
+                        <input
+                          type="color"
+                          value={vid.audioWaveHex}
+                          disabled={disabled}
+                          onChange={(e) =>
+                            updateVideo({ audioWaveHex: e.target.value })
+                          }
+                          className="h-5 w-7 cursor-pointer rounded border border-zinc-300 bg-transparent p-0 dark:border-zinc-700"
+                        />
+                      )}
+                    </div>
+                    <div className="space-y-1 text-[11px] text-zinc-700 dark:text-zinc-300">
+                      <span className="text-[10px] font-medium text-zinc-500">Corner QR Overlay</span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          placeholder="https://... (stamps scannable QR)"
+                          disabled={disabled}
+                          value={vid.qrOverlay?.content ?? ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateVideo({
+                              qrOverlay: val.trim()
+                                ? {
+                                    content: val,
+                                    position: vid.qrOverlay?.position ?? "bottom_right",
+                                    scalePercent: vid.qrOverlay?.scalePercent ?? 16,
+                                    marginPx: vid.qrOverlay?.marginPx ?? 24,
+                                    darkHex: vid.qrOverlay?.darkHex ?? "#111827",
+                                    lightHex: vid.qrOverlay?.lightHex ?? "#ffffff",
+                                    frameLabel: vid.qrOverlay?.frameLabel ?? null,
+                                  }
+                                : null,
+                            });
+                          }}
+                          className="flex-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[10px] dark:border-zinc-800 dark:bg-zinc-900"
+                        />
+                        {vid.qrOverlay?.content.trim() && (
+                          <select
+                            value={vid.qrOverlay.position}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateVideo({
+                                qrOverlay: vid.qrOverlay
+                                  ? { ...vid.qrOverlay, position: e.target.value as WatermarkPosition }
+                                  : null,
+                              })
+                            }
+                            className="rounded-lg border border-zinc-200 bg-white px-1.5 py-1 text-[10px] dark:border-zinc-800 dark:bg-zinc-900"
+                          >
+                            <option value="bottom_right">BR</option>
+                            <option value="bottom_left">BL</option>
+                            <option value="top_right">TR</option>
+                            <option value="top_left">TL</option>
+                          </select>
+                        )}
+                      </div>
                     </div>
                     <label className="block space-y-0.5 text-[11px] text-zinc-700 dark:text-zinc-300">
                       <span className="flex justify-between">

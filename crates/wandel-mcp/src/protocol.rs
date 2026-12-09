@@ -232,6 +232,25 @@ pub fn tool_definitions() -> Value {
                     "stencilThreshold": { "type": "integer", "minimum": 0, "maximum": 224, "default": 0, "description": "1-bit graphic stencil cutout threshold (0 = off, 32 to 224)." },
                     "scanlines": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Retro CRT horizontal scanlines blend strength (0.0 to 1.0)." },
                     "channelSwap": { "type": "string", "enum": ["none", "rbg", "grb", "bgr", "infrared"], "default": "none", "description": "RGB channel permutation or Kodak Aerochrome false-color infrared look." },
+                    "autoWhiteBalance": { "type": "boolean", "default": false, "description": "Gray-World automatic white-balance color-cast neutralizer for images." },
+                    "lightLeak": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "35mm analog warm film-edge light leak glow strength (0.0 to 1.0)." },
+                    "lensDistortion": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0, "description": "Radial barrel/pincushion lens distortion for images (-1.0 de-fish to +1.0 fisheye)." },
+                    "reflectionPercent": { "type": "integer", "minimum": 0, "maximum": 50, "default": 0, "description": "Glossy floor mirror reflection height as % of image height (0 = off, 5 to 50)." },
+                    "audioWaveHex": { "type": "string", "description": "Optional hex color for a live reactive bottom audio waveform overlay on video (e.g. '#6366f1')." },
+                    "qrOverlay": {
+                        "type": "object",
+                        "description": "Optional branded corner QR code overlay stamped onto exported images or videos.",
+                        "properties": {
+                            "content": { "type": "string" },
+                            "position": { "type": "string", "enum": ["top_left", "top_center", "top_right", "middle_left", "center", "middle_right", "bottom_left", "bottom_center", "bottom_right"], "default": "bottom_right" },
+                            "scalePercent": { "type": "number", "minimum": 6.0, "maximum": 45.0, "default": 16.0 },
+                            "marginPx": { "type": "integer", "minimum": 0, "default": 24 },
+                            "darkHex": { "type": "string", "default": "#111827" },
+                            "lightHex": { "type": "string", "default": "#ffffff" },
+                            "frameLabel": { "type": "string" }
+                        },
+                        "required": ["content"]
+                    },
                     "customCrop": {
                         "type": "object",
                         "description": "Flexible normalized crop region for images ({x, y, width, height} in 0.0..=1.0).",
@@ -486,10 +505,13 @@ pub fn tool_definitions() -> Value {
                             "split_chunks",
                             "insert_blanks",
                             "add_cover",
-                            "to_long_image"
+                            "to_long_image",
+                            "scan_qr",
+                            "diff"
                         ]
                     },
-                    "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata)." },
+                    "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata, diff)." },
+                    "secondInput": { "type": "string", "description": "Second input PDF path for action='diff' (alternatively pass both in 'inputs')." },
                     "inputs": { "type": "array", "items": { "type": "string" }, "description": "Ordered input paths (for merge_images, concat, or interleave [odd, even])." },
                     "output": { "type": "string", "description": "Output PDF file path (or output directory for extract_images; omitted for search)." },
                     "pages": { "type": "string", "description": "1-based page range or ordered list, e.g. '1-3,5' or '3,1-2'." },
@@ -670,12 +692,19 @@ pub fn tool_definitions() -> Value {
                             "poster",
                             "convert_subtitles",
                             "script_to_subtitles",
-                            "compare_videos"
+                            "compare_videos",
+                            "pip_video",
+                            "video_grid"
                         ]
                     },
                     "input": { "type": "string" },
                     "inputs": { "type": "array", "items": { "type": "string" } },
+                    "tileWidth": { "type": "integer", "minimum": 160, "maximum": 1920, "default": 640, "description": "Per-tile width in pixels for action='video_grid'." },
+                    "tileHeight": { "type": "integer", "minimum": 120, "maximum": 1080, "default": 360, "description": "Per-tile height in pixels for action='video_grid'." },
                     "vertical": { "type": "boolean", "default": false, "description": "Stack top-and-bottom instead of side-by-side for action='compare_videos'." },
+                    "position": { "type": "string", "enum": ["top_left", "top_center", "top_right", "middle_left", "center", "middle_right", "bottom_left", "bottom_center", "bottom_right"], "default": "bottom_right", "description": "Corner anchor for action='pip_video'." },
+                    "scalePercent": { "type": "number", "minimum": 10.0, "maximum": 50.0, "default": 28.0, "description": "Overlay width % for action='pip_video'." },
+                    "marginPx": { "type": "integer", "minimum": 0, "default": 24, "description": "Corner edge margin in pixels for action='pip_video'." },
                     "cover": { "type": "string", "description": "Cover image path for audiogram." },
                     "audio": { "type": "string", "description": "Optional soundtrack path for slideshow." },
                     "output": { "type": "string", "description": "Output file or directory path." },

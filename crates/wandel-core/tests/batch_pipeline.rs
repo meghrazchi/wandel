@@ -5528,3 +5528,347 @@ fn v62_qr_sheet_video_compare_scanlines_channels_and_pdf_long_image() {
     assert!(cmp_bytes > 1000);
     assert!(cmp_mp4.exists());
 }
+
+#[test]
+fn v63_qr_overlay_pip_awb_light_leak_and_pdf_qr_scan() {
+    use image::Rgb;
+    use std::process::Command;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        create_pip_video, decode_qr_codes, generate_qr_sheet_pdf, scan_pdf_qr_codes, QrOptions,
+        QrOverlaySettings, WatermarkPosition,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Gray-World Auto White Balance neutralizes a strong warm yellow cast
+    let cast_src = dir.path().join("warm_cast.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(32, 32, Rgb([220u8, 180, 90])))
+        .save(&cast_src)
+        .unwrap();
+    let awb_out = dir.path().join("awb.png");
+    convert_image(
+        &cast_src,
+        &awb_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            auto_white_balance: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let awb_px = image::open(&awb_out).unwrap().to_rgb8().get_pixel(16, 16).0;
+    assert!(
+        (awb_px[0] as i32 - awb_px[2] as i32).abs() <= 4,
+        "Auto white balance should neutralize R/B channels, got {:?}",
+        awb_px
+    );
+
+    // 2. 35mm Analog Light Leak brightens top-left warm corner more than bottom-right
+    let dark_src = dir.path().join("dark.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 80, Rgb([40u8, 40, 45])))
+        .save(&dark_src)
+        .unwrap();
+    let leak_out = dir.path().join("leak.png");
+    convert_image(
+        &dark_src,
+        &leak_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            light_leak: 0.85,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let leak_img = image::open(&leak_out).unwrap().to_rgb8();
+    let tl = leak_img.get_pixel(6, 16).0;
+    let br = leak_img.get_pixel(110, 70).0;
+    assert!(
+        tl[0] > br[0] + 60,
+        "35mm light leak should warm/brighten left edge more than bottom-right: tl={:?}, br={:?}",
+        tl,
+        br
+    );
+
+    // 3. Corner QR Overlay on Image + round-trip offline decode verification
+    let base_img = dir.path().join("poster.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(640, 480, Rgb([28u8, 36, 52])))
+        .save(&base_img)
+        .unwrap();
+    let qr_img_out = dir.path().join("poster_qr.png");
+    convert_image(
+        &base_img,
+        &qr_img_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            qr_overlay: Some(QrOverlaySettings {
+                content: "https://wandel.app/v63".into(),
+                position: WatermarkPosition::BottomRight,
+                scale_percent: 28.0,
+                margin_px: 20,
+                dark_hex: "#111827".into(),
+                light_hex: "#ffffff".into(),
+                frame_label: None,
+            }),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let decoded = decode_qr_codes(&qr_img_out).unwrap();
+    assert!(
+        decoded
+            .iter()
+            .any(|d| d.content == "https://wandel.app/v63"),
+        "Stamped corner QR overlay should decode cleanly, got {:?}",
+        decoded
+    );
+
+    // 4. Multi-Page Offline PDF QR Code Scanner
+    let qr_pdf = dir.path().join("qr_sheet.pdf");
+    let entries = vec![
+        ("P1".to_string(), "https://wandel.app/page1".to_string()),
+        ("P2".to_string(), "https://wandel.app/page2".to_string()),
+    ];
+    generate_qr_sheet_pdf(&entries, &QrOptions::default(), 1, 1, &qr_pdf).unwrap();
+    let pdf_hits = scan_pdf_qr_codes(&qr_pdf, 150).unwrap();
+    assert!(
+        pdf_hits
+            .iter()
+            .any(|h| h.page == 1 && h.content == "https://wandel.app/page1"),
+        "Expected page 1 QR hit, got {:?}",
+        pdf_hits
+    );
+    assert!(
+        pdf_hits
+            .iter()
+            .any(|h| h.page == 2 && h.content == "https://wandel.app/page2"),
+        "Expected page 2 QR hit, got {:?}",
+        pdf_hits
+    );
+
+    // 5. Picture-in-Picture (PiP) Video Compositor (when ffmpeg is available)
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let main_vid = dir.path().join("main.mp4");
+    let cam_vid = dir.path().join("cam.mp4");
+    for (p, color) in [(&main_vid, "0x0f172a"), (&cam_vid, "0x10b981")] {
+        assert!(Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c={}:s=320x240:d=0.6:r=24", color),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(p)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let pip_mp4 = dir.path().join("pip.mp4");
+    let pip_bytes = create_pip_video(
+        &main_vid,
+        &cam_vid,
+        &pip_mp4,
+        WatermarkPosition::BottomRight,
+        30.0,
+        12,
+        &ffmpeg,
+    )
+    .unwrap();
+    assert!(pip_bytes > 1000);
+    assert!(pip_mp4.exists());
+}
+
+#[test]
+fn v64_audio_wave_grid_lens_reflection_and_pdf_diff() {
+    use image::Rgb;
+    use std::process::Command;
+    use std::sync::atomic::AtomicBool;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::video_engine::convert_video;
+    use wandel_core::{
+        compare_pdfs, create_video_grid, inspect_pdf, merge_images_to_pdf, HardwareCapabilities,
+        PdfPageFit, VideoSettings,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Pure-Rust Radial Lens Distortion (barrel / fisheye warp)
+    let grid_src = dir.path().join("checker.png");
+    let checker = ImageBuffer::from_fn(80, 80, |x, y| {
+        if ((x / 10) + (y / 10)) % 2 == 0 {
+            Rgba([240, 240, 240, 255])
+        } else {
+            Rgba([25, 35, 55, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(checker).save(&grid_src).unwrap();
+
+    let warped_out = dir.path().join("warped.png");
+    convert_image(
+        &grid_src,
+        &warped_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            lens_distortion: 0.65,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(image::image_dimensions(&warped_out).unwrap(), (80, 80));
+    let orig_raw = image::open(&grid_src).unwrap().to_rgba8().into_raw();
+    let warp_raw = image::open(&warped_out).unwrap().to_rgba8().into_raw();
+    assert_ne!(orig_raw, warp_raw, "Lens distortion should displace pixels");
+
+    // 2. Pure-Rust Glossy Floor Reflection extends height by 30% and fades alpha smoothly
+    let prod_src = dir.path().join("product.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(60, 100, Rgba([79, 70, 229, 255])))
+        .save(&prod_src)
+        .unwrap();
+    let refl_out = dir.path().join("product_refl.png");
+    convert_image(
+        &prod_src,
+        &refl_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            reflection_percent: 30,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let refl_img = image::open(&refl_out).unwrap().to_rgba8();
+    assert_eq!(refl_img.dimensions(), (60, 130));
+    let top_refl_alpha = refl_img.get_pixel(30, 101).0[3];
+    let bot_refl_alpha = refl_img.get_pixel(30, 128).0[3];
+    assert!(
+        top_refl_alpha > 100 && bot_refl_alpha < 20,
+        "Reflection should start glossy ({}) and fade near bottom ({})",
+        top_refl_alpha,
+        bot_refl_alpha
+    );
+
+    // 3. Offline Multi-Page Visual PDF Diff (page 1 identical, page 2 modified)
+    let p_same = dir.path().join("same.png");
+    let p_v1 = dir.path().join("v1.png");
+    let p_v2 = dir.path().join("v2.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 160, Rgb([240, 240, 245])))
+        .save(&p_same)
+        .unwrap();
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(120, 160, Rgb([240, 240, 245])))
+        .save(&p_v1)
+        .unwrap();
+    let p_v2_buf = ImageBuffer::from_fn(120, 160, |x, y| {
+        if (20..90).contains(&x) && (30..110).contains(&y) {
+            Rgb([30u8, 60, 180])
+        } else {
+            Rgb([240, 240, 245])
+        }
+    });
+    DynamicImage::ImageRgb8(p_v2_buf).save(&p_v2).unwrap();
+
+    let pdf_a = dir.path().join("doc_a.pdf");
+    let pdf_b = dir.path().join("doc_b.pdf");
+    merge_images_to_pdf(
+        &[p_same.clone(), p_v1],
+        &pdf_a,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    merge_images_to_pdf(
+        &[p_same, p_v2],
+        &pdf_b,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+
+    let diff_pdf = dir.path().join("doc_diff.pdf");
+    let diff = compare_pdfs(&pdf_a, &pdf_b, &diff_pdf, 72, 12).unwrap();
+    assert_eq!(diff.pages.len(), 2);
+    assert_eq!(diff.pages[0].changed_pixels, 0);
+    assert!(diff.pages[1].changed_pixels > 500);
+    assert_eq!(diff.changed_pages, 1);
+    assert!(diff.max_diff_percent > 5.0);
+    assert!(diff.output_bytes > 500);
+    assert_eq!(inspect_pdf(&diff_pdf).0, Some(2));
+
+    // 4. FFmpeg 2x2 Multi-Cam Video Grid (3-input padded) & Live Audio Waveform Overlay
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let v1 = dir.path().join("cam1.mp4");
+    let v2 = dir.path().join("cam2.mp4");
+    let v3 = dir.path().join("cam3.mp4");
+    for (p, color) in [(&v1, "0x1e293b"), (&v2, "0x4f46e5"), (&v3, "0x10b981")] {
+        assert!(Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c={}:s=240x160:d=0.6:r=24", color),
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=0.6",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(p)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    let grid_mp4 = dir.path().join("grid_2x2.mp4");
+    let grid_bytes =
+        create_video_grid(&[v1.clone(), v2, v3], &grid_mp4, 240, 160, &ffmpeg).unwrap();
+    assert!(grid_bytes > 1000);
+    assert!(grid_mp4.exists());
+
+    let wave_mp4 = dir.path().join("with_wave.mp4");
+    let wave_settings = VideoSettings {
+        use_hardware_accel: false,
+        audio_wave_hex: Some("#22d3ee".into()),
+        ..Default::default()
+    };
+    let wave_bytes = convert_video(
+        &v1,
+        &wave_mp4,
+        &wave_settings,
+        Some(0.6),
+        &HardwareCapabilities::default(),
+        &ffmpeg,
+        2,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(wave_bytes > 1000);
+    assert!(wave_mp4.exists());
+}

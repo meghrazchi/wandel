@@ -90,6 +90,9 @@ interface FileQueueProps {
   onCreateSpriteSheet: () => void;
   onMergeVideos: () => void;
   onCompareVideos: () => void;
+  onPipVideos: () => void;
+  onVideoGrid: () => void;
+  onComparePdfs: () => void;
   onMergePdfs: () => void;
   onInterleavePdfs: () => void;
   onSplitPdf: (item: QueueItem) => void;
@@ -122,6 +125,7 @@ interface FileQueueProps {
   onInsertBlankPdfPages: (item: QueueItem) => void;
   onAddPdfCover: (item: QueueItem) => void;
   onPdfLongImage: (item: QueueItem) => void;
+  onScanPdfQr: (item: QueueItem) => void;
   onEditPdfMeta: (item: QueueItem) => void;
   onDeblankPdf: (item: QueueItem) => void;
   onCropPdfMargins: (item: QueueItem) => void;
@@ -173,6 +177,9 @@ export function FileQueue({
   onCreateSpriteSheet,
   onMergeVideos,
   onCompareVideos,
+  onPipVideos,
+  onVideoGrid,
+  onComparePdfs,
   onMergePdfs,
   onInterleavePdfs,
   onSplitPdf,
@@ -205,6 +212,7 @@ export function FileQueue({
   onInsertBlankPdfPages,
   onAddPdfCover,
   onPdfLongImage,
+  onScanPdfQr,
   onEditPdfMeta,
   onDeblankPdf,
   onCropPdfMargins,
@@ -402,12 +410,15 @@ export function FileQueue({
                     <>
                       <MenuRow icon={<FileText className="h-3.5 w-3.5 text-rose-500" />} label={`Merge ${rawPdfCount} PDFs (Lossless)`} onClick={() => { setBatchMenuOpen(false); onMergePdfs(); }} />
                       <MenuRow icon={<Layers className="h-3.5 w-3.5 text-indigo-500" />} label="Interleave 2 PDFs (Duplex)" onClick={() => { setBatchMenuOpen(false); onInterleavePdfs(); }} />
+                      <MenuRow icon={<Columns2 className="h-3.5 w-3.5 text-pink-500" />} label="Visual Diff 2 PDFs" onClick={() => { setBatchMenuOpen(false); onComparePdfs(); }} />
                     </>
                   )}
                   {rawVideoCount >= 2 && (
                     <>
                       <MenuRow icon={<Film className="h-3.5 w-3.5 text-indigo-500" />} label={`Merge ${rawVideoCount} Videos`} onClick={() => { setBatchMenuOpen(false); onMergeVideos(); }} />
                       <MenuRow icon={<Film className="h-3.5 w-3.5 text-indigo-500" />} label="Before / After Video Compare" onClick={() => { setBatchMenuOpen(false); onCompareVideos(); }} />
+                      <MenuRow icon={<Film className="h-3.5 w-3.5 text-violet-500" />} label="Picture-in-Picture (PiP)" onClick={() => { setBatchMenuOpen(false); onPipVideos(); }} />
+                      <MenuRow icon={<Grid2x2 className="h-3.5 w-3.5 text-emerald-500" />} label="2x2 Multi-Cam Video Grid" onClick={() => { setBatchMenuOpen(false); onVideoGrid(); }} />
                     </>
                   )}
                   <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
@@ -800,6 +811,7 @@ export function FileQueue({
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Insert Blank Note Pages" onClick={() => { setOpenRowMenuId(null); onInsertBlankPdfPages(item); }} />
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Add Cover / Title Page" onClick={() => { setOpenRowMenuId(null); onAddPdfCover(item); }} />
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Export as Long Image" onClick={() => { setOpenRowMenuId(null); onPdfLongImage(item); }} />
+                              <MenuRow icon={<QrCode className="h-3.5 w-3.5 text-emerald-500" />} label="Scan QR Codes (All Pages)" onClick={() => { setOpenRowMenuId(null); onScanPdfQr(item); }} />
                               <MenuRow icon={<Info className="h-3.5 w-3.5 text-amber-500" />} label="Edit PDF Metadata" onClick={() => { setOpenRowMenuId(null); onEditPdfMeta(item); }} />
                               <MenuRow icon={<Trash2 className="h-3.5 w-3.5 text-indigo-500" />} label="Remove Blank Pages" onClick={() => { setOpenRowMenuId(null); onDeblankPdf(item); }} />
                               <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-indigo-500" />} label="Auto-Crop White Margins" onClick={() => { setOpenRowMenuId(null); onCropPdfMargins(item); }} />
