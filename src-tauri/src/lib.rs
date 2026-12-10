@@ -276,6 +276,14 @@ pub fn run() {
             commands::compare_pdfs,
             commands::create_crossfade_video,
             commands::redact_pdf_boxes,
+            commands::read_audio_tags_batch,
+            commands::write_audio_tags_batch,
+            commands::preview_tags_from_filenames,
+            commands::apply_tags_from_filenames,
+            commands::preview_rename_from_tags,
+            commands::apply_rename_from_tags,
+            commands::extract_audio_cover,
+            commands::strip_audio_tags_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

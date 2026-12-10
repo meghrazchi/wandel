@@ -1797,3 +1797,112 @@ pub async fn redact_pdf_boxes(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn read_audio_tags_batch(
+    paths: Vec<String>,
+) -> Result<Vec<wandel_core::AudioTagInfo>, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || wandel_core::read_audio_tags_batch(&inputs))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn write_audio_tags_batch(
+    paths: Vec<String>,
+    patch: wandel_core::AudioTagPatch,
+    auto_number: Option<wandel_core::AutoNumberOptions>,
+) -> Result<wandel_core::BatchTagWriteResult, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::write_audio_tags_batch(&inputs, &patch, auto_number.as_ref())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn preview_tags_from_filenames(
+    paths: Vec<String>,
+    pattern: String,
+) -> Result<Vec<wandel_core::TagFromFilenamePreview>, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::preview_tags_from_filenames(&inputs, &pattern)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn apply_tags_from_filenames(
+    paths: Vec<String>,
+    pattern: String,
+) -> Result<wandel_core::BatchTagWriteResult, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::apply_tags_from_filenames(&inputs, &pattern)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn preview_rename_from_tags(
+    paths: Vec<String>,
+    pattern: String,
+) -> Result<Vec<wandel_core::RenameFromTagsPreview>, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::preview_rename_from_tags(&inputs, &pattern)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn apply_rename_from_tags(
+    paths: Vec<String>,
+    pattern: String,
+) -> Result<Vec<(String, String)>, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let pairs = tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::apply_rename_from_tags(&inputs, &pattern)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    Ok(pairs
+        .into_iter()
+        .map(|(o, n)| {
+            (
+                o.to_string_lossy().into_owned(),
+                n.to_string_lossy().into_owned(),
+            )
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn extract_audio_cover(path: String, output_path: String) -> Result<u64, String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::extract_audio_cover(&input, &out))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn strip_audio_tags_batch(
+    paths: Vec<String>,
+) -> Result<wandel_core::BatchTagWriteResult, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || wandel_core::strip_audio_tags_batch(&inputs))
+        .await
+        .map_err(|e| e.to_string())
+}

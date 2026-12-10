@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -18,26 +18,58 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { AudioPreviewModal } from "./components/AudioPreviewModal";
 import { CommandPalette, PaletteAction } from "./components/CommandPalette";
-import { DataUrlModal } from "./components/DataUrlModal";
 import { DropZone } from "./components/DropZone";
 import { FileQueue } from "./components/FileQueue";
-import { HistoryDrawer } from "./components/HistoryDrawer";
-import { McpModal } from "./components/McpModal";
-import { MetadataModal } from "./components/MetadataModal";
-import { PaletteModal } from "./components/PaletteModal";
-import { PdfOrganizerModal } from "./components/PdfOrganizerModal";
-import { PipelineModal } from "./components/PipelineModal";
-import { PreviewModal } from "./components/PreviewModal";
-import { QrModal } from "./components/QrModal";
 import { SettingsPanel } from "./components/SettingsPanel";
-import { ShortcutsModal } from "./components/ShortcutsModal";
-import { VideoPreviewModal } from "./components/VideoPreviewModal";
-import { SubtitleEditorModal } from "./components/SubtitleEditorModal";
 import { WandelButton } from "./components/WandelButton";
 import { WandelIcon } from "./components/WandelIcon";
-import { WatchFolderModal } from "./components/WatchFolderModal";
+
+const AudioPreviewModal = lazy(() =>
+  import("./components/AudioPreviewModal").then((m) => ({ default: m.AudioPreviewModal }))
+);
+const AudioTagEditorModal = lazy(() =>
+  import("./components/AudioTagEditorModal").then((m) => ({ default: m.AudioTagEditorModal }))
+);
+const DataUrlModal = lazy(() =>
+  import("./components/DataUrlModal").then((m) => ({ default: m.DataUrlModal }))
+);
+const HistoryDrawer = lazy(() =>
+  import("./components/HistoryDrawer").then((m) => ({ default: m.HistoryDrawer }))
+);
+const McpModal = lazy(() =>
+  import("./components/McpModal").then((m) => ({ default: m.McpModal }))
+);
+const MetadataModal = lazy(() =>
+  import("./components/MetadataModal").then((m) => ({ default: m.MetadataModal }))
+);
+const PaletteModal = lazy(() =>
+  import("./components/PaletteModal").then((m) => ({ default: m.PaletteModal }))
+);
+const PdfOrganizerModal = lazy(() =>
+  import("./components/PdfOrganizerModal").then((m) => ({ default: m.PdfOrganizerModal }))
+);
+const PipelineModal = lazy(() =>
+  import("./components/PipelineModal").then((m) => ({ default: m.PipelineModal }))
+);
+const PreviewModal = lazy(() =>
+  import("./components/PreviewModal").then((m) => ({ default: m.PreviewModal }))
+);
+const QrModal = lazy(() =>
+  import("./components/QrModal").then((m) => ({ default: m.QrModal }))
+);
+const ShortcutsModal = lazy(() =>
+  import("./components/ShortcutsModal").then((m) => ({ default: m.ShortcutsModal }))
+);
+const VideoPreviewModal = lazy(() =>
+  import("./components/VideoPreviewModal").then((m) => ({ default: m.VideoPreviewModal }))
+);
+const SubtitleEditorModal = lazy(() =>
+  import("./components/SubtitleEditorModal").then((m) => ({ default: m.SubtitleEditorModal }))
+);
+const WatchFolderModal = lazy(() =>
+  import("./components/WatchFolderModal").then((m) => ({ default: m.WatchFolderModal }))
+);
 import { t } from "./i18n";
 import {
   ConversionSettings,
@@ -122,6 +154,10 @@ export default function App() {
   const [showPipelineModal, setShowPipelineModal] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [inspectItem, setInspectItem] = useState<QueueItem | null>(null);
+  const [audioTagModal, setAudioTagModal] = useState<{
+    paths: string[];
+    initialSelectedPath: string | null;
+  } | null>(null);
   const [paletteItem, setPaletteItem] = useState<QueueItem | null>(null);
   const [pdfOrganizerItem, setPdfOrganizerItem] = useState<QueueItem | null>(null);
   const [dataUrlItem, setDataUrlItem] = useState<QueueItem | null>(null);
@@ -2628,6 +2664,21 @@ export default function App() {
     );
 
     const channel = new Channel<ProgressEvent>();
+    const pendingProgress = new Map<string, number>();
+    let rafId: number | null = null;
+    const flushProgress = () => {
+      rafId = null;
+      if (pendingProgress.size === 0) return;
+      const snapshot = new Map(pendingProgress);
+      pendingProgress.clear();
+      setItems((prev) =>
+        prev.map((i) => {
+          const pct = snapshot.get(i.id);
+          return pct !== undefined ? { ...i, progress: pct } : i;
+        })
+      );
+    };
+
     channel.onmessage = (msg) => {
       switch (msg.event) {
         case "fileStarted":
@@ -2645,13 +2696,13 @@ export default function App() {
           );
           break;
         case "fileProgress":
-          setItems((prev) =>
-            prev.map((i) =>
-              i.id === msg.data.id ? { ...i, progress: msg.data.percent } : i
-            )
-          );
+          pendingProgress.set(msg.data.id, msg.data.percent);
+          if (rafId === null) {
+            rafId = requestAnimationFrame(flushProgress);
+          }
           break;
         case "fileCompleted": {
+          pendingProgress.delete(msg.data.id);
           const matched = items.find((i) => i.id === msg.data.id);
           if (matched) {
             recordHistory({
@@ -2679,6 +2730,7 @@ export default function App() {
           break;
         }
         case "fileFailed":
+          pendingProgress.delete(msg.data.id);
           setItems((prev) =>
             prev.map((i) =>
               i.id === msg.data.id
@@ -2688,6 +2740,7 @@ export default function App() {
           );
           break;
         case "fileCancelled":
+          pendingProgress.delete(msg.data.id);
           setItems((prev) =>
             prev.map((i) =>
               i.id === msg.data.id ? { ...i, status: "cancelled" } : i
@@ -2695,6 +2748,11 @@ export default function App() {
           );
           break;
         case "batchFinished": {
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          pendingProgress.clear();
           const secs = (msg.data.totalDurationMs / 1000).toFixed(2);
           const parts = [`${msg.data.completed} converted`];
           if (msg.data.failed > 0) parts.push(`${msg.data.failed} failed`);
@@ -3343,6 +3401,23 @@ export default function App() {
               onExportCsv={handleExportCsv}
               onRequeueOutputs={handleRequeueOutputs}
               onMergeAudio={handleMergeAudio}
+              onBulkAudioTags={() => {
+                const audioPaths = items
+                  .filter((i) => i.mediaKind === "audio")
+                  .map((i) => i.path);
+                if (audioPaths.length > 0) {
+                  setAudioTagModal({ paths: audioPaths, initialSelectedPath: null });
+                }
+              }}
+              onEditAudioTags={(item) => {
+                const audioPaths = items
+                  .filter((i) => i.mediaKind === "audio")
+                  .map((i) => i.path);
+                setAudioTagModal({
+                  paths: audioPaths.length > 0 ? audioPaths : [item.path],
+                  initialSelectedPath: item.path,
+                });
+              }}
               onFindDuplicates={handleFindDuplicates}
               onOpenPipeline={() => setShowPipelineModal(true)}
             />
@@ -3408,6 +3483,7 @@ export default function App() {
         </aside>
       </main>
 
+      <Suspense fallback={null}>
       {previewItem && previewItem.mediaKind === "image" && (
         <PreviewModal
           item={previewItem}
@@ -3604,6 +3680,26 @@ export default function App() {
         />
       )}
 
+      {audioTagModal && (
+        <AudioTagEditorModal
+          paths={audioTagModal.paths}
+          initialSelectedPath={audioTagModal.initialSelectedPath}
+          onClose={() => setAudioTagModal(null)}
+          onStatus={(msg) => setBatchSummary(msg)}
+          onFilesRenamed={(pairs) => {
+            const renameMap = new Map(pairs);
+            setItems((prev) =>
+              prev.map((it) => {
+                const nextPath = renameMap.get(it.path);
+                if (!nextPath) return it;
+                const nextName = nextPath.split(/[\\/]/).pop() ?? it.fileName;
+                return { ...it, path: nextPath, fileName: nextName };
+              })
+            );
+          }}
+        />
+      )}
+
       {showCommandPalette && (
         <CommandPalette
           locale={locale}
@@ -3676,6 +3772,7 @@ export default function App() {
           onClose={() => setShowShortcuts(false)}
         />
       )}
+      </Suspense>
 
       {/* Full-Window Drag Overlay when Queue already has files */}
       {isDragging && items.length > 0 && (

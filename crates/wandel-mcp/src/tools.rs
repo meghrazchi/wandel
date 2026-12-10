@@ -175,6 +175,7 @@ fn execute_single_tool(
         "wandel_pdf_ops" => tool_pdf_ops(ctx, args),
         "wandel_image_tools" => tool_image_tools(ctx, args),
         "wandel_media_tools" => tool_media_tools(ctx, args),
+        "wandel_audio_tags" => tool_audio_tags(ctx, args),
         other => ToolCallOutcome::err(format!("Unknown Wandel MCP tool: '{}'", other)),
     }
 }
@@ -2927,6 +2928,175 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
     match res {
         Ok(v) => ToolCallOutcome::ok(v),
         Err(e) => ToolCallOutcome::err(e),
+    }
+}
+
+fn tool_audio_tags(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
+    use wandel_core::{AudioTagPatch, AutoNumberOptions, CoverPatch, FieldPatch, TagTextTransform};
+
+    let Some(action) = str_arg(args, "action") else {
+        return ToolCallOutcome::err("Missing required 'action'");
+    };
+
+    let mut paths: Vec<PathBuf> = args
+        .get("inputs")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(PathBuf::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(inp) = str_arg(args, "input") {
+        if paths.is_empty() {
+            paths.push(PathBuf::from(inp));
+        }
+    }
+    if paths.is_empty() {
+        return ToolCallOutcome::err("Provide 'input' or 'inputs' audio file path(s)");
+    }
+    if let Err(e) = ctx.validate_paths(&paths) {
+        return ToolCallOutcome::err(e);
+    }
+
+    match action {
+        "read" => {
+            let infos = wandel_core::read_audio_tags_batch(&paths);
+            ToolCallOutcome::ok(json!({ "count": infos.len(), "files": infos }))
+        }
+        "write" => {
+            let str_patch = |key: &str| -> FieldPatch<String> {
+                match args.get(key) {
+                    None => FieldPatch::Keep,
+                    Some(Value::Null) => FieldPatch::Clear,
+                    Some(Value::String(s)) if s.is_empty() => FieldPatch::Clear,
+                    Some(Value::String(s)) => FieldPatch::Set(s.clone()),
+                    _ => FieldPatch::Keep,
+                }
+            };
+            let u32_patch = |key: &str| -> FieldPatch<u32> {
+                match args.get(key) {
+                    None => FieldPatch::Keep,
+                    Some(Value::Null) => FieldPatch::Clear,
+                    Some(v) => v
+                        .as_u64()
+                        .map(|n| FieldPatch::Set(n as u32))
+                        .unwrap_or(FieldPatch::Keep),
+                }
+            };
+            let cover = if args
+                .get("clearCover")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                CoverPatch::Clear
+            } else if let Some(cp) = str_arg(args, "coverPath") {
+                if let Err(e) = ctx.validate_path(Path::new(cp)) {
+                    return ToolCallOutcome::err(e);
+                }
+                CoverPatch::SetPath(PathBuf::from(cp))
+            } else {
+                CoverPatch::Keep
+            };
+            let text_transform = match str_arg(args, "textTransform").unwrap_or("none") {
+                "title_case" => TagTextTransform::TitleCase,
+                "uppercase" => TagTextTransform::Uppercase,
+                "lowercase" => TagTextTransform::Lowercase,
+                "trim" => TagTextTransform::Trim,
+                "underscores_to_spaces" => TagTextTransform::UnderscoresToSpaces,
+                _ => TagTextTransform::None,
+            };
+            let patch = AudioTagPatch {
+                title: str_patch("title"),
+                artist: str_patch("artist"),
+                album: str_patch("album"),
+                album_artist: str_patch("albumArtist"),
+                year: u32_patch("year"),
+                track_number: u32_patch("trackNumber"),
+                track_total: u32_patch("trackTotal"),
+                disc_number: u32_patch("discNumber"),
+                disc_total: u32_patch("discTotal"),
+                genre: str_patch("genre"),
+                composer: str_patch("composer"),
+                comment: str_patch("comment"),
+                bpm: u32_patch("bpm"),
+                lyrics: str_patch("lyrics"),
+                cover,
+                text_transform,
+            };
+            let auto_opt = if args
+                .get("autoNumber")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                Some(AutoNumberOptions {
+                    start_at: args.get("startAt").and_then(|v| v.as_u64()).unwrap_or(1) as u32,
+                    set_total: true,
+                    disc_number: None,
+                    disc_total: None,
+                })
+            } else {
+                None
+            };
+            let res = wandel_core::write_audio_tags_batch(&paths, &patch, auto_opt.as_ref());
+            ToolCallOutcome::ok(json!(res))
+        }
+        "from_filename" => {
+            let pattern = str_arg(args, "pattern").unwrap_or("{track} - {artist} - {title}");
+            let dry_run = args
+                .get("dryRun")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if dry_run {
+                match wandel_core::preview_tags_from_filenames(&paths, pattern) {
+                    Ok(list) => ToolCallOutcome::ok(json!({ "dryRun": true, "previews": list })),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                }
+            } else {
+                match wandel_core::apply_tags_from_filenames(&paths, pattern) {
+                    Ok(res) => ToolCallOutcome::ok(json!(res)),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                }
+            }
+        }
+        "rename_from_tags" => {
+            let pattern = str_arg(args, "pattern").unwrap_or("{track:02} - {title}");
+            let dry_run = args
+                .get("dryRun")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if dry_run {
+                match wandel_core::preview_rename_from_tags(&paths, pattern) {
+                    Ok(list) => ToolCallOutcome::ok(json!({ "dryRun": true, "previews": list })),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                }
+            } else {
+                match wandel_core::apply_rename_from_tags(&paths, pattern) {
+                    Ok(renamed) => ToolCallOutcome::ok(json!({
+                        "renamedCount": renamed.len(),
+                        "renamed": renamed.iter().map(|(o, n)| json!({ "from": o, "to": n })).collect::<Vec<_>>()
+                    })),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                }
+            }
+        }
+        "extract_cover" => {
+            let Some(out_str) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' is required for extract_cover");
+            };
+            if let Err(e) = ctx.validate_path(Path::new(out_str)) {
+                return ToolCallOutcome::err(e);
+            }
+            match wandel_core::extract_audio_cover(&paths[0], Path::new(out_str)) {
+                Ok(bytes) => ToolCallOutcome::ok(json!({ "output": out_str, "bytes": bytes })),
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        "strip" => {
+            let res = wandel_core::strip_audio_tags_batch(&paths);
+            ToolCallOutcome::ok(json!(res))
+        }
+        other => ToolCallOutcome::err(format!("Unknown audio tags action '{}'", other)),
     }
 }
 

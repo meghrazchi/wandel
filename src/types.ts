@@ -337,6 +337,105 @@ export interface PdfDiffResult {
   outputBytes: number;
 }
 
+export interface AudioTagInfo {
+  path: string;
+  fileName: string;
+  format: string;
+  tagTypes: string[];
+  durationSecs: number;
+  bitrateKbps: number | null;
+  sampleRateHz: number | null;
+  channels: number | null;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  albumArtist: string | null;
+  year: number | null;
+  trackNumber: number | null;
+  trackTotal: number | null;
+  discNumber: number | null;
+  discTotal: number | null;
+  genre: string | null;
+  composer: string | null;
+  comment: string | null;
+  bpm: number | null;
+  lyrics: string | null;
+  hasCover: boolean;
+  coverMime: string | null;
+  coverBytes: number;
+  coverDataUrl: string | null;
+}
+
+export type FieldPatch<T> =
+  | { op: "keep" }
+  | { op: "set"; value: T }
+  | { op: "clear" };
+
+export type CoverPatch =
+  | { op: "keep" }
+  | { op: "set_path"; value: string }
+  | { op: "clear" };
+
+export type TagTextTransform =
+  | "none"
+  | "title_case"
+  | "uppercase"
+  | "lowercase"
+  | "trim"
+  | "underscores_to_spaces";
+
+export interface AudioTagPatch {
+  title: FieldPatch<string>;
+  artist: FieldPatch<string>;
+  album: FieldPatch<string>;
+  albumArtist: FieldPatch<string>;
+  year: FieldPatch<number>;
+  trackNumber: FieldPatch<number>;
+  trackTotal: FieldPatch<number>;
+  discNumber: FieldPatch<number>;
+  discTotal: FieldPatch<number>;
+  genre: FieldPatch<string>;
+  composer: FieldPatch<string>;
+  comment: FieldPatch<string>;
+  bpm: FieldPatch<number>;
+  lyrics: FieldPatch<string>;
+  cover: CoverPatch;
+  textTransform: TagTextTransform;
+}
+
+export interface AutoNumberOptions {
+  startAt: number;
+  setTotal: boolean;
+  discNumber?: number | null;
+  discTotal?: number | null;
+}
+
+export interface BatchTagWriteResult {
+  updated: number;
+  failed: [string, string][];
+}
+
+export interface TagFromFilenamePreview {
+  path: string;
+  fileName: string;
+  matched: boolean;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  year: number | null;
+  trackNumber: number | null;
+  discNumber: number | null;
+  genre: string | null;
+}
+
+export interface RenameFromTagsPreview {
+  oldPath: string;
+  oldName: string;
+  newPath: string;
+  newName: string;
+  changed: boolean;
+}
+
 export type SubtitlePosition = "social_safe" | "bottom" | "center" | "top";
 
 export type SubtitleStyle =

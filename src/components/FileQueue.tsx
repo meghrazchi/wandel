@@ -146,6 +146,8 @@ interface FileQueueProps {
   onExportCsv: () => void;
   onRequeueOutputs: () => void;
   onMergeAudio: () => void;
+  onBulkAudioTags: () => void;
+  onEditAudioTags: (item: QueueItem) => void;
   onFindDuplicates: () => void;
   onOpenPipeline: () => void;
 }
@@ -235,6 +237,8 @@ export function FileQueue({
   onExportCsv,
   onRequeueOutputs,
   onMergeAudio,
+  onBulkAudioTags,
+  onEditAudioTags,
   onFindDuplicates,
   onOpenPipeline,
 }: FileQueueProps) {
@@ -428,6 +432,9 @@ export function FileQueue({
                   )}
                   <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
                   <MenuRow icon={<Wrench className="h-3.5 w-3.5 text-indigo-500" />} label="Run Multi-Step Pipeline..." onClick={() => { setBatchMenuOpen(false); onOpenPipeline(); }} />
+                  {rawAudioCount >= 1 && (
+                    <MenuRow icon={<Music className="h-3.5 w-3.5 text-indigo-500" />} label={`Audio Tag Editor (${rawAudioCount} track${rawAudioCount === 1 ? "" : "s"})`} onClick={() => { setBatchMenuOpen(false); onBulkAudioTags(); }} />
+                  )}
                   {rawAudioCount >= 2 && (
                     <MenuRow icon={<Music className="h-3.5 w-3.5 text-violet-500" />} label={`Merge ${rawAudioCount} Audio Tracks`} onClick={() => { setBatchMenuOpen(false); onMergeAudio(); }} />
                   )}
@@ -839,6 +846,7 @@ export function FileQueue({
 
                           {item.mediaKind === "audio" && (
                             <>
+                              <MenuRow icon={<Music className="h-3.5 w-3.5 text-indigo-500" />} label="Edit Audio Tags (ID3 / Cover)" onClick={() => { setOpenRowMenuId(null); onEditAudioTags(item); }} />
                               <MenuRow icon={<AudioLines className="h-3.5 w-3.5 text-violet-500" />} label="Waveform PNG Poster" onClick={() => { setOpenRowMenuId(null); onAudioWaveform(item); }} />
                               <MenuRow icon={<Video className="h-3.5 w-3.5 text-pink-500" />} label="Cover + Audio → MP4" onClick={() => { setOpenRowMenuId(null); onPodcastVideo(item); }} />
                               <MenuRow icon={<Scissors className="h-3.5 w-3.5 text-amber-500" />} label="Split into Chunks (Lossless)" onClick={() => { setOpenRowMenuId(null); onSplitMedia(item); }} />

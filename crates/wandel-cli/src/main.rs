@@ -1633,6 +1633,86 @@ enum Commands {
         dpi: u16,
     },
 
+    /// Read lossless audio metadata tags (ID3, Vorbis, MP4, Opus, WAV) for 1 or N files
+    AudioTagsRead {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        /// Output full JSON payload
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Losslessly write/bulk-edit audio tags & album cover art (zero re-encoding)
+    AudioTagsWrite {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        artist: Option<String>,
+        #[arg(long)]
+        album: Option<String>,
+        #[arg(long)]
+        album_artist: Option<String>,
+        #[arg(long)]
+        year: Option<u32>,
+        #[arg(long)]
+        genre: Option<String>,
+        #[arg(long)]
+        track: Option<u32>,
+        #[arg(long)]
+        track_total: Option<u32>,
+        #[arg(long)]
+        disc: Option<u32>,
+        #[arg(long)]
+        disc_total: Option<u32>,
+        #[arg(long)]
+        composer: Option<String>,
+        #[arg(long)]
+        comment: Option<String>,
+        #[arg(long)]
+        bpm: Option<u32>,
+        #[arg(long)]
+        lyrics: Option<String>,
+        /// Embed front cover artwork from an image file (JPG/PNG/WebP)
+        #[arg(long)]
+        cover: Option<PathBuf>,
+        /// Remove embedded cover artwork from all target files
+        #[arg(long)]
+        clear_cover: bool,
+        /// Auto-number tracks sequentially (1..N) in input order
+        #[arg(long)]
+        auto_number: bool,
+        /// Bulk text case transform (title, upper, lower, trim, underscores)
+        #[arg(long)]
+        case: Option<String>,
+        /// Strip all metadata tags and cover art from all target files
+        #[arg(long)]
+        strip: bool,
+    },
+
+    /// Parse audio metadata tags from filenames (Kid3 style, e.g. "{track} - {artist} - {title}")
+    AudioTagsFromName {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(long, default_value = "{track} - {artist} - {title}")]
+        pattern: String,
+        /// Preview parsed tags without modifying files
+        #[arg(long)]
+        dry_run: bool,
+    },
+
+    /// Rename audio files from embedded tags (Kid3 style, e.g. "{track:02} - {title}")
+    AudioRenameFromTags {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(long, default_value = "{track:02} - {title}")]
+        pattern: String,
+        /// Preview renames without renaming files on disk
+        #[arg(long)]
+        dry_run: bool,
+    },
+
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
     Mcp {
         /// Optional sandbox root directory (repeatable; restricts all MCP file access)
@@ -3543,6 +3623,190 @@ fn run() {
                 Err(e) => {
                     eprintln!("PDF redaction failed: {}", e);
                     std::process::exit(1);
+                }
+            }
+        }
+        Commands::AudioTagsRead { inputs, json } => {
+            let infos = wandel_core::read_audio_tags_batch(&inputs);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&infos).unwrap_or_else(|_| "[]".into())
+                );
+            } else {
+                for info in &infos {
+                    println!(
+                        "{} [{}] | Track: {} | Artist: {} | Album: {} | Title: {} | Year: {} | Cover: {}",
+                        info.file_name,
+                        info.format,
+                        info.track_number
+                            .map(|t| t.to_string())
+                            .unwrap_or_else(|| "-".into()),
+                        info.artist.as_deref().unwrap_or("-"),
+                        info.album.as_deref().unwrap_or("-"),
+                        info.title.as_deref().unwrap_or("-"),
+                        info.year
+                            .map(|y| y.to_string())
+                            .unwrap_or_else(|| "-".into()),
+                        if info.has_cover { "Yes" } else { "No" }
+                    );
+                }
+            }
+        }
+        Commands::AudioTagsWrite {
+            inputs,
+            title,
+            artist,
+            album,
+            album_artist,
+            year,
+            genre,
+            track,
+            track_total,
+            disc,
+            disc_total,
+            composer,
+            comment,
+            bpm,
+            lyrics,
+            cover,
+            clear_cover,
+            auto_number,
+            case,
+            strip,
+        } => {
+            if strip {
+                let res = wandel_core::strip_audio_tags_batch(&inputs);
+                println!(
+                    "Stripped tags from {} file(s) ({} failed)",
+                    res.updated,
+                    res.failed.len()
+                );
+                for (p, err) in &res.failed {
+                    eprintln!("  Failed {}: {}", p, err);
+                }
+                if !res.failed.is_empty() {
+                    std::process::exit(1);
+                }
+            } else {
+                use wandel_core::{
+                    AudioTagPatch, AutoNumberOptions, CoverPatch, FieldPatch, TagTextTransform,
+                };
+                let patch = AudioTagPatch {
+                    title: title.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    artist: artist.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    album: album.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    album_artist: album_artist.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    year: year.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    track_number: track.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    track_total: track_total.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    disc_number: disc.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    disc_total: disc_total.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    genre: genre.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    composer: composer.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    comment: comment.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    bpm: bpm.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    lyrics: lyrics.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    cover: if clear_cover {
+                        CoverPatch::Clear
+                    } else if let Some(cp) = cover {
+                        CoverPatch::SetPath(cp)
+                    } else {
+                        CoverPatch::Keep
+                    },
+                    text_transform: match case.as_deref().map(str::to_ascii_lowercase).as_deref() {
+                        Some("title" | "title_case") => TagTextTransform::TitleCase,
+                        Some("upper" | "uppercase") => TagTextTransform::Uppercase,
+                        Some("lower" | "lowercase") => TagTextTransform::Lowercase,
+                        Some("trim") => TagTextTransform::Trim,
+                        Some("underscores" | "underscores_to_spaces") => {
+                            TagTextTransform::UnderscoresToSpaces
+                        }
+                        _ => TagTextTransform::None,
+                    },
+                };
+                let auto_opt = if auto_number {
+                    Some(AutoNumberOptions::default())
+                } else {
+                    None
+                };
+                let res =
+                    wandel_core::write_audio_tags_batch(&inputs, &patch, auto_opt.as_ref());
+                println!(
+                    "Updated audio tags on {} file(s) ({} failed)",
+                    res.updated,
+                    res.failed.len()
+                );
+                for (p, err) in &res.failed {
+                    eprintln!("  Failed {}: {}", p, err);
+                }
+                if !res.failed.is_empty() {
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::AudioTagsFromName {
+            inputs,
+            pattern,
+            dry_run,
+        } => {
+            if dry_run {
+                match wandel_core::preview_tags_from_filenames(&inputs, &pattern) {
+                    Ok(list) => {
+                        for p in &list {
+                            println!(
+                                "{} -> matched={} track={:?} artist={:?} title={:?}",
+                                p.file_name, p.matched, p.track_number, p.artist, p.title
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("Preview failed: {}", e);
+                        std::process::exit(1);
+                    }
+                }
+            } else {
+                match wandel_core::apply_tags_from_filenames(&inputs, &pattern) {
+                    Ok(res) => {
+                        println!(
+                            "Applied filename tags to {} file(s) ({} failed)",
+                            res.updated,
+                            res.failed.len()
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("Tag from filename failed: {}", e);
+                        std::process::exit(1);
+                    }
+                }
+            }
+        }
+        Commands::AudioRenameFromTags {
+            inputs,
+            pattern,
+            dry_run,
+        } => {
+            if dry_run {
+                match wandel_core::preview_rename_from_tags(&inputs, &pattern) {
+                    Ok(list) => {
+                        for p in &list {
+                            println!("{} -> {}", p.old_name, p.new_name);
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("Rename preview failed: {}", e);
+                        std::process::exit(1);
+                    }
+                }
+            } else {
+                match wandel_core::apply_rename_from_tags(&inputs, &pattern) {
+                    Ok(renamed) => {
+                        println!("Renamed {} audio file(s) from tags", renamed.len());
+                    }
+                    Err(e) => {
+                        eprintln!("Rename from tags failed: {}", e);
+                        std::process::exit(1);
+                    }
                 }
             }
         }

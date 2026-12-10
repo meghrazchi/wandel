@@ -305,23 +305,19 @@ where
     // Render and encode each page in parallel across CPU cores
     let results: Result<Vec<(PathBuf, u64)>> = page_indices
         .par_iter()
-        .map(|&page_idx| {
+        .map_init(RenderCache::new, |cache, &page_idx| {
             if cancel_flag.load(Ordering::Relaxed) {
                 return Err(WandelError::Cancelled);
             }
 
-            // Parse lightweight view per worker thread (zero-copy Arc<Vec<u8>>)
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+            let page = pdf
                 .pages()
                 .get(page_idx)
                 .ok_or_else(|| WandelError::ImageDecode("PDF page index out of bounds".into()))?;
 
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -524,17 +520,14 @@ pub fn compress_pdf(input: &Path, output: &Path, dpi: u16, quality: u8) -> Resul
 
     let pages: Result<Vec<PreparedPdfPage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -1250,19 +1243,16 @@ pub fn render_pdf_thumbnails(input: &Path, max_edge_px: u32) -> Result<Vec<PdfPa
 
     (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("PDF page index out of bounds".into()))?;
             let (pw, ph) = page.render_dimensions();
             let scale = (max_edge / pw.max(ph).max(1.0)).clamp(0.1, 2.0);
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -1449,17 +1439,14 @@ pub fn convert_pdf_dark_mode(input: &Path, output: &Path, dpi: u16) -> Result<u6
 
     let pages: Result<Vec<PreparedPdfPage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -1614,17 +1601,14 @@ pub fn convert_pdf_two_up(input: &Path, output: &Path, dpi: u16) -> Result<(usiz
 
     let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -1766,17 +1750,14 @@ pub fn create_booklet_pdf(input: &Path, output: &Path, dpi: u16) -> Result<(usiz
 
     let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -1950,17 +1931,14 @@ pub fn normalize_pdf_pages(
 
     let pages: Result<Vec<PreparedPdfPage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -2094,17 +2072,14 @@ pub fn tile_pdf_poster(
 
     let tile_groups: Result<Vec<Vec<PreparedPdfPage>>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -2432,17 +2407,14 @@ pub fn convert_pdf_grayscale(
 
     let pages: Result<Vec<PreparedPdfPage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -3448,17 +3420,14 @@ pub fn remove_blank_pdf_pages(
 
     let blank_flags: Result<Vec<bool>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -3744,13 +3713,12 @@ pub fn crop_pdf_margins(input: &Path, output: &Path, margin_pt: f32) -> Result<(
     // Parallel bounding-box scan at 72 DPI (1 px == 1 PDF point)
     let crop_boxes: Vec<Option<[f32; 4]>> = (0..page_count)
         .into_par_iter()
-        .map(|idx| {
+        .map_init(RenderCache::new, |cache, idx| {
             let page = pdf.pages().get(idx)?;
             let (pw, ph) = page.render_dimensions();
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -3899,17 +3867,14 @@ pub fn convert_pdf_four_up(input: &Path, output: &Path, dpi: u16) -> Result<(usi
 
     let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -4261,17 +4226,14 @@ pub fn convert_pdf_to_long_image(
     let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
     let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -4351,17 +4313,14 @@ pub fn scan_pdf_qr_codes(input: &Path, dpi: u16) -> Result<Vec<crate::settings::
     let scale = f32::from(dpi.clamp(96, 240)) / 72.0;
     let per_page: Result<Vec<Vec<crate::settings::PdfQrHit>>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -4391,8 +4350,114 @@ pub fn scan_pdf_qr_codes(input: &Path, dpi: u16) -> Result<Vec<crate::settings::
     Ok(per_page?.into_iter().flatten().collect())
 }
 
+fn encode_rgb_as_pdf_page(rgb: &image::RgbImage, quality: u8) -> Result<PreparedPdfPage> {
+    let (w, h) = rgb.dimensions();
+    let mut jpeg_bytes = Vec::new();
+    let mut enc = jpeg_encoder::Encoder::new(&mut jpeg_bytes, quality);
+    enc.set_progressive(false);
+    enc.encode(
+        rgb.as_raw(),
+        w as u16,
+        h as u16,
+        jpeg_encoder::ColorType::Rgb,
+    )
+    .map_err(|e| WandelError::ImageEncode(format!("PDF JPEG encode error: {}", e)))?;
+    Ok(PreparedPdfPage {
+        jpeg_bytes,
+        width_px: w,
+        height_px: h,
+    })
+}
+
+fn write_prepared_pages_to_pdf(
+    pages: &[PreparedPdfPage],
+    scale: f32,
+    output: &Path,
+) -> Result<u64> {
+    let mut out_pdf = Pdf::new();
+    let catalog_id = Ref::new(1);
+    let page_tree_id = Ref::new(2);
+    let mut next_id = 3i32;
+    let mut page_ids = Vec::with_capacity(pages.len());
+    let mut page_triples = Vec::with_capacity(pages.len());
+
+    for _ in pages {
+        let p_id = Ref::new(next_id);
+        let img_id = Ref::new(next_id + 1);
+        let content_id = Ref::new(next_id + 2);
+        next_id += 3;
+        page_ids.push(p_id);
+        page_triples.push((p_id, img_id, content_id));
+    }
+
+    out_pdf.catalog(catalog_id).pages(page_tree_id);
+    out_pdf
+        .pages(page_tree_id)
+        .kids(page_ids.iter().copied())
+        .count(page_ids.len() as i32);
+
+    let inv_scale = 1.0 / scale.max(0.1);
+    for (page_data, (page_id, img_id, content_id)) in pages.iter().zip(page_triples) {
+        let w = (page_data.width_px as f32) * inv_scale;
+        let h = (page_data.height_px as f32) * inv_scale;
+        let mut page = out_pdf.page(page_id);
+        page.media_box(Rect::new(0.0, 0.0, w, h));
+        page.parent(page_tree_id);
+        page.contents(content_id);
+        page.resources().x_objects().pair(Name(b"Im0"), img_id);
+        page.finish();
+
+        let mut img_xobj = out_pdf.image_xobject(img_id, &page_data.jpeg_bytes);
+        img_xobj.filter(Filter::DctDecode);
+        img_xobj.width(page_data.width_px as i32);
+        img_xobj.height(page_data.height_px as i32);
+        img_xobj.color_space().device_rgb();
+        img_xobj.bits_per_component(8);
+        img_xobj.finish();
+
+        let mut content = Content::new();
+        content.save_state();
+        content.transform([w, 0.0, 0.0, h, 0.0, 0.0]);
+        content.x_object(Name(b"Im0"));
+        content.restore_state();
+        out_pdf.stream(content_id, &content.finish());
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let final_bytes = out_pdf.finish();
+    std::fs::write(output, &final_bytes)?;
+    Ok(final_bytes.len() as u64)
+}
+
+fn render_hayro_page<'a>(
+    doc: &'a HayroPdf,
+    cache: &RenderCache<'a>,
+    page_idx: usize,
+    scale: f32,
+) -> Result<image::RgbImage> {
+    let page = doc
+        .pages()
+        .get(page_idx)
+        .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+    let pixmap = hayro::render(
+        page,
+        cache,
+        &InterpreterSettings::default(),
+        &RenderSettings::default(),
+        &PixmapSettings {
+            x_scale: scale,
+            y_scale: scale,
+            bg_color: WHITE,
+        },
+    );
+    Ok(pixmap_to_dynamic_image(pixmap)?.to_rgb8())
+}
+
 /// Visually compares two PDFs page-by-page in parallel (`hayro` + `rayon`), highlights pixel-level
-/// changes in vivid magenta over a dimmed grayscale page canvas, and writes a multi-page Diff PDF.
+/// changes in vivid magenta over a dimmed grayscale page canvas, and writes a multi-page Diff PDF
+/// directly in memory with zero temporary disk I/O.
 pub fn compare_pdfs(
     pdf_a: &Path,
     pdf_b: &Path,
@@ -4416,141 +4481,107 @@ pub fn compare_pdfs(
     let scale = f32::from(dpi.clamp(72, 240)) / 72.0;
     let thresh = threshold.max(1);
 
-    let rendered: Result<Vec<(crate::settings::PdfDiffPage, image::RgbImage)>> = (0..total_pages)
+    let rendered: Result<Vec<(crate::settings::PdfDiffPage, PreparedPdfPage)>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let render_one = |bytes: &Arc<Vec<u8>>, page_idx: usize| -> Result<image::RgbImage> {
-                let pdf = HayroPdf::new(Arc::clone(bytes))
-                    .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-                let page = pdf
-                    .pages()
-                    .get(page_idx)
-                    .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-                let cache = RenderCache::new();
-                let pixmap = hayro::render(
-                    page,
-                    &cache,
-                    &InterpreterSettings::default(),
-                    &RenderSettings::default(),
-                    &PixmapSettings {
-                        x_scale: scale,
-                        y_scale: scale,
-                        bg_color: WHITE,
-                    },
-                );
-                Ok(pixmap_to_dynamic_image(pixmap)?.to_rgb8())
-            };
+        .map_init(
+            || (RenderCache::new(), RenderCache::new()),
+            |(cache_a, cache_b), idx| {
+                let img_a_opt = if idx < count_a {
+                    Some(render_hayro_page(&doc_a, cache_a, idx, scale)?)
+                } else {
+                    None
+                };
+                let img_b_opt = if idx < count_b {
+                    Some(render_hayro_page(&doc_b, cache_b, idx, scale)?)
+                } else {
+                    None
+                };
 
-            let img_a_opt = if idx < count_a {
-                Some(render_one(&bytes_a, idx)?)
-            } else {
-                None
-            };
-            let img_b_opt = if idx < count_b {
-                Some(render_one(&bytes_b, idx)?)
-            } else {
-                None
-            };
-
-            let (img_a, img_b) = match (img_a_opt, img_b_opt) {
-                (Some(a), Some(b)) => {
-                    if a.dimensions() == b.dimensions() {
-                        (a, b)
-                    } else {
-                        let resized = image::imageops::resize(
-                            &b,
+                let (img_a, img_b) = match (img_a_opt, img_b_opt) {
+                    (Some(a), Some(b)) => {
+                        if a.dimensions() == b.dimensions() {
+                            (a, b)
+                        } else {
+                            let resized = image::imageops::resize(
+                                &b,
+                                a.width(),
+                                a.height(),
+                                image::imageops::FilterType::Triangle,
+                            );
+                            (a, resized)
+                        }
+                    }
+                    (Some(a), None) => {
+                        let blank = image::RgbImage::from_pixel(
                             a.width(),
                             a.height(),
-                            image::imageops::FilterType::Triangle,
+                            image::Rgb([255, 255, 255]),
                         );
-                        (a, resized)
+                        (a, blank)
+                    }
+                    (None, Some(b)) => {
+                        let blank = image::RgbImage::from_pixel(
+                            b.width(),
+                            b.height(),
+                            image::Rgb([255, 255, 255]),
+                        );
+                        (blank, b)
+                    }
+                    (None, None) => unreachable!(),
+                };
+
+                let (w, h) = img_a.dimensions();
+                let mut diff_img = image::RgbImage::new(w, h);
+                let mut changed_pixels: u64 = 0;
+                let total_pixels = u64::from(w) * u64::from(h);
+
+                for (dst, (pa, pb)) in diff_img
+                    .pixels_mut()
+                    .zip(img_a.pixels().zip(img_b.pixels()))
+                {
+                    let dr = pa.0[0].abs_diff(pb.0[0]);
+                    let dg = pa.0[1].abs_diff(pb.0[1]);
+                    let db = pa.0[2].abs_diff(pb.0[2]);
+                    if dr.max(dg).max(db) > thresh {
+                        changed_pixels += 1;
+                        dst.0 = [236, 72, 153];
+                    } else {
+                        let luma = (u16::from(pa.0[0]) * 30
+                            + u16::from(pa.0[1]) * 59
+                            + u16::from(pa.0[2]) * 11)
+                            / 100;
+                        let soft = ((luma + 255) / 2) as u8;
+                        dst.0 = [soft, soft, soft];
                     }
                 }
-                (Some(a), None) => {
-                    let blank = image::RgbImage::from_pixel(
-                        a.width(),
-                        a.height(),
-                        image::Rgb([255, 255, 255]),
-                    );
-                    (a, blank)
-                }
-                (None, Some(b)) => {
-                    let blank = image::RgbImage::from_pixel(
-                        b.width(),
-                        b.height(),
-                        image::Rgb([255, 255, 255]),
-                    );
-                    (blank, b)
-                }
-                (None, None) => unreachable!(),
-            };
 
-            let (w, h) = img_a.dimensions();
-            let mut diff_img = image::RgbImage::new(w, h);
-            let mut changed_pixels: u64 = 0;
-            let total_pixels = u64::from(w) * u64::from(h);
-
-            for (dst, (pa, pb)) in diff_img
-                .pixels_mut()
-                .zip(img_a.pixels().zip(img_b.pixels()))
-            {
-                let dr = pa.0[0].abs_diff(pb.0[0]);
-                let dg = pa.0[1].abs_diff(pb.0[1]);
-                let db = pa.0[2].abs_diff(pb.0[2]);
-                if dr.max(dg).max(db) > thresh {
-                    changed_pixels += 1;
-                    dst.0 = [236, 72, 153];
+                let diff_percent = if total_pixels > 0 {
+                    (changed_pixels as f32 / total_pixels as f32) * 100.0
                 } else {
-                    let luma = (u16::from(pa.0[0]) * 30
-                        + u16::from(pa.0[1]) * 59
-                        + u16::from(pa.0[2]) * 11)
-                        / 100;
-                    let soft = ((luma + 255) / 2) as u8;
-                    dst.0 = [soft, soft, soft];
-                }
-            }
+                    0.0
+                };
 
-            let diff_percent = if total_pixels > 0 {
-                (changed_pixels as f32 / total_pixels as f32) * 100.0
-            } else {
-                0.0
-            };
-
-            Ok((
-                crate::settings::PdfDiffPage {
-                    page: idx + 1,
-                    changed_pixels,
-                    total_pixels,
-                    diff_percent,
-                },
-                diff_img,
-            ))
-        })
+                let prepared = encode_rgb_as_pdf_page(&diff_img, 88)?;
+                Ok((
+                    crate::settings::PdfDiffPage {
+                        page: idx + 1,
+                        changed_pixels,
+                        total_pixels,
+                        diff_percent,
+                    },
+                    prepared,
+                ))
+            },
+        )
         .collect();
 
     let results = rendered?;
-    struct TempDirGuard(PathBuf);
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp_dir = TempDirGuard(std::env::temp_dir().join(format!(
-        "wandel_pdf_diff_{}_{}",
-        std::process::id(),
-        nanos
-    )));
-    std::fs::create_dir_all(&tmp_dir.0)?;
-    let mut img_paths = Vec::with_capacity(results.len());
     let mut pages = Vec::with_capacity(results.len());
+    let mut prepared_pages = Vec::with_capacity(results.len());
     let mut changed_pages = 0usize;
     let mut max_diff_percent = 0.0f32;
 
-    for (i, (stat, img)) in results.into_iter().enumerate() {
+    for (stat, prep) in results {
         if stat.changed_pixels > 0 {
             changed_pages += 1;
         }
@@ -4558,19 +4589,10 @@ pub fn compare_pdfs(
             max_diff_percent = stat.diff_percent;
         }
         pages.push(stat);
-        let p = tmp_dir.0.join(format!("diff_{:04}.png", i));
-        img.save(&p)
-            .map_err(|e| WandelError::ImageEncode(e.to_string()))?;
-        img_paths.push(p);
+        prepared_pages.push(prep);
     }
 
-    let output_bytes = merge_images_to_pdf(
-        &img_paths,
-        output,
-        &crate::settings::ImageSettings::default(),
-        crate::settings::PdfPageFit::FitToImage,
-        None,
-    )?;
+    let output_bytes = write_prepared_pages_to_pdf(&prepared_pages, scale, output)?;
 
     Ok(crate::settings::PdfDiffResult {
         pages,
@@ -4582,7 +4604,7 @@ pub fn compare_pdfs(
 
 /// Permanently redacts normalized rectangular regions on selected PDF pages by rasterizing
 /// via `hayro` + `rayon`, burning solid opaque black pixels over the redacted boxes (destroying
-/// underlying text completely), and writing a flattened PDF via `lopdf`.
+/// underlying text completely), and writing a flattened PDF directly in memory.
 pub fn redact_pdf_boxes(
     input: &Path,
     output: &Path,
@@ -4612,19 +4634,16 @@ pub fn redact_pdf_boxes(
     };
     let scale = f32::from(dpi.clamp(96, 240)) / 72.0;
 
-    let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
+    let rendered: Result<Vec<PreparedPdfPage>> = (0..total_pages)
         .into_par_iter()
-        .map(|idx| {
-            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
-                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
-            let page = thread_pdf
+        .map_init(RenderCache::new, |cache, idx| {
+            let page = pdf
                 .pages()
                 .get(idx)
                 .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
-            let cache = RenderCache::new();
             let pixmap = hayro::render(
                 page,
-                &cache,
+                cache,
                 &InterpreterSettings::default(),
                 &RenderSettings::default(),
                 &PixmapSettings {
@@ -4648,42 +4667,12 @@ pub fn redact_pdf_boxes(
                     }
                 }
             }
-            Ok(rgb)
+            encode_rgb_as_pdf_page(&rgb, 90)
         })
         .collect();
 
-    let imgs = rendered?;
-    struct TempDirGuard(PathBuf);
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp_dir = TempDirGuard(std::env::temp_dir().join(format!(
-        "wandel_pdf_redact_{}_{}",
-        std::process::id(),
-        nanos
-    )));
-    std::fs::create_dir_all(&tmp_dir.0)?;
-    let mut img_paths = Vec::with_capacity(imgs.len());
-    for (i, img) in imgs.into_iter().enumerate() {
-        let p = tmp_dir.0.join(format!("redact_{:04}.png", i));
-        img.save(&p)
-            .map_err(|e| WandelError::ImageEncode(e.to_string()))?;
-        img_paths.push(p);
-    }
-
-    let out_bytes = merge_images_to_pdf(
-        &img_paths,
-        output,
-        &crate::settings::ImageSettings::default(),
-        crate::settings::PdfPageFit::FitToImage,
-        None,
-    )?;
+    let prepared_pages = rendered?;
+    let out_bytes = write_prepared_pages_to_pdf(&prepared_pages, scale, output)?;
     Ok((target_pages.len(), out_bytes))
 }
 

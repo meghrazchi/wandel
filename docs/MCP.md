@@ -49,16 +49,17 @@ curl -fsSL https://raw.githubusercontent.com/meghrazchi/wandel/main/packaging/in
 
 ---
 
-## Exposed Tools (7 Cohesive, Batch-First Tools)
+## Exposed Tools (8 Cohesive, Batch-First Tools)
 
 | Tool | Read-Only | Purpose |
 | :--- | :---: | :--- |
 | `wandel_info` | Yes | Instant cached CPU cores, GPU encoders, FFmpeg status, sandbox roots, and supported formats. |
 | `wandel_inspect` | Yes | Parallel inspection of files or folders (dimensions, duration, codecs, EXIF/GPS warnings, PDF page count). Thumbnails omitted by default to keep LLM context compact. |
-| `wandel_convert` | No | Parallel batch converter for images, videos, audio, and PDFs. Supports `preset`, `to`, `quality`, resize, `autoTrim`, `autoLevels`, `filter`, `framePaddingPx`, `textWatermark`/`tiledWatermark`, `videoReframe`, `playbackMode`, `remux`, `denoiseAudio`, `deinterlace`, `videoSharpen`, `gainDb`, `speed`, and `dryRun: true`. |
-| `wandel_pdf_ops` | No | Pure-Rust PDF toolkit (`action`: `merge_images`, `concat`, `split`, `compress`, `rotate`, `reorder`, `stamp`, `number`, `extract_images`, `scrub_metadata`). |
-| `wandel_image_tools` | No | Dev & creative image utilities (`action`: `icon_pack`, `contact_sheet`, `compare`, `srcset`, `slice`, `sprite_sheet`, `palette`, `dedupe`, `qr`, `data_url`). |
-| `wandel_media_tools` | No | Video & audio utilities (`action`: `merge_videos`, `merge_audio`, `storyboard`, `extract_frames`, `waveform`, `slideshow`, `audiogram`, `split_segments`). |
+| `wandel_convert` | No | Parallel batch converter for images, videos, audio, and PDFs. Supports `preset`, `to`, `quality`, resize, `autoTrim`, `autoLevels`, `filter`, `frameStyle`, `padBlur`, `lensDistortion`, `reflectionPercent`, `qrOverlay`, `lowerThird`, `audioWaveHex`, `subtitleKaraoke`, `progressBarHex`, `videoReframe`, `playbackMode`, `remux`, `denoiseAudio`, and `dryRun: true`. |
+| `wandel_pdf_ops` | No | Pure-Rust PDF toolkit (`action`: `merge_images`, `concat`, `split`, `compress`, `rotate`, `reorder`, `organize`, `stamp`, `number`, `extract_images`, `scrub_metadata`, `search`, `to_long_image`, `scan_qr`, `diff`, `redact`, and more). |
+| `wandel_image_tools` | No | Dev & creative image utilities (`action`: `icon_pack`, `contact_sheet`, `compare`, `diff`, `srcset`, `slice`, `sprite_sheet`, `palette`, `dedupe`, `qr`, `qr_scan`, `qr_batch`, `qr_sheet`, `data_url`). |
+| `wandel_media_tools` | No | Video & audio utilities (`action`: `merge_videos`, `merge_audio`, `compare_videos`, `pip_video`, `video_grid`, `xfade_videos`, `storyboard`, `extract_frames`, `waveform`, `slideshow`, `audiogram`, `split_segments`, `convert_subtitles`, `script_to_subtitles`). |
+| `wandel_audio_tags` | No | Lossless Kid3-inspired single & bulk audio tag editor powered by `lofty` (`action`: `read`, `write`, `from_filename`, `rename_from_tags`, `extract_cover`, `strip`) with tri-state bulk editing, cover art, auto-numbering, and text case cleanup. |
 | `wandel_pipeline` | No | Multi-step composable pipeline executing dependent stages in one call with `"$prev"` and `"$step.N"` output piping. |
 
 ### Resources & Prompts

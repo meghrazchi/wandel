@@ -6067,3 +6067,127 @@ fn v65_xfade_lower_third_pad_blur_film_strip_and_pdf_redact() {
     assert!(lt_bytes > 1000);
     assert!(lt_mp4.exists());
 }
+
+#[test]
+fn v66_audio_tags_single_bulk_cover_and_filename_templates() {
+    use image::Rgb;
+    use std::process::Command;
+    use wandel_core::{
+        apply_rename_from_tags, apply_tags_from_filenames, extract_audio_cover,
+        preview_tags_from_filenames, read_audio_tags, read_audio_tags_batch,
+        strip_audio_tags_batch, write_audio_tags_batch, AudioTagPatch, AutoNumberOptions,
+        CoverPatch, FieldPatch, TagTextTransform,
+    };
+
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let dir = tempdir().unwrap();
+
+    // Synthesize 3 real MP3 tracks named in Kid3 style
+    let track_names = [
+        "01 - nova wave - dawn intro.mp3",
+        "02 - nova wave - midnight drive.mp3",
+        "03 - nova wave - sunrise outro.mp3",
+    ];
+    let mut track_paths = Vec::new();
+    for name in &track_names {
+        let p = dir.path().join(name);
+        assert!(Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=0.4",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "128k",
+            ])
+            .arg(&p)
+            .status()
+            .unwrap()
+            .success());
+        track_paths.push(p);
+    }
+
+    // 1. Tag from Filename preview + apply
+    let fn_previews =
+        preview_tags_from_filenames(&track_paths, "{track} - {artist} - {title}").unwrap();
+    assert_eq!(fn_previews.len(), 3);
+    assert!(fn_previews.iter().all(|p| p.matched));
+    assert_eq!(fn_previews[1].title.as_deref(), Some("midnight drive"));
+
+    let fn_res = apply_tags_from_filenames(&track_paths, "{track} - {artist} - {title}").unwrap();
+    assert_eq!(fn_res.updated, 3);
+    assert!(fn_res.failed.is_empty());
+
+    // 2. Bulk Tri-State Write: set shared Album, Year, Genre, BPM, Cover Art, Title Case, and
+    //    Auto-Number (1/3..3/3) while KEEPING each track's unique Title!
+    let cover_png = dir.path().join("album_cover.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(128, 128, Rgb([99u8, 102, 241])))
+        .save(&cover_png)
+        .unwrap();
+
+    let bulk_patch = AudioTagPatch {
+        album: FieldPatch::Set("Neon Horizons".into()),
+        album_artist: FieldPatch::Set("Nova Wave".into()),
+        year: FieldPatch::Set(2026),
+        genre: FieldPatch::Set("Synthwave".into()),
+        bpm: FieldPatch::Set(118),
+        cover: CoverPatch::SetPath(cover_png),
+        text_transform: TagTextTransform::TitleCase,
+        ..Default::default()
+    };
+    let auto_num = AutoNumberOptions {
+        start_at: 1,
+        set_total: true,
+        disc_number: Some(1),
+        disc_total: Some(1),
+    };
+    let bulk_res = write_audio_tags_batch(&track_paths, &bulk_patch, Some(&auto_num));
+    assert_eq!(bulk_res.updated, 3);
+    assert!(bulk_res.failed.is_empty());
+
+    let infos = read_audio_tags_batch(&track_paths);
+    assert_eq!(infos.len(), 3);
+    assert_eq!(infos[0].title.as_deref(), Some("Dawn Intro"));
+    assert_eq!(infos[1].title.as_deref(), Some("Midnight Drive"));
+    assert_eq!(infos[2].title.as_deref(), Some("Sunrise Outro"));
+    for (idx, info) in infos.iter().enumerate() {
+        assert_eq!(info.album.as_deref(), Some("Neon Horizons"));
+        assert_eq!(info.artist.as_deref(), Some("Nova Wave"));
+        assert_eq!(info.year, Some(2026));
+        assert_eq!(info.track_number, Some((idx + 1) as u32));
+        assert_eq!(info.track_total, Some(3));
+        assert_eq!(info.bpm, Some(118));
+        assert!(info.has_cover);
+        assert!(info.cover_data_url.is_some());
+    }
+
+    // 3. Extract embedded cover art back to disk
+    let extracted_cover = dir.path().join("extracted.png");
+    let cov_bytes = extract_audio_cover(&track_paths[0], &extracted_cover).unwrap();
+    assert!(cov_bytes > 100);
+    assert!(extracted_cover.exists());
+
+    // 4. Rename files from embedded tags
+    let renamed = apply_rename_from_tags(&track_paths, "{track:02} - {title}").unwrap();
+    assert_eq!(renamed.len(), 3);
+    let new_paths: Vec<_> = renamed.into_iter().map(|(_, n)| n).collect();
+    assert!(new_paths[0].ends_with("01 - Dawn Intro.mp3"));
+    assert!(new_paths[1].ends_with("02 - Midnight Drive.mp3"));
+    assert!(new_paths[2].ends_with("03 - Sunrise Outro.mp3"));
+
+    // 5. Strip all tags cleanly in bulk
+    let strip_res = strip_audio_tags_batch(&new_paths);
+    assert_eq!(strip_res.updated, 3);
+    let after_strip = read_audio_tags(&new_paths[0]).unwrap();
+    assert!(after_strip.title.is_none());
+    assert!(after_strip.album.is_none());
+    assert!(!after_strip.has_cover);
+}

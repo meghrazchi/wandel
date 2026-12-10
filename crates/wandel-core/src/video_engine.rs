@@ -385,6 +385,17 @@ where
         }
     }
 
+    // Cache video dimensions once so subtitles and lower-thirds never spawn duplicate probes
+    let mut cached_dims: Option<(u32, u32)> = None;
+    let mut probe_dims = || -> (u32, u32) {
+        if let Some(d) = cached_dims {
+            return d;
+        }
+        let d = probe_video_dimensions_ffmpeg(input, ffmpeg_path).unwrap_or((1280, 720));
+        cached_dims = Some(d);
+        d
+    };
+
     // Pure-Rust SRT/VTT burn-in subtitle renderer (zero libass / libfreetype FFmpeg dependency)
     let mut sub_ffconcat: Option<PathBuf> = None;
     if is_regular_video && !settings.subtitle_soft_mux {
@@ -393,8 +404,7 @@ where
                 let (sub_w, sub_h) = settings
                     .aspect_reframe
                     .target_dimensions()
-                    .or_else(|| probe_video_dimensions_ffmpeg(input, ffmpeg_path))
-                    .unwrap_or((1280, 720));
+                    .unwrap_or_else(&mut probe_dims);
                 if let Some((concat_path, temps)) = crate::image_engine::build_subtitle_ffconcat(
                     sub_path,
                     sub_w,
@@ -446,8 +456,7 @@ where
     if is_regular_video {
         if let Some(ref lt) = settings.lower_third {
             if !lt.title.trim().is_empty() {
-                let (vw, vh) =
-                    probe_video_dimensions_ffmpeg(input, ffmpeg_path).unwrap_or((1280, 720));
+                let (vw, vh) = probe_dims();
                 let tmp_lt_png = std::env::temp_dir().join(format!(
                     "wandel_vid_lt_{}_{}.png",
                     std::process::id(),
@@ -3013,8 +3022,9 @@ pub fn create_crossfade_video(
         _ => "fade".to_string(),
     };
 
+    use rayon::prelude::*;
     let probes: Vec<(f64, bool)> = inputs
-        .iter()
+        .par_iter()
         .map(|p| probe_duration_and_audio(p, ffmpeg_path))
         .collect();
     let min_dur = probes.iter().map(|(d, _)| *d).fold(f64::INFINITY, f64::min);

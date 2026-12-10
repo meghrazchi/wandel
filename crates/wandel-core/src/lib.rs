@@ -1,5 +1,6 @@
 //! Wandel Core: High-performance, cross-platform image and video conversion engine.
 
+pub mod audio_tags;
 pub mod error;
 pub mod formats;
 pub mod image_engine;
@@ -10,6 +11,13 @@ pub mod scheduler;
 pub mod settings;
 pub mod video_engine;
 
+pub use audio_tags::{
+    apply_rename_from_tags, apply_tags_from_filenames, extract_audio_cover,
+    preview_rename_from_tags, preview_tags_from_filenames, read_audio_tags, read_audio_tags_batch,
+    strip_audio_tags_batch, write_audio_tags_batch, AudioTagInfo, AudioTagPatch, AutoNumberOptions,
+    BatchTagWriteResult, CoverPatch, FieldPatch, RenameFromTagsPreview, TagFromFilenamePreview,
+    TagTextTransform,
+};
 pub use error::{Result, WandelError};
 pub use formats::{AudioFormat, FileMetadata, ImageFormat, MediaKind, VideoFormat, VideoTarget};
 pub use image_engine::{

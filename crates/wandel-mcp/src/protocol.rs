@@ -777,7 +777,7 @@ pub fn tool_definitions() -> Value {
                             "properties": {
                                 "tool": {
                                     "type": "string",
-                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools"]
+                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags"]
                                 },
                                 "arguments": { "type": "object" }
                             },
@@ -790,6 +790,52 @@ pub fn tool_definitions() -> Value {
             },
             "annotations": {
                 "title": "Multi-Step Composable Media Pipeline",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "wandel_audio_tags",
+            "description": "Lossless single & bulk audio metadata tagger (Kid3-inspired, pure-Rust lofty, zero re-encoding) for MP3, FLAC, M4A/MP4, OGG, Opus, WAV, and AIFF. Supports reading tags, tri-state bulk writing, cover art embedding/extraction, sequential track auto-numbering, Tag-from-Filename parsing, Rename-from-Tags, and stripping all tags.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["read", "write", "from_filename", "rename_from_tags", "extract_cover", "strip"]
+                    },
+                    "input": { "type": "string", "description": "Single audio file path." },
+                    "inputs": { "type": "array", "items": { "type": "string" }, "description": "Ordered audio file paths for bulk tagging/auto-numbering." },
+                    "output": { "type": "string", "description": "Output image path for action='extract_cover'." },
+                    "pattern": { "type": "string", "description": "Template pattern for from_filename (e.g. '{track} - {artist} - {title}') or rename_from_tags (e.g. '{track:02} - {title}')." },
+                    "dryRun": { "type": "boolean", "default": false, "description": "Preview changes without modifying files on disk." },
+                    "title": { "type": ["string", "null"] },
+                    "artist": { "type": ["string", "null"] },
+                    "album": { "type": ["string", "null"] },
+                    "albumArtist": { "type": ["string", "null"] },
+                    "year": { "type": ["integer", "null"] },
+                    "trackNumber": { "type": ["integer", "null"] },
+                    "trackTotal": { "type": ["integer", "null"] },
+                    "discNumber": { "type": ["integer", "null"] },
+                    "discTotal": { "type": ["integer", "null"] },
+                    "genre": { "type": ["string", "null"] },
+                    "composer": { "type": ["string", "null"] },
+                    "comment": { "type": ["string", "null"] },
+                    "bpm": { "type": ["integer", "null"] },
+                    "lyrics": { "type": ["string", "null"] },
+                    "coverPath": { "type": "string", "description": "Image file path to embed as front album cover art." },
+                    "clearCover": { "type": "boolean", "default": false },
+                    "autoNumber": { "type": "boolean", "default": false, "description": "Sequentially auto-number tracks 1..N across inputs." },
+                    "startAt": { "type": "integer", "minimum": 1, "default": 1 },
+                    "textTransform": { "type": "string", "enum": ["none", "title_case", "uppercase", "lowercase", "trim", "underscores_to_spaces"], "default": "none" }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Lossless Single & Bulk Audio Tag Editor",
                 "readOnlyHint": false,
                 "destructiveHint": false,
                 "idempotentHint": false,

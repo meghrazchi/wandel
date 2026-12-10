@@ -80,7 +80,7 @@ fn mcp_handshake_and_parallel_tool_calls() {
 
     // Handshake & discovery
     assert_eq!(by_id(1)["result"]["serverInfo"]["name"], "wandel-mcp");
-    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 8);
     assert!(by_id(3)["result"]["contents"][0]["text"]
         .as_str()
         .unwrap()
@@ -1283,4 +1283,63 @@ fn v65_mcp_schema_checks() {
         .unwrap()
         .iter()
         .any(|a| a.as_str() == Some("redact")));
+}
+
+#[test]
+fn v66_mcp_audio_tags_schema() {
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list"
+    });
+    let server = McpServer::new(None, None);
+    let out_buf = Arc::new(Mutex::new(Vec::new()));
+    server
+        .run_io(
+            Cursor::new(serde_json::to_string(&req).unwrap().into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
+        .unwrap();
+    let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
+    let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
+    let tools = resp["result"]["tools"].as_array().unwrap();
+
+    let audio_tags = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_audio_tags")
+        .expect("Missing wandel_audio_tags MCP tool");
+    let actions = audio_tags["inputSchema"]["properties"]["action"]["enum"]
+        .as_array()
+        .unwrap();
+    for act in [
+        "read",
+        "write",
+        "from_filename",
+        "rename_from_tags",
+        "extract_cover",
+        "strip",
+    ] {
+        assert!(
+            actions.iter().any(|a| a.as_str() == Some(act)),
+            "Missing wandel_audio_tags action {}",
+            act
+        );
+    }
+    let props = audio_tags["inputSchema"]["properties"].as_object().unwrap();
+    for key in [
+        "inputs",
+        "title",
+        "artist",
+        "album",
+        "coverPath",
+        "autoNumber",
+        "pattern",
+        "textTransform",
+    ] {
+        assert!(
+            props.contains_key(key),
+            "Missing wandel_audio_tags property {}",
+            key
+        );
+    }
 }
