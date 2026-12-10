@@ -1738,3 +1738,62 @@ pub async fn compare_pdfs(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn create_crossfade_video(
+    paths: Vec<String>,
+    output_path: String,
+    transition: Option<String>,
+    duration_secs: Option<f32>,
+    width: Option<u32>,
+    height: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<u64, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let ffprobe = state.ffprobe_path.clone();
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let out = PathBuf::from(output_path);
+    let tr = transition.unwrap_or_else(|| "fade".into());
+    let dur = duration_secs.unwrap_or(0.75);
+    let w = width.unwrap_or(1280);
+    let h = height.unwrap_or(720);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::create_crossfade_video(
+            &inputs,
+            &out,
+            &tr,
+            dur,
+            w,
+            h,
+            &ffmpeg,
+            ffprobe.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn redact_pdf_boxes(
+    path: String,
+    output_path: String,
+    boxes: Vec<wandel_core::NormalizedCrop>,
+    pages_spec: Option<String>,
+    dpi: Option<u16>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    let pages = pages_spec.unwrap_or_default();
+    let d = dpi.unwrap_or(180);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::redact_pdf_boxes(&input, &out, &boxes, &pages, d)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}

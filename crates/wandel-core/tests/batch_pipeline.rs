@@ -5872,3 +5872,198 @@ fn v64_audio_wave_grid_lens_reflection_and_pdf_diff() {
     assert!(wave_bytes > 1000);
     assert!(wave_mp4.exists());
 }
+
+#[test]
+fn v65_xfade_lower_third_pad_blur_film_strip_and_pdf_redact() {
+    use image::Rgb;
+    use std::process::Command;
+    use std::sync::atomic::AtomicBool;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::video_engine::convert_video;
+    use wandel_core::{
+        create_crossfade_video, extract_pdf_text, inspect_pdf, merge_images_to_pdf,
+        redact_pdf_boxes, stamp_pdf_text, AspectCrop, FrameStyle, HardwareCapabilities,
+        LowerThirdSettings, NormalizedCrop, PdfPageFit, VideoSettings,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Pure-Rust Blurred-Background Aspect Pad
+    let wide_src = dir.path().join("wide.png");
+    let wide_buf = ImageBuffer::from_fn(160, 90, |x, _| {
+        if x < 80 {
+            Rgba([220, 60, 60, 255])
+        } else {
+            Rgba([60, 110, 230, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(wide_buf).save(&wide_src).unwrap();
+    let blur_pad_out = dir.path().join("blur_pad.png");
+    convert_image(
+        &wide_src,
+        &blur_pad_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            pad_aspect: Some(AspectCrop::Square1x1),
+            pad_blur: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let bp_img = image::open(&blur_pad_out).unwrap().to_rgba8();
+    assert_eq!(bp_img.dimensions(), (160, 160));
+    // Top padded bar should reflect darkened red on left vs darkened blue on right (not flat white)
+    let top_left = bp_img.get_pixel(10, 8).0;
+    let top_right = bp_img.get_pixel(150, 8).0;
+    assert!(
+        top_left[0] > top_left[2] + 40 && top_right[2] > top_right[0] + 40,
+        "Blur-pad top bar should preserve left/right color tones: tl={:?}, tr={:?}",
+        top_left,
+        top_right
+    );
+
+    // 2. Pure-Rust 35mm Film Strip Frame adds dark top/bottom rails with bright sprocket holes
+    let film_out = dir.path().join("film_strip.png");
+    convert_image(
+        &wide_src,
+        &film_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            frame_style: FrameStyle::FilmStrip,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let (fw, fh) = image::image_dimensions(&film_out).unwrap();
+    assert!(
+        fw > 160 && fh >= 138,
+        "Expected 35mm rails, got {}x{}",
+        fw,
+        fh
+    );
+
+    // 3. Irreversible Offline PDF Visual Redaction destroys underlying PDF text completely
+    let page_img = dir.path().join("doc_page.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(200, 260, Rgb([250, 250, 250])))
+        .save(&page_img)
+        .unwrap();
+    let raw_pdf = dir.path().join("secret_raw.pdf");
+    merge_images_to_pdf(
+        &[page_img],
+        &raw_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    let stamped_pdf = dir.path().join("secret_stamped.pdf");
+    stamp_pdf_text(&raw_pdf, &stamped_pdf, "CONFIDENTIAL_SSN_999").unwrap();
+    assert!(extract_pdf_text(&stamped_pdf)
+        .unwrap()
+        .iter()
+        .any(|(_, t)| t.contains("CONFIDENTIAL_SSN_999")));
+
+    let redacted_pdf = dir.path().join("secret_redacted.pdf");
+    let (redacted_pages, redacted_bytes) = redact_pdf_boxes(
+        &stamped_pdf,
+        &redacted_pdf,
+        &[NormalizedCrop {
+            x: 0.05,
+            y: 0.05,
+            width: 0.9,
+            height: 0.9,
+        }],
+        "1",
+        96,
+    )
+    .unwrap();
+    assert_eq!(redacted_pages, 1);
+    assert!(redacted_bytes > 500);
+    assert_eq!(inspect_pdf(&redacted_pdf).0, Some(1));
+    assert!(
+        !extract_pdf_text(&redacted_pdf)
+            .unwrap_or_default()
+            .iter()
+            .any(|(_, t)| t.contains("CONFIDENTIAL_SSN_999")),
+        "Redacted PDF must not retain extractable secret text"
+    );
+
+    // 4. FFmpeg Crossfade Video Merger (xfade + acrossfade) & Lower-Third Title Card Overlay
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let c1 = dir.path().join("clip1.mp4");
+    let c2 = dir.path().join("clip2.mp4");
+    for (p, color, size) in [(&c1, "0x1e293b", "320x180"), (&c2, "0x4f46e5", "240x180")] {
+        assert!(Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c={}:s={}:d=1.2:r=24", color, size),
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1.2",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(p)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    let xfade_mp4 = dir.path().join("xfade.mp4");
+    let xf_bytes = create_crossfade_video(
+        &[c1.clone(), c2],
+        &xfade_mp4,
+        "fade",
+        0.4,
+        320,
+        180,
+        &ffmpeg,
+        None,
+    )
+    .unwrap();
+    assert!(xf_bytes > 1000);
+    assert!(xfade_mp4.exists());
+
+    let lt_mp4 = dir.path().join("lower_third.mp4");
+    let lt_settings = VideoSettings {
+        use_hardware_accel: false,
+        lower_third: Some(LowerThirdSettings {
+            title: "Alex Rivera".into(),
+            subtitle: Some("Lead Designer".into()),
+            accent_hex: "#6366f1".into(),
+            start_secs: 0.1,
+            duration_secs: 0.8,
+        }),
+        ..Default::default()
+    };
+    let lt_bytes = convert_video(
+        &c1,
+        &lt_mp4,
+        &lt_settings,
+        Some(1.2),
+        &HardwareCapabilities::default(),
+        &ffmpeg,
+        2,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(lt_bytes > 1000);
+    assert!(lt_mp4.exists());
+}

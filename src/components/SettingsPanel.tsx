@@ -297,6 +297,7 @@ export function SettingsPanel({
     (vid.videoNoir ? 1 : 0) +
     (vid.progressBarHex ? 1 : 0) +
     (vid.audioWaveHex ? 1 : 0) +
+    (vid.lowerThird?.title.trim() ? 1 : 0) +
     (vid.qrOverlay?.content.trim() ? 1 : 0) +
     (vid.colorFilter && vid.colorFilter !== "none" ? 1 : 0) +
     (vid.lutPath ? 1 : 0);
@@ -884,6 +885,18 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
+              {img.padAspect && (
+                <label className="flex items-center justify-between pt-1 text-[10px] text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                  <span>Blur Pad Background</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(img.padBlur)}
+                    disabled={disabled}
+                    onChange={(e) => updateImage({ padBlur: e.target.checked })}
+                    className="h-3 w-3 accent-indigo-600"
+                  />
+                </label>
+              )}
             </div>
 
             {/* Flexible On-Screen Visual Image Crop */}
@@ -952,6 +965,18 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
+              {img.padAspect && (
+                <label className="flex items-center justify-between pt-1 text-[10px] text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                  <span>Blur Pad Background</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(img.padBlur)}
+                    disabled={disabled}
+                    onChange={(e) => updateImage({ padBlur: e.target.checked })}
+                    className="h-3 w-3 accent-indigo-600"
+                  />
+                </label>
+              )}
             </div>
 
             <div className="space-y-1.5 rounded-lg border border-zinc-200/80 bg-zinc-50/70 px-2.5 py-2 dark:border-zinc-800 dark:bg-zinc-950/40">
@@ -1448,13 +1473,14 @@ export function SettingsPanel({
           >
             <div className="space-y-1">
               <div className="text-[10px] font-medium text-zinc-500">Mockup Frame Style</div>
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-5 gap-1">
                 {(
                   [
                     { id: "plain", label: "Plain" },
                     { id: "browser_light", label: "Browser L" },
                     { id: "browser_dark", label: "Browser D" },
                     { id: "polaroid", label: "Polaroid" },
+                    { id: "film_strip", label: "35mm" },
                   ] as { id: FrameStyle; label: string }[]
                 ).map((st) => (
                   <button
@@ -1472,6 +1498,18 @@ export function SettingsPanel({
                   </button>
                 ))}
               </div>
+              {img.padAspect && (
+                <label className="flex items-center justify-between pt-1 text-[10px] text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                  <span>Blur Pad Background</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(img.padBlur)}
+                    disabled={disabled}
+                    onChange={(e) => updateImage({ padBlur: e.target.checked })}
+                    className="h-3 w-3 accent-indigo-600"
+                  />
+                </label>
+              )}
             </div>
             <div className="flex items-center gap-2 text-[10px] text-zinc-500">
               <span className="w-20">Corners</span>
@@ -2539,6 +2577,63 @@ export function SettingsPanel({
                             updateVideo({ audioWaveHex: e.target.value })
                           }
                           className="h-5 w-7 cursor-pointer rounded border border-zinc-300 bg-transparent p-0 dark:border-zinc-700"
+                        />
+                      )}
+                    </div>
+                    <div className="space-y-1 text-[11px] text-zinc-700 dark:text-zinc-300">
+                      <span className="text-[10px] font-medium text-zinc-500">Lower-Third Title Card</span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          placeholder="Speaker / Topic title..."
+                          disabled={disabled}
+                          value={vid.lowerThird?.title ?? ""}
+                          onChange={(e) => {
+                            const title = e.target.value;
+                            updateVideo({
+                              lowerThird: title.trim()
+                                ? {
+                                    title,
+                                    subtitle: vid.lowerThird?.subtitle ?? "",
+                                    accentHex: vid.lowerThird?.accentHex ?? "#6366f1",
+                                    startSecs: vid.lowerThird?.startSecs ?? 0.5,
+                                    durationSecs: vid.lowerThird?.durationSecs ?? 5.0,
+                                  }
+                                : null,
+                            });
+                          }}
+                          className="flex-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[10px] dark:border-zinc-800 dark:bg-zinc-900"
+                        />
+                        {vid.lowerThird?.title.trim() && (
+                          <input
+                            type="color"
+                            value={vid.lowerThird.accentHex}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateVideo({
+                                lowerThird: vid.lowerThird
+                                  ? { ...vid.lowerThird, accentHex: e.target.value }
+                                  : null,
+                              })
+                            }
+                            className="h-5 w-7 cursor-pointer rounded border border-zinc-300 bg-transparent p-0 dark:border-zinc-700"
+                          />
+                        )}
+                      </div>
+                      {vid.lowerThird?.title.trim() && (
+                        <input
+                          type="text"
+                          placeholder="Optional subtitle (e.g. Role / Company)"
+                          disabled={disabled}
+                          value={vid.lowerThird.subtitle ?? ""}
+                          onChange={(e) =>
+                            updateVideo({
+                              lowerThird: vid.lowerThird
+                                ? { ...vid.lowerThird, subtitle: e.target.value }
+                                : null,
+                            })
+                          }
+                          className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[10px] dark:border-zinc-800 dark:bg-zinc-900"
                         />
                       )}
                     </div>

@@ -825,6 +825,38 @@ where
     {
         settings.video.audio_wave_hex = Some(aw.trim().to_string());
     }
+    if let Some(pb) = args.get("padBlur").and_then(|v| v.as_bool()) {
+        settings.image.pad_blur = pb;
+    }
+    if let Some(lt_obj) = args.get("lowerThird").and_then(|v| v.as_object()) {
+        if let Some(title) = lt_obj
+            .get("title")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            settings.video.lower_third = Some(wandel_core::LowerThirdSettings {
+                title: title.to_string(),
+                subtitle: lt_obj
+                    .get("subtitle")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(String::from),
+                accent_hex: lt_obj
+                    .get("accentHex")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("#6366f1")
+                    .to_string(),
+                start_secs: lt_obj
+                    .get("startSecs")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.5) as f32,
+                duration_secs: lt_obj
+                    .get("durationSecs")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(5.0) as f32,
+            });
+        }
+    }
     if let Some(cc) = args.get("customCrop").and_then(|v| v.as_object()) {
         if let (Some(x), Some(y), Some(w), Some(h)) = (
             cc.get("x").and_then(|v| v.as_f64()),
@@ -888,6 +920,7 @@ where
             "browser_light" => wandel_core::FrameStyle::BrowserLight,
             "browser_dark" => wandel_core::FrameStyle::BrowserDark,
             "polaroid" => wandel_core::FrameStyle::Polaroid,
+            "film_strip" | "filmstrip" | "35mm" => wandel_core::FrameStyle::FilmStrip,
             other => return ToolCallOutcome::err(format!("Unknown frameStyle '{}'", other)),
         };
     }
@@ -2109,6 +2142,43 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 .map(|res| json!({ "output": output_str, "result": res }))
                 .map_err(|e| e.to_string())
         }
+        "redact" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for redact");
+            };
+            let Some(output_str) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' is required for redact");
+            };
+            let boxes: Vec<wandel_core::NormalizedCrop> = args
+                .get("boxes")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|item| {
+                            let o = item.as_object()?;
+                            Some(wandel_core::NormalizedCrop {
+                                x: o.get("x")?.as_f64()? as f32,
+                                y: o.get("y")?.as_f64()? as f32,
+                                width: o.get("width")?.as_f64()? as f32,
+                                height: o.get("height")?.as_f64()? as f32,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if boxes.is_empty() {
+                return ToolCallOutcome::err(
+                    "'boxes' array of {x,y,width,height} is required for redact",
+                );
+            }
+            let pages = str_arg(args, "pages").unwrap_or("");
+            let dpi = args.get("dpi").and_then(|v| v.as_u64()).unwrap_or(180) as u16;
+            wandel_core::redact_pdf_boxes(&input, Path::new(output_str), &boxes, pages, dpi)
+                .map(|(redacted_pages, bytes)| {
+                    json!({ "output": output_str, "redactedPages": redacted_pages, "bytes": bytes })
+                })
+                .map_err(|e| e.to_string())
+        }
         other => Err(format!("Unknown PDF action '{}'", other)),
     };
 
@@ -2813,6 +2883,43 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             wandel_core::create_video_grid(&inputs, &output, tw, th, ffmpeg)
                 .map(|bytes| json!({ "output": output_str, "count": inputs.len().min(4), "bytes": bytes }))
                 .map_err(|e| e.to_string())
+        }
+        "xfade_videos" => {
+            let inputs: Vec<PathBuf> = args
+                .get("inputs")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if inputs.len() < 2 {
+                return ToolCallOutcome::err(
+                    "'inputs' must contain at least 2 video paths for xfade_videos",
+                );
+            }
+            let transition = str_arg(args, "transition").unwrap_or("fade");
+            let dur = args
+                .get("durationSecs")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.75) as f32;
+            let w = args.get("width").and_then(|v| v.as_u64()).unwrap_or(1280) as u32;
+            let h = args.get("height").and_then(|v| v.as_u64()).unwrap_or(720) as u32;
+            wandel_core::create_crossfade_video(
+                &inputs,
+                &output,
+                transition,
+                dur,
+                w,
+                h,
+                ffmpeg,
+                ctx.ffprobe_path.as_deref(),
+            )
+            .map(|bytes| {
+                json!({ "output": output_str, "count": inputs.len(), "transition": transition, "bytes": bytes })
+            })
+            .map_err(|e| e.to_string())
         }
         other => Err(format!("Unknown media action '{}'", other)),
     };

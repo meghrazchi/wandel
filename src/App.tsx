@@ -1394,6 +1394,81 @@ export default function App() {
     }
   }, [items, settings.pdf.dpi]);
 
+  const handleCrossfadeVideos = useCallback(async () => {
+    const vids = items.filter((i) => i.mediaKind === "video");
+    if (vids.length < 2) {
+      setBatchSummary("Add at least 2 videos to crossfade-merge.");
+      return;
+    }
+    const transition = window.prompt(
+      "Transition style (fade, dissolve, wipeleft, wiperight, slideleft, circleopen, smoothleft):",
+      "fade"
+    );
+    if (transition === null) return;
+    const dest = await save({
+      title: "Save Crossfade Merged Video",
+      defaultPath: "wandel_xfade.mp4",
+      filters: [{ name: "MP4 Video", extensions: ["mp4"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary(`Crossfade-merging ${vids.length} clips (${transition.trim() || "fade"})...`);
+    try {
+      const bytes = await invoke<number>("create_crossfade_video", {
+        paths: vids.map((v) => v.path),
+        outputPath: dest,
+        transition: transition.trim() || "fade",
+        durationSecs: 0.75,
+        width: 1280,
+        height: 720,
+      });
+      setBatchSummary(
+        `Crossfade-merged ${vids.length} clips (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Crossfade merge failed: ${String(err)}`);
+    }
+  }, [items]);
+
+  const handleRedactPdf = useCallback(async (item: QueueItem) => {
+    const boxRaw = window.prompt(
+      "Normalized redaction box x,y,w,h (0.0 to 1.0, e.g. 0.1,0.15,0.6,0.08):",
+      "0.1,0.15,0.6,0.08"
+    );
+    if (!boxRaw) return;
+    const parts = boxRaw.split(",").map((s) => Number.parseFloat(s.trim()));
+    if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
+      setBatchSummary("Invalid redaction box. Enter 4 comma-separated numbers: x,y,w,h");
+      return;
+    }
+    const pagesSpec = window.prompt("Pages to redact (e.g. '1-2' or leave blank for all):", "");
+    if (pagesSpec === null) return;
+    const dest = await save({
+      title: "Save Irreversibly Redacted PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_redacted.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Redacting PDF region(s) irreversibly...");
+    try {
+      const [pages, bytes] = await invoke<[number, number]>("redact_pdf_boxes", {
+        path: item.path,
+        outputPath: dest,
+        boxes: [{ x: parts[0], y: parts[1], width: parts[2], height: parts[3] }],
+        pagesSpec: pagesSpec.trim(),
+        dpi: Math.max(150, settings.pdf.dpi),
+      });
+      setBatchSummary(
+        `Irreversibly redacted ${pages} page(s) (${(bytes / 1024).toFixed(0)} KB)`
+      );
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`PDF redaction failed: ${String(err)}`);
+    }
+  }, [settings.pdf.dpi]);
+
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
       title: "Save Dark-Mode PDF",
@@ -3214,6 +3289,7 @@ export default function App() {
               onCompareVideos={handleCompareVideos}
               onPipVideos={handlePipVideos}
               onVideoGrid={handleVideoGrid}
+              onCrossfadeVideos={handleCrossfadeVideos}
               onComparePdfs={handleComparePdfs}
               onMergePdfs={handleMergePdfs}
               onInterleavePdfs={handleInterleavePdfs}
@@ -3248,6 +3324,7 @@ export default function App() {
               onAddPdfCover={handleAddPdfCover}
               onPdfLongImage={handlePdfLongImage}
               onScanPdfQr={handleScanPdfQr}
+              onRedactPdf={handleRedactPdf}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}

@@ -4580,6 +4580,113 @@ pub fn compare_pdfs(
     })
 }
 
+/// Permanently redacts normalized rectangular regions on selected PDF pages by rasterizing
+/// via `hayro` + `rayon`, burning solid opaque black pixels over the redacted boxes (destroying
+/// underlying text completely), and writing a flattened PDF via `lopdf`.
+pub fn redact_pdf_boxes(
+    input: &Path,
+    output: &Path,
+    boxes: &[crate::settings::NormalizedCrop],
+    pages_spec: &str,
+    dpi: u16,
+) -> Result<(usize, u64)> {
+    if boxes.is_empty() {
+        return Err(WandelError::ImageDecode(
+            "At least one redaction box is required".into(),
+        ));
+    }
+    let bytes = Arc::new(std::fs::read(input)?);
+    let pdf = HayroPdf::new(Arc::clone(&bytes))
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to parse PDF: {:?}", e)))?;
+    let total_pages = pdf.pages().len();
+    if total_pages == 0 {
+        return Err(WandelError::ImageDecode("PDF has 0 pages".into()));
+    }
+
+    let target_pages: std::collections::HashSet<usize> = if pages_spec.trim().is_empty() {
+        (0..total_pages).collect()
+    } else {
+        parse_page_range(pages_spec, total_pages)
+            .into_iter()
+            .collect()
+    };
+    let scale = f32::from(dpi.clamp(96, 240)) / 72.0;
+
+    let rendered: Result<Vec<image::RgbImage>> = (0..total_pages)
+        .into_par_iter()
+        .map(|idx| {
+            let thread_pdf = HayroPdf::new(Arc::clone(&bytes))
+                .map_err(|e| WandelError::ImageDecode(format!("PDF parse error: {:?}", e)))?;
+            let page = thread_pdf
+                .pages()
+                .get(idx)
+                .ok_or_else(|| WandelError::ImageDecode("Page index out of bounds".into()))?;
+            let cache = RenderCache::new();
+            let pixmap = hayro::render(
+                page,
+                &cache,
+                &InterpreterSettings::default(),
+                &RenderSettings::default(),
+                &PixmapSettings {
+                    x_scale: scale,
+                    y_scale: scale,
+                    bg_color: WHITE,
+                },
+            );
+            let mut rgb = pixmap_to_dynamic_image(pixmap)?.to_rgb8();
+            if target_pages.contains(&idx) {
+                let (w, h) = rgb.dimensions();
+                for b in boxes {
+                    let x0 = ((b.x.clamp(0.0, 1.0) * w as f32).floor() as u32).min(w);
+                    let y0 = ((b.y.clamp(0.0, 1.0) * h as f32).floor() as u32).min(h);
+                    let x1 = (((b.x + b.width).clamp(0.0, 1.0) * w as f32).ceil() as u32).min(w);
+                    let y1 = (((b.y + b.height).clamp(0.0, 1.0) * h as f32).ceil() as u32).min(h);
+                    for py in y0..y1 {
+                        for px in x0..x1 {
+                            rgb.put_pixel(px, py, image::Rgb([0, 0, 0]));
+                        }
+                    }
+                }
+            }
+            Ok(rgb)
+        })
+        .collect();
+
+    let imgs = rendered?;
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_dir = TempDirGuard(std::env::temp_dir().join(format!(
+        "wandel_pdf_redact_{}_{}",
+        std::process::id(),
+        nanos
+    )));
+    std::fs::create_dir_all(&tmp_dir.0)?;
+    let mut img_paths = Vec::with_capacity(imgs.len());
+    for (i, img) in imgs.into_iter().enumerate() {
+        let p = tmp_dir.0.join(format!("redact_{:04}.png", i));
+        img.save(&p)
+            .map_err(|e| WandelError::ImageEncode(e.to_string()))?;
+        img_paths.push(p);
+    }
+
+    let out_bytes = merge_images_to_pdf(
+        &img_paths,
+        output,
+        &crate::settings::ImageSettings::default(),
+        crate::settings::PdfPageFit::FitToImage,
+        None,
+    )?;
+    Ok((target_pages.len(), out_bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

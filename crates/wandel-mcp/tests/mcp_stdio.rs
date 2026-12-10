@@ -1226,3 +1226,61 @@ fn v64_mcp_schema_checks() {
         .iter()
         .any(|a| a.as_str() == Some("diff")));
 }
+
+#[test]
+fn v65_mcp_schema_checks() {
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list"
+    });
+    let server = McpServer::new(None, None);
+    let out_buf = Arc::new(Mutex::new(Vec::new()));
+    server
+        .run_io(
+            Cursor::new(serde_json::to_string(&req).unwrap().into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
+        .unwrap();
+    let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
+    let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
+    let tools = resp["result"]["tools"].as_array().unwrap();
+
+    let convert = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_convert")
+        .unwrap();
+    let cprops = convert["inputSchema"]["properties"].as_object().unwrap();
+    for key in ["padBlur", "lowerThird"] {
+        assert!(
+            cprops.contains_key(key),
+            "Missing wandel_convert key {}",
+            key
+        );
+    }
+    assert!(cprops["frameStyle"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str() == Some("film_strip")));
+
+    let media_tools = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_media_tools")
+        .unwrap();
+    assert!(media_tools["inputSchema"]["properties"]["action"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a.as_str() == Some("xfade_videos")));
+
+    let pdf_ops = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_pdf_ops")
+        .unwrap();
+    assert!(pdf_ops["inputSchema"]["properties"]["action"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a.as_str() == Some("redact")));
+}

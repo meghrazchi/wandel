@@ -343,7 +343,7 @@ enum Commands {
         #[arg(long)]
         tiled_watermark: bool,
 
-        /// Mockup frame style (plain, browser_light, browser_dark, polaroid)
+        /// Mockup frame style (plain, browser_light, browser_dark, polaroid, film_strip)
         #[arg(long)]
         frame_style: Option<String>,
 
@@ -690,6 +690,30 @@ enum Commands {
         /// Optional hex color for a live reactive bottom audio waveform overlay on video (e.g. "#6366f1")
         #[arg(long)]
         audio_wave: Option<String>,
+
+        /// Fill aspect-ratio padding bars with a zoom-blurred darkened copy of the image
+        #[arg(long)]
+        pad_blur: bool,
+
+        /// Broadcast lower-third title card text burned onto video
+        #[arg(long)]
+        lower_third: Option<String>,
+
+        /// Optional subtitle line beneath the lower-third title card
+        #[arg(long)]
+        lower_third_sub: Option<String>,
+
+        /// Accent hex color for the lower-third vertical bar (default "#6366f1")
+        #[arg(long, default_value = "#6366f1")]
+        lower_third_accent: String,
+
+        /// Lower-third start time in seconds (default 0.5)
+        #[arg(long, default_value_t = 0.5)]
+        lower_third_start: f32,
+
+        /// Lower-third display duration in seconds (default 5.0)
+        #[arg(long, default_value_t = 5.0)]
+        lower_third_dur: f32,
 
         /// Broadcast voice noise gate for audio (agate)
         #[arg(long)]
@@ -1572,6 +1596,41 @@ enum Commands {
         dpi: u16,
         #[arg(long, default_value_t = 12)]
         threshold: u8,
+    },
+
+    /// Merge 2+ videos with smooth visual (xfade) and audio (acrossfade) transitions
+    VideoXfade {
+        #[arg(required = true, num_args = 2..)]
+        inputs: Vec<PathBuf>,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Transition style (fade, dissolve, wipeleft, wiperight, slideleft, circleopen, smoothleft)
+        #[arg(long, default_value = "fade")]
+        transition: String,
+        /// Transition duration in seconds (default 0.75)
+        #[arg(long, default_value_t = 0.75)]
+        duration: f32,
+        /// Output width in pixels (default 1280)
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Output height in pixels (default 720)
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+    },
+
+    /// Permanently redact rectangular region(s) in a PDF by rasterizing and burning solid black bars
+    PdfRedact {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Normalized redaction box x,y,w,h (0.0..=1.0), repeatable
+        #[arg(long = "box", required = true)]
+        boxes: Vec<String>,
+        /// Optional 1-based page range (e.g. "1-2,4"; empty = all pages)
+        #[arg(long, default_value = "")]
+        pages: String,
+        #[arg(long, default_value_t = 180)]
+        dpi: u16,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -3415,6 +3474,78 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::VideoXfade {
+            inputs,
+            output,
+            transition,
+            duration,
+            width,
+            height,
+        } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            match wandel_core::create_crossfade_video(
+                &inputs,
+                &output,
+                &transition,
+                duration,
+                width,
+                height,
+                ff,
+                ffprobe.as_deref(),
+            ) {
+                Ok(bytes) => println!(
+                    "Crossfade-merged {} clip(s) ({}) -> {} ({:.1} KB)",
+                    inputs.len(),
+                    transition,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Crossfade merge failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfRedact {
+            input,
+            output,
+            boxes,
+            pages,
+            dpi,
+        } => {
+            let mut parsed = Vec::new();
+            for spec in &boxes {
+                let parts: Vec<f32> = spec
+                    .split(',')
+                    .filter_map(|s| s.trim().parse::<f32>().ok())
+                    .collect();
+                if parts.len() != 4 {
+                    eprintln!("Invalid --box '{}': expected x,y,w,h (0.0..=1.0)", spec);
+                    std::process::exit(1);
+                }
+                parsed.push(wandel_core::NormalizedCrop {
+                    x: parts[0],
+                    y: parts[1],
+                    width: parts[2],
+                    height: parts[3],
+                });
+            }
+            match wandel_core::redact_pdf_boxes(&input, &output, &parsed, &pages, dpi) {
+                Ok((count, bytes)) => println!(
+                    "Irreversibly redacted {} page(s) -> {} ({:.1} KB)",
+                    count,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF redaction failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -3626,6 +3757,12 @@ fn run() {
             lens_distortion,
             reflection,
             audio_wave,
+            pad_blur,
+            lower_third,
+            lower_third_sub,
+            lower_third_accent,
+            lower_third_start,
+            lower_third_dur,
             audio_gate,
             video_negate,
             video_edges,
@@ -3783,7 +3920,17 @@ fn run() {
             }
             settings.image.lens_distortion = lens_distortion.clamp(-1.0, 1.0);
             settings.image.reflection_percent = reflection.min(50);
+            settings.image.pad_blur = pad_blur;
             settings.video.audio_wave_hex = audio_wave.filter(|s| !s.trim().is_empty());
+            if let Some(lt_title) = lower_third.filter(|s| !s.trim().is_empty()) {
+                settings.video.lower_third = Some(wandel_core::LowerThirdSettings {
+                    title: lt_title,
+                    subtitle: lower_third_sub.filter(|s| !s.trim().is_empty()),
+                    accent_hex: lower_third_accent,
+                    start_secs: lower_third_start.max(0.0),
+                    duration_secs: lower_third_dur.clamp(0.5, 120.0),
+                });
+            }
             if let Some(cs) = channel_swap {
                 settings.image.channel_swap = match cs.to_ascii_lowercase().as_str() {
                     "rbg" => wandel_core::ChannelSwapMode::Rbg,
@@ -3942,6 +4089,7 @@ fn run() {
                     "browser_light" => wandel_core::FrameStyle::BrowserLight,
                     "browser_dark" => wandel_core::FrameStyle::BrowserDark,
                     "polaroid" => wandel_core::FrameStyle::Polaroid,
+                    "film_strip" | "filmstrip" | "35mm" => wandel_core::FrameStyle::FilmStrip,
                     _ => wandel_core::FrameStyle::Plain,
                 };
             }

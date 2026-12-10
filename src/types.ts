@@ -187,7 +187,20 @@ export interface DuplicateGroup {
   duplicates: string[];
 }
 
-export type FrameStyle = "plain" | "browser_light" | "browser_dark" | "polaroid";
+export type FrameStyle =
+  | "plain"
+  | "browser_light"
+  | "browser_dark"
+  | "polaroid"
+  | "film_strip";
+
+export interface LowerThirdSettings {
+  title: string;
+  subtitle?: string | null;
+  accentHex: string;
+  startSecs: number;
+  durationSecs: number;
+}
 
 export type AudioEqPreset =
   | "none"
@@ -220,6 +233,7 @@ export interface ImageSettings {
   cropAspect: AspectCrop | null;
   customCrop: NormalizedCrop | null;
   padAspect: AspectCrop | null;
+  padBlur?: boolean;
   autoTrimBorder: boolean;
   autoTrimTolerance: number;
   cornerRadiusPercent: number;
@@ -376,6 +390,7 @@ export interface VideoSettings {
   progressBarHex?: string | null;
   qrOverlay?: QrOverlaySettings | null;
   audioWaveHex?: string | null;
+  lowerThird?: LowerThirdSettings | null;
   watermark: WatermarkSettings | null;
   textWatermark?: TextWatermarkSettings | null;
   watermarkStartSecs?: number | null;
@@ -648,6 +663,7 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     cropAspect: null,
     customCrop: null,
     padAspect: null,
+    padBlur: false,
     autoTrimBorder: false,
     autoTrimTolerance: 12,
     cornerRadiusPercent: 0,
@@ -794,6 +810,7 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     progressBarHex: null,
     qrOverlay: null,
     audioWaveHex: null,
+    lowerThird: null,
   },
   pdf: {
     dpi: 150,

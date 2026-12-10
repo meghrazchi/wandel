@@ -441,6 +441,25 @@ where
         }
     }
 
+    // Optional broadcast lower-third title card PNG rendered once in pure Rust
+    let mut lower_third_png: Option<PathBuf> = None;
+    if is_regular_video {
+        if let Some(ref lt) = settings.lower_third {
+            if !lt.title.trim().is_empty() {
+                let (vw, vh) =
+                    probe_video_dimensions_ffmpeg(input, ffmpeg_path).unwrap_or((1280, 720));
+                let tmp_lt_png = std::env::temp_dir().join(format!(
+                    "wandel_vid_lt_{}_{}.png",
+                    std::process::id(),
+                    unique_ns
+                ));
+                crate::image_engine::render_lower_third_png(vw, vh, lt, &tmp_lt_png)?;
+                temp_guard.0.push(tmp_lt_png.clone());
+                lower_third_png = Some(tmp_lt_png);
+            }
+        }
+    }
+
     let auto_crop_filter = if settings.auto_crop_black
         && !settings.remux_only
         && matches!(settings.target, VideoTarget::Video(_))
@@ -468,6 +487,7 @@ where
         caption_png.as_deref(),
         sub_ffconcat.as_deref(),
         qr_overlay_png.as_deref(),
+        lower_third_png.as_deref(),
     );
 
     let first_attempt = run_ffmpeg_with_progress(
@@ -504,6 +524,7 @@ where
                 caption_png.as_deref(),
                 sub_ffconcat.as_deref(),
                 qr_overlay_png.as_deref(),
+                lower_third_png.as_deref(),
             );
             run_ffmpeg_with_progress(
                 ffmpeg_path,
@@ -704,6 +725,7 @@ fn build_ffmpeg_args(
     caption_png: Option<&Path>,
     sub_ffconcat: Option<&Path>,
     qr_overlay_png: Option<&Path>,
+    lower_third_png: Option<&Path>,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-y".into(),
@@ -759,6 +781,7 @@ fn build_ffmpeg_args(
     let mut sub_soft_idx = None;
     let mut pbar_input_idx = None;
     let mut qr_input_idx = None;
+    let mut lt_input_idx = None;
 
     if let Some(audio_path) = settings.replace_audio_path.as_ref().filter(|p| p.is_file()) {
         args.extend(["-i".into(), audio_path.to_string_lossy().into_owned()]);
@@ -845,6 +868,11 @@ fn build_ffmpeg_args(
         if let Some(qp) = qr_overlay_png.filter(|p| p.is_file()) {
             args.extend(["-i".into(), qp.to_string_lossy().into_owned()]);
             qr_input_idx = Some(next_input_idx);
+            next_input_idx += 1;
+        }
+        if let Some(lp) = lower_third_png.filter(|p| p.is_file()) {
+            args.extend(["-i".into(), lp.to_string_lossy().into_owned()]);
+            lt_input_idx = Some(next_input_idx);
         }
     }
 
@@ -868,6 +896,7 @@ fn build_ffmpeg_args(
             || sub_burn_idx.is_some()
             || pbar_input_idx.is_some()
             || qr_input_idx.is_some()
+            || lt_input_idx.is_some()
             || has_audio_mix
             || has_audio_wave
             || settings.aspect_reframe != VideoAspectReframe::None
@@ -1382,6 +1411,19 @@ fn build_ffmpeg_args(
                     cur = "[vqr]".to_string();
                 }
 
+                if let (Some(lidx), Some(lt)) = (lt_input_idx, &settings.lower_third) {
+                    let start = lt.start_secs.max(0.0);
+                    let end = start + lt.duration_secs.clamp(0.5, 120.0);
+                    stages.push(format!(
+                        "[{l}:v]{cur}scale2ref=w=iw:h=ih[ltr][ltref];[ltref][ltr]overlay=0:0:enable='between(t,{start:.3},{end:.3})'[vlt]",
+                        l = lidx,
+                        cur = cur,
+                        start = start,
+                        end = end,
+                    ));
+                    cur = "[vlt]".to_string();
+                }
+
                 if has_boomerang {
                     stages.push(format!(
                         "{cur}split[bm_f][bm_r];[bm_r]reverse[bm_rv];[bm_f][bm_rv]concat=n=2:v=1:a=0[vbm]"
@@ -1561,6 +1603,7 @@ fn build_ffmpeg_args(
                 && sub_burn_idx.is_none()
                 && pbar_input_idx.is_none()
                 && qr_input_idx.is_none()
+                && lt_input_idx.is_none()
                 && !has_audio_mix
                 && !has_audio_wave
                 && matches!(
@@ -2898,6 +2941,162 @@ pub fn create_video_grid(
     if size == 0 {
         return Err(WandelError::FfmpegFailed(
             "Video grid composition produced an empty file".into(),
+        ));
+    }
+    Ok(size)
+}
+
+/// Probes `(duration_secs, has_audio)` of a media file using `ffmpeg -i` stderr.
+fn probe_duration_and_audio(input: &Path, ffmpeg_path: &Path) -> (f64, bool) {
+    let Ok(out) = Command::new(ffmpeg_path)
+        .args(["-hide_banner", "-i"])
+        .arg(input)
+        .output()
+    else {
+        return (3.0, false);
+    };
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let has_audio = stderr.contains("Audio:");
+    let mut dur = 3.0_f64;
+    for line in stderr.lines() {
+        if let Some(pos) = line.find("Duration:") {
+            let rest = line[pos + 9..].trim();
+            if let Some(ts) = rest.split(',').next() {
+                let parts: Vec<&str> = ts.trim().split(':').collect();
+                if parts.len() == 3 {
+                    if let (Ok(h), Ok(m), Ok(s)) = (
+                        parts[0].parse::<f64>(),
+                        parts[1].parse::<f64>(),
+                        parts[2].parse::<f64>(),
+                    ) {
+                        let total = h * 3600.0 + m * 60.0 + s;
+                        if total > 0.1 {
+                            dur = total;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (dur, has_audio)
+}
+
+/// Merges 2 or more heterogeneous videos with smooth visual (`xfade`) and audio (`acrossfade`)
+/// transitions, normalizing all clips to uniform resolution and 30 fps.
+#[allow(clippy::too_many_arguments)]
+pub fn create_crossfade_video(
+    inputs: &[PathBuf],
+    output: &Path,
+    transition: &str,
+    transition_secs: f32,
+    width: u32,
+    height: u32,
+    ffmpeg_path: &Path,
+    _ffprobe_path: Option<&Path>,
+) -> Result<u64> {
+    if inputs.len() < 2 {
+        return Err(WandelError::FfmpegFailed(
+            "Crossfade merge requires at least 2 input videos".into(),
+        ));
+    }
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let w = ((width.clamp(160, 3840)) / 2) * 2;
+    let h = ((height.clamp(120, 2160)) / 2) * 2;
+    let valid_tr = match transition.trim().to_ascii_lowercase().as_str() {
+        "fade" | "dissolve" | "wipeleft" | "wiperight" | "slideleft" | "slideright"
+        | "circleopen" | "circleclose" | "smoothleft" | "smoothright" => {
+            transition.trim().to_ascii_lowercase()
+        }
+        _ => "fade".to_string(),
+    };
+
+    let probes: Vec<(f64, bool)> = inputs
+        .iter()
+        .map(|p| probe_duration_and_audio(p, ffmpeg_path))
+        .collect();
+    let min_dur = probes.iter().map(|(d, _)| *d).fold(f64::INFINITY, f64::min);
+    let d = f64::from(transition_secs.clamp(0.15, 3.0)).min((min_dur * 0.45).max(0.1));
+    let all_have_audio = probes.iter().all(|(_, a)| *a);
+
+    let mut cmd = Command::new(ffmpeg_path);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+    for p in inputs {
+        cmd.arg("-i").arg(p);
+    }
+
+    let mut parts = Vec::new();
+    for i in 0..inputs.len() {
+        parts.push(format!(
+            "[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,fps=30,format=yuv420p,setsar=1,settb=AVTB[v{i}]"
+        ));
+    }
+
+    let mut cur_v = "[v0]".to_string();
+    let mut acc_dur = probes[0].0;
+    for (i, &(clip_dur, _)) in probes.iter().enumerate().skip(1) {
+        let offset = (acc_dur - d).max(0.05);
+        let next_lbl = if i + 1 == inputs.len() {
+            "[vout]".to_string()
+        } else {
+            format!("[vx{i}]")
+        };
+        parts.push(format!(
+            "{cur_v}[v{i}]xfade=transition={valid_tr}:duration={d:.3}:offset={offset:.3}{next_lbl}"
+        ));
+        cur_v = next_lbl;
+        acc_dur = offset + clip_dur;
+    }
+
+    if all_have_audio {
+        let mut cur_a = "[0:a]".to_string();
+        for i in 1..inputs.len() {
+            let next_a = if i + 1 == inputs.len() {
+                "[aout]".to_string()
+            } else {
+                format!("[ax{i}]")
+            };
+            parts.push(format!(
+                "{cur_a}[{i}:a]acrossfade=d={d:.3}:c1=tri:c2=tri{next_a}"
+            ));
+            cur_a = next_a;
+        }
+    }
+
+    let filter_graph = parts.join(";");
+    cmd.args(["-filter_complex", &filter_graph, "-map", "[vout]"]);
+    if all_have_audio {
+        cmd.args(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]);
+    } else {
+        cmd.arg("-an");
+    }
+    let out = cmd
+        .args([
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(output)
+        .output()?;
+
+    if !out.status.success() {
+        return Err(WandelError::FfmpegFailed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    let size = std::fs::metadata(output)?.len();
+    if size == 0 {
+        return Err(WandelError::FfmpegFailed(
+            "Crossfade merge produced an empty file".into(),
         ));
     }
     Ok(size)

@@ -237,6 +237,19 @@ pub fn tool_definitions() -> Value {
                     "lensDistortion": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0, "description": "Radial barrel/pincushion lens distortion for images (-1.0 de-fish to +1.0 fisheye)." },
                     "reflectionPercent": { "type": "integer", "minimum": 0, "maximum": 50, "default": 0, "description": "Glossy floor mirror reflection height as % of image height (0 = off, 5 to 50)." },
                     "audioWaveHex": { "type": "string", "description": "Optional hex color for a live reactive bottom audio waveform overlay on video (e.g. '#6366f1')." },
+                    "padBlur": { "type": "boolean", "default": false, "description": "When padAspect is set, fill padded bars with a zoom-blurred darkened copy of the image." },
+                    "lowerThird": {
+                        "type": "object",
+                        "description": "Broadcast lower-third speaker/topic title card burned onto video.",
+                        "properties": {
+                            "title": { "type": "string" },
+                            "subtitle": { "type": "string" },
+                            "accentHex": { "type": "string", "default": "#6366f1" },
+                            "startSecs": { "type": "number", "minimum": 0.0, "default": 0.5 },
+                            "durationSecs": { "type": "number", "minimum": 0.5, "maximum": 120.0, "default": 5.0 }
+                        },
+                        "required": ["title"]
+                    },
                     "qrOverlay": {
                         "type": "object",
                         "description": "Optional branded corner QR code overlay stamped onto exported images or videos.",
@@ -279,7 +292,7 @@ pub fn tool_definitions() -> Value {
                     "videoFilter": { "type": "string", "enum": ["none", "cinematic", "vintage", "vivid", "warm", "cool", "bw_tonal", "super8"], "default": "none", "description": "Optional FFmpeg-native video color look." },
                     "framePaddingPx": { "type": "integer", "minimum": 0, "maximum": 160, "default": 0 },
                     "frameGradient": { "type": "string", "enum": ["none", "indigo", "sunset", "ocean", "emerald", "midnight"] },
-                    "frameStyle": { "type": "string", "enum": ["plain", "browser_light", "browser_dark", "polaroid"], "default": "plain", "description": "Optional mockup window chrome (browser_light/browser_dark) or Polaroid print border." },
+                    "frameStyle": { "type": "string", "enum": ["plain", "browser_light", "browser_dark", "polaroid", "film_strip"], "default": "plain", "description": "Optional mockup window chrome (browser_light/browser_dark), Polaroid border, or 35mm film strip." },
                     "dropShadow": { "type": "boolean", "default": false },
                     "watermark": {
                         "type": "object",
@@ -507,11 +520,26 @@ pub fn tool_definitions() -> Value {
                             "add_cover",
                             "to_long_image",
                             "scan_qr",
-                            "diff"
+                            "diff",
+                            "redact"
                         ]
                     },
-                    "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata, diff)." },
+                    "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata, diff, redact)." },
                     "secondInput": { "type": "string", "description": "Second input PDF path for action='diff' (alternatively pass both in 'inputs')." },
+                    "boxes": {
+                        "type": "array",
+                        "description": "Normalized redaction rectangles ({x, y, width, height} in 0.0..=1.0) for action='redact'.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "x": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                                "y": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+                                "width": { "type": "number", "minimum": 0.01, "maximum": 1.0 },
+                                "height": { "type": "number", "minimum": 0.01, "maximum": 1.0 }
+                            },
+                            "required": ["x", "y", "width", "height"]
+                        }
+                    },
                     "inputs": { "type": "array", "items": { "type": "string" }, "description": "Ordered input paths (for merge_images, concat, or interleave [odd, even])." },
                     "output": { "type": "string", "description": "Output PDF file path (or output directory for extract_images; omitted for search)." },
                     "pages": { "type": "string", "description": "1-based page range or ordered list, e.g. '1-3,5' or '3,1-2'." },
@@ -694,11 +722,14 @@ pub fn tool_definitions() -> Value {
                             "script_to_subtitles",
                             "compare_videos",
                             "pip_video",
-                            "video_grid"
+                            "video_grid",
+                            "xfade_videos"
                         ]
                     },
                     "input": { "type": "string" },
                     "inputs": { "type": "array", "items": { "type": "string" } },
+                    "transition": { "type": "string", "default": "fade", "description": "Transition style for action='xfade_videos' (fade, dissolve, wipeleft, wiperight, slideleft, circleopen, smoothleft)." },
+                    "durationSecs": { "type": "number", "minimum": 0.15, "maximum": 3.0, "default": 0.75, "description": "Transition duration in seconds for action='xfade_videos'." },
                     "tileWidth": { "type": "integer", "minimum": 160, "maximum": 1920, "default": 640, "description": "Per-tile width in pixels for action='video_grid'." },
                     "tileHeight": { "type": "integer", "minimum": 120, "maximum": 1080, "default": 360, "description": "Per-tile height in pixels for action='video_grid'." },
                     "vertical": { "type": "boolean", "default": false, "description": "Stack top-and-bottom instead of side-by-side for action='compare_videos'." },

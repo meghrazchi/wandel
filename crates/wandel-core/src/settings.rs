@@ -319,6 +319,32 @@ impl VideoColorFilter {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LowerThirdSettings {
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    #[serde(default = "default_lower_third_accent")]
+    pub accent_hex: String,
+    #[serde(default = "default_lower_third_start")]
+    pub start_secs: f32,
+    #[serde(default = "default_lower_third_dur")]
+    pub duration_secs: f32,
+}
+
+fn default_lower_third_accent() -> String {
+    "#6366f1".into()
+}
+
+fn default_lower_third_start() -> f32 {
+    0.5
+}
+
+fn default_lower_third_dur() -> f32 {
+    5.0
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FrameStyle {
@@ -327,6 +353,7 @@ pub enum FrameStyle {
     BrowserLight,
     BrowserDark,
     Polaroid,
+    FilmStrip,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -644,6 +671,9 @@ pub struct ImageSettings {
     /// Pad image into target aspect ratio without cropping
     #[serde(default)]
     pub pad_aspect: Option<AspectCrop>,
+    /// When pad_aspect is set, fill padded bars with a zoom-blurred darkened copy of the image
+    #[serde(default)]
+    pub pad_blur: bool,
     /// Auto-trim excess transparent or solid-color margins before resizing/framing
     #[serde(default)]
     pub auto_trim_border: bool,
@@ -889,6 +919,7 @@ impl Default for ImageSettings {
             crop_aspect: None,
             custom_crop: None,
             pad_aspect: None,
+            pad_blur: false,
             auto_trim_border: false,
             auto_trim_tolerance: default_trim_tolerance(),
             corner_radius_percent: 0.0,
@@ -1202,6 +1233,9 @@ pub struct VideoSettings {
     /// Optional hex color for a live reactive bottom audio waveform overlay (e.g. "#6366f1")
     #[serde(default)]
     pub audio_wave_hex: Option<String>,
+    /// Optional broadcast lower-third speaker/topic title card overlay
+    #[serde(default)]
+    pub lower_third: Option<LowerThirdSettings>,
 }
 
 fn default_subtitle_accent() -> String {
@@ -1308,6 +1342,7 @@ impl Default for VideoSettings {
             progress_bar_hex: None,
             qr_overlay: None,
             audio_wave_hex: None,
+            lower_third: None,
         }
     }
 }

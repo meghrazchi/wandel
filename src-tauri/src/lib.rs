@@ -274,6 +274,8 @@ pub fn run() {
             commands::scan_pdf_qr_codes,
             commands::create_video_grid,
             commands::compare_pdfs,
+            commands::create_crossfade_video,
+            commands::redact_pdf_boxes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

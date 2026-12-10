@@ -332,7 +332,12 @@ pub fn apply_image_transforms(mut img: DynamicImage, settings: &ImageSettings) -
         img = auto_trim_image(img, settings.auto_trim_tolerance);
     }
     if let Some(pad) = settings.pad_aspect {
-        img = pad_to_aspect(img, pad, settings.background_hex.as_deref());
+        img = pad_to_aspect(
+            img,
+            pad,
+            settings.background_hex.as_deref(),
+            settings.pad_blur,
+        );
     }
     img
 }
@@ -404,7 +409,12 @@ pub fn auto_trim_image(img: DynamicImage, tolerance: u8) -> DynamicImage {
     img.crop_imm(min_x, min_y, crop_w, crop_h)
 }
 
-fn pad_to_aspect(img: DynamicImage, aspect: AspectCrop, bg_hex: Option<&str>) -> DynamicImage {
+fn pad_to_aspect(
+    img: DynamicImage,
+    aspect: AspectCrop,
+    bg_hex: Option<&str>,
+    pad_blur: bool,
+) -> DynamicImage {
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
         return img;
@@ -426,11 +436,27 @@ fn pad_to_aspect(img: DynamicImage, aspect: AspectCrop, bg_hex: Option<&str>) ->
         (new_w, h)
     };
 
-    let [r, g, b] = parse_hex_rgb(bg_hex.unwrap_or("#ffffff"));
-    let mut canvas = image::RgbaImage::from_pixel(canvas_w, canvas_h, image::Rgba([r, g, b, 255]));
     let ox = (canvas_w - w) / 2;
     let oy = (canvas_h - h) / 2;
     let src = img.to_rgba8();
+
+    if pad_blur {
+        let mut bg = img
+            .resize_to_fill(canvas_w, canvas_h, image::imageops::FilterType::Triangle)
+            .blur(18.0)
+            .to_rgba8();
+        for px in bg.pixels_mut() {
+            px.0[0] = ((px.0[0] as f32) * 0.72).round() as u8;
+            px.0[1] = ((px.0[1] as f32) * 0.72).round() as u8;
+            px.0[2] = ((px.0[2] as f32) * 0.72).round() as u8;
+            px.0[3] = 255;
+        }
+        image::imageops::overlay(&mut bg, &src, i64::from(ox), i64::from(oy));
+        return DynamicImage::ImageRgba8(bg);
+    }
+
+    let [r, g, b] = parse_hex_rgb(bg_hex.unwrap_or("#ffffff"));
+    let mut canvas = image::RgbaImage::from_pixel(canvas_w, canvas_h, image::Rgba([r, g, b, 255]));
 
     for (x, y, px) in src.enumerate_pixels() {
         let a = px[3] as f32 / 255.0;
@@ -3854,6 +3880,123 @@ pub fn rasterize_svg_to_png(svg_path: &Path, max_edge_px: u32, dest_png: &Path) 
     Ok(())
 }
 
+/// Renders a broadcast-style lower-third speaker/topic title card onto a transparent
+/// `width x height` PNG using pure-Rust `resvg` + cached system fonts.
+pub fn render_lower_third_png(
+    width: u32,
+    height: u32,
+    lt: &crate::settings::LowerThirdSettings,
+    dest_png: &Path,
+) -> Result<()> {
+    let w = width.clamp(160, 3840);
+    let h = height.clamp(90, 2160);
+    let has_sub = lt.subtitle.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let title_px = ((h as f32) * 0.042).round().clamp(16.0, 56.0);
+    let sub_px = (title_px * 0.64).round().clamp(12.0, 36.0);
+    let pad_x = (title_px * 0.85).round();
+    let pad_y = (title_px * 0.52).round();
+    let bar_w = (title_px * 0.24).round().max(5.0);
+
+    let title_esc = lt
+        .title
+        .trim()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    let sub_esc = lt
+        .subtitle
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+
+    let max_chars = title_esc
+        .chars()
+        .count()
+        .max(sub_esc.chars().count())
+        .max(8);
+    let card_w = ((max_chars as f32) * title_px * 0.62 + pad_x * 2.0 + bar_w)
+        .clamp((w as f32) * 0.22, (w as f32) * 0.78);
+    let card_h = if has_sub {
+        pad_y * 2.0 + title_px * 1.15 + sub_px * 1.25
+    } else {
+        pad_y * 2.0 + title_px * 1.2
+    };
+    let card_x = ((w as f32) * 0.05).round();
+    let card_y = ((h as f32) * 0.86 - card_h).max(16.0).round();
+    let accent = {
+        let t = lt.accent_hex.trim().trim_start_matches('#');
+        if t.len() == 6 && t.chars().all(|c| c.is_ascii_hexdigit()) {
+            format!("#{t}")
+        } else {
+            "#6366f1".to_string()
+        }
+    };
+    let text_x = card_x + bar_w + pad_x * 0.85;
+    let title_y = card_y + pad_y + title_px * 0.92;
+    let sub_elem = if has_sub {
+        let sub_y = title_y + sub_px * 1.38;
+        format!(
+            r##"<text x="{text_x:.1}" y="{sub_y:.1}" font-family="sans-serif" font-weight="500" font-size="{sub_px:.1}" fill="#d4d4d8">{sub_esc}</text>"##
+        )
+    } else {
+        String::new()
+    };
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">
+            <rect x="{card_x:.1}" y="{card_y:.1}" width="{card_w:.1}" height="{card_h:.1}" rx="10" fill="#09090b" fill-opacity="0.82"/>
+            <rect x="{card_x:.1}" y="{card_y:.1}" width="{bar_w:.1}" height="{card_h:.1}" rx="3" fill="{accent}"/>
+            <text x="{text_x:.1}" y="{title_y:.1}" font-family="sans-serif" font-weight="700" font-size="{title_px:.1}" fill="#ffffff">{title_esc}</text>
+            {sub_elem}
+        </svg>"##
+    );
+
+    let opt = resvg::usvg::Options {
+        fontdb: cached_fontdb(),
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(&svg, &opt)
+        .map_err(|e| WandelError::ImageEncode(format!("Lower-third SVG error: {}", e)))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
+        .ok_or_else(|| WandelError::ImageEncode("Failed to allocate lower-third pixmap".into()))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    for (dst, src) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pixmap.data().as_chunks::<4>().0.iter())
+    {
+        let a = src[3];
+        if a == 0 {
+            dst.copy_from_slice(&[0, 0, 0, 0]);
+        } else if a == 255 {
+            dst.copy_from_slice(src);
+        } else {
+            let af = f32::from(a) / 255.0;
+            dst[0] = (f32::from(src[0]) / af).round().min(255.0) as u8;
+            dst[1] = (f32::from(src[1]) / af).round().min(255.0) as u8;
+            dst[2] = (f32::from(src[2]) / af).round().min(255.0) as u8;
+            dst[3] = a;
+        }
+    }
+    let img = image::RgbaImage::from_raw(w, h, rgba)
+        .ok_or_else(|| WandelError::ImageEncode("Invalid lower-third RGBA buffer".into()))?;
+    img.save(dest_png)
+        .map_err(|e| WandelError::ImageEncode(e.to_string()))?;
+    Ok(())
+}
+
 /// Renders a crisp translucent bottom caption banner onto a transparent `width x height` PNG
 /// using pure-Rust `resvg` + cached system fonts for cross-platform video caption overlays.
 pub fn render_video_caption_png(
@@ -5263,6 +5406,44 @@ pub fn apply_frame_style(img: DynamicImage, style: crate::settings::FrameStyle) 
                 i64::from(border),
                 i64::from(border + bar_h),
             );
+            DynamicImage::ImageRgba8(canvas)
+        }
+        FrameStyle::FilmStrip => {
+            let rail_h = (h / 7).clamp(24, 72);
+            let side_pad = (w / 40).clamp(6, 20);
+            let out_w = w + side_pad * 2;
+            let out_h = h + rail_h * 2;
+            let mut canvas =
+                image::RgbaImage::from_pixel(out_w, out_h, image::Rgba([16, 16, 20, 255]));
+            // Subtle warm film edge lines
+            let line_col = image::Rgba([48, 46, 52, 255]);
+            for x in side_pad..(out_w - side_pad) {
+                canvas.put_pixel(x, rail_h - 2, line_col);
+                canvas.put_pixel(x, rail_h + h + 1, line_col);
+            }
+            // Sprocket holes along top and bottom rails
+            let hole_h = ((rail_h as f32) * 0.48).round().clamp(8.0, 32.0) as u32;
+            let hole_w = ((hole_h as f32) * 0.72).round().clamp(6.0, 24.0) as u32;
+            let pitch = (hole_w * 2).max(16);
+            let hole_y_top = (rail_h - hole_h) / 2;
+            let hole_y_bot = rail_h + h + (rail_h - hole_h) / 2;
+            let hole_col = image::Rgba([244, 244, 245, 255]);
+            let mut hx = side_pad;
+            while hx + hole_w <= out_w - side_pad {
+                for ry in 0..hole_h {
+                    for rx in 0..hole_w {
+                        // Trim 1px corners for classic rounded 35mm sprocket look
+                        let is_corner =
+                            (rx == 0 || rx + 1 == hole_w) && (ry == 0 || ry + 1 == hole_h);
+                        if !is_corner {
+                            canvas.put_pixel(hx + rx, hole_y_top + ry, hole_col);
+                            canvas.put_pixel(hx + rx, hole_y_bot + ry, hole_col);
+                        }
+                    }
+                }
+                hx += pitch;
+            }
+            image::imageops::overlay(&mut canvas, &src, i64::from(side_pad), i64::from(rail_h));
             DynamicImage::ImageRgba8(canvas)
         }
     }
