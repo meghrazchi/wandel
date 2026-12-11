@@ -732,11 +732,7 @@ fn parse_stem_with_pattern(stem: &str, pattern: &str) -> Option<Vec<(String, Str
     while i < tokens.len() {
         match &tokens[i] {
             (None, sep) => {
-                if let Some(rest) = cursor.strip_prefix(sep.as_str()) {
-                    cursor = rest;
-                } else {
-                    return None;
-                }
+                cursor = cursor.strip_prefix(sep.as_str())?;
             }
             (Some(key), _) => {
                 if let Some((None, next_sep)) = tokens.get(i + 1) {
