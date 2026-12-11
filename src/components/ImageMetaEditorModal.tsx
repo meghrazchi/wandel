@@ -16,6 +16,7 @@ import {
   Star,
   Trash2,
   Upload,
+  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -24,6 +25,7 @@ import {
   FieldPatch,
   ImageMetaInfo,
   ImageMetaPatch,
+  ImageRenamePreview,
   formatBytes,
 } from "../types";
 
@@ -32,9 +34,10 @@ interface ImageMetaEditorModalProps {
   initialSelectedPath?: string | null;
   onClose: () => void;
   onStatus?: (msg: string) => void;
+  onFilesRenamed?: (pairs: [string, string][]) => void;
 }
 
-type ModalTab = "details" | "ai";
+type ModalTab = "details" | "ai" | "rename";
 
 type EditableStringKey =
   | "title"
@@ -178,6 +181,7 @@ export function ImageMetaEditorModal({
   initialSelectedPath = null,
   onClose,
   onStatus,
+  onFilesRenamed,
 }: ImageMetaEditorModalProps) {
   const [orderedPaths, setOrderedPaths] = useState<string[]>(paths);
   const [images, setImages] = useState<ImageMetaInfo[]>([]);
@@ -193,6 +197,8 @@ export function ImageMetaEditorModal({
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<ModalTab>("details");
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
+  const [renamePattern, setRenamePattern] = useState("{date}_{title}_{seq:03}");
+  const [renamePreviews, setRenamePreviews] = useState<ImageRenamePreview[]>([]);
 
   const loadMeta = useCallback(async (targetPaths: string[]) => {
     setLoading(true);
@@ -436,6 +442,70 @@ export function ImageMetaEditorModal({
       await loadMeta(orderedPaths);
     } catch (err) {
       setError(`CSV import failed: ${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAutoDetectAi = async () => {
+    if (targetPaths.length === 0) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await invoke<BatchMetaWriteResult>("auto_detect_ai_image_meta_batch", {
+        paths: targetPaths,
+      });
+      const msg =
+        res.updated > 0
+          ? `Auto-detected PNG AI parameters & wrote IPTC XMP on ${res.updated} photo${res.updated === 1 ? "" : "s"}`
+          : "No Stable Diffusion / ComfyUI / Midjourney PNG tEXt parameters found in selected photos";
+      setNotice(msg);
+      onStatus?.(msg);
+      await loadMeta(orderedPaths);
+    } catch (err) {
+      setError(`AI auto-detect failed: ${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePreviewRename = async () => {
+    if (targetPaths.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const list = await invoke<ImageRenamePreview[]>("preview_rename_images_from_meta", {
+        paths: targetPaths,
+        pattern: renamePattern,
+      });
+      setRenamePreviews(list);
+    } catch (err) {
+      setError(`Rename preview failed: ${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyRename = async () => {
+    if (targetPaths.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const pairs = await invoke<[string, string][]>("apply_rename_images_from_meta", {
+        paths: targetPaths,
+        pattern: renamePattern,
+      });
+      const map = new Map(pairs);
+      setOrderedPaths((prev) => prev.map((p) => map.get(p) ?? p));
+      setSelectedPaths((prev) => new Set(Array.from(prev).map((p) => map.get(p) ?? p)));
+      onFilesRenamed?.(pairs);
+      const msg = `Renamed ${pairs.length} photo${pairs.length === 1 ? "" : "s"} from metadata`;
+      setNotice(msg);
+      onStatus?.(msg);
+      setRenamePreviews([]);
+    } catch (err) {
+      setError(`Rename failed: ${String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -763,6 +833,18 @@ export function ImageMetaEditorModal({
                   <Sparkles className="w-3.5 h-3.5" />
                   AI & Provenance (IPTC)
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("rename")}
+                  className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-colors ${
+                    tab === "rename"
+                      ? "border-emerald-400 text-emerald-300"
+                      : "border-transparent text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Rename from Meta
+                </button>
               </div>
               {selectedImages.length > 1 && (
                 <span className="text-[11px] text-zinc-400 pb-2">
@@ -913,7 +995,7 @@ export function ImageMetaEditorModal({
                     )}
                   </div>
                 </>
-              ) : (
+              ) : tab === "ai" ? (
                 <>
                   {/* AI Provenance Quick Presets */}
                   <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-3.5 space-y-2.5">
@@ -922,20 +1004,32 @@ export function ImageMetaEditorModal({
                         <Sparkles className="w-4 h-4 text-violet-400" />
                         IPTC DigitalSourceType (AI Content Disclosure)
                       </div>
-                      {draft.digitalSourceType.op !== "keep" && (
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              digitalSourceType: { op: "keep" },
-                            }))
-                          }
-                          className="text-[10px] text-violet-300 hover:underline"
+                          disabled={busy || targetPaths.length === 0}
+                          onClick={handleAutoDetectAi}
+                          className="flex items-center gap-1 rounded-md border border-violet-400/50 bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200 hover:bg-violet-500/30 disabled:opacity-40"
+                          title="Auto-parse Stable Diffusion / ComfyUI / Midjourney PNG tEXt parameters into IPTC XMP"
                         >
-                          Revert
+                          <Wand2 className="w-3 h-3" />
+                          Auto-Detect PNG AI Prompt
                         </button>
-                      )}
+                        {draft.digitalSourceType.op !== "keep" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                digitalSourceType: { op: "keep" },
+                              }))
+                            }
+                            className="text-[10px] text-violet-300 hover:underline"
+                          >
+                            Revert
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <p className="text-[11px] text-zinc-300">
                       Standardized IPTC XMP tag recognized by Google Images, Instagram, Meta, Adobe, and stock agencies to disclose AI-generated or camera-captured media.
@@ -1051,7 +1145,57 @@ export function ImageMetaEditorModal({
                     </span>
                   </label>
                 </>
-              )}
+              ) : tab === "rename" ? (
+                <div className="space-y-3.5">
+                  <p className="text-xs text-zinc-400">
+                    Batch-rename selected photos using embedded metadata tokens:{" "}
+                    <code className="text-emerald-300">{"{date}"}</code>,{" "}
+                    <code className="text-emerald-300">{"{creator}"}</code>,{" "}
+                    <code className="text-emerald-300">{"{title}"}</code>,{" "}
+                    <code className="text-emerald-300">{"{city}"}</code>,{" "}
+                    <code className="text-emerald-300">{"{country}"}</code>,{" "}
+                    <code className="text-emerald-300">{"{source}"}</code>,{" "}
+                    <code className="text-emerald-300">{"{seq:03}"}</code>.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={renamePattern}
+                      onChange={(e) => setRenamePattern(e.target.value)}
+                      className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || targetPaths.length === 0}
+                      onClick={handlePreviewRename}
+                      className="rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
+                    >
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || targetPaths.length === 0}
+                      onClick={handleApplyRename}
+                      className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                    >
+                      Apply Rename
+                    </button>
+                  </div>
+                  {renamePreviews.length > 0 && (
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 divide-y divide-zinc-800/80 max-h-60 overflow-y-auto">
+                      {renamePreviews.map((p) => (
+                        <div key={p.path} className="flex items-center justify-between px-3 py-2 text-xs">
+                          <span className="truncate text-zinc-400">{p.oldName}</span>
+                          <span className="mx-2 text-zinc-600">-&gt;</span>
+                          <span className={`truncate font-medium ${p.changed ? "text-emerald-300" : "text-zinc-500"}`}>
+                            {p.newName}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : null}
             </div>
 
             {/* Footer Actions */}

@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/meghrazchi/wandel/main/packaging/in
 
 ---
 
-## Exposed Tools (9 Cohesive, Batch-First Tools)
+## Exposed Tools (10 Cohesive, Batch-First Tools)
 
 | Tool | Read-Only | Purpose |
 | :--- | :---: | :--- |
@@ -60,7 +60,8 @@ curl -fsSL https://raw.githubusercontent.com/meghrazchi/wandel/main/packaging/in
 | `wandel_image_tools` | No | Dev & creative image utilities (`action`: `icon_pack`, `contact_sheet`, `compare`, `diff`, `srcset`, `slice`, `sprite_sheet`, `palette`, `dedupe`, `qr`, `qr_scan`, `qr_batch`, `qr_sheet`, `data_url`). |
 | `wandel_media_tools` | No | Video & audio utilities (`action`: `merge_videos`, `merge_audio`, `compare_videos`, `pip_video`, `video_grid`, `xfade_videos`, `storyboard`, `extract_frames`, `waveform`, `slideshow`, `audiogram`, `split_segments`, `convert_subtitles`, `script_to_subtitles`). |
 | `wandel_audio_tags` | No | Lossless Kid3-inspired single & bulk audio tag editor powered by `lofty` (`action`: `read`, `write`, `from_filename`, `rename_from_tags`, `extract_cover`, `strip`, `export_csv`, `import_csv`) with tri-state bulk editing, cover art, auto-numbering, and text case cleanup. |
-| `wandel_image_meta` | No | Lossless single & bulk image metadata & IPTC AI provenance editor for JPEG, PNG, and WebP (`action`: `read`, `write`, `strip_gps`, `strip_all`, `export_csv`, `import_csv`) with zero pixel re-encoding, XMP/IPTC `DigitalSourceType`, AI generator/model/prompt/seed fields, and PLUS AI training opt-out. |
+| `wandel_image_meta` | No | Lossless single & bulk image metadata & IPTC AI provenance editor for JPEG, PNG, and WebP (`action`: `read`, `write`, `strip_gps`, `strip_all`, `export_csv`, `import_csv`, `auto_detect_ai`, `rename_from_meta`) with zero pixel re-encoding, XMP/IPTC `DigitalSourceType`, AI generator/model/prompt/seed fields, and PLUS AI training opt-out. |
+| `wandel_video_meta` | No | Lossless single & bulk video container metadata, AI provenance & YouTube chapter marker editor for MP4, MOV, MKV, and WebM (`action`: `read`, `write`, `set_chapters`, `strip_all`, `export_csv`, `import_csv`) via FFmpeg `-c copy` with zero re-encoding. |
 | `wandel_pipeline` | No | Multi-step composable pipeline executing dependent stages in one call with `"$prev"` and `"$step.N"` output piping. |
 
 ### Resources & Prompts

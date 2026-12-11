@@ -177,7 +177,7 @@ Give **Claude, Codex, or Antigravity** local media superpowers. Wandel's MCP ser
 | **Claude Code & Claude Desktop** | [**Claude Code & Claude Desktop Guide (`docs/mcp/claude-code.md`)**](docs/mcp/claude-code.md) | `stdio` (`claude mcp add` / `claude_desktop_config.json`) |
 | **OpenAI Codex** | [**OpenAI Codex Guide (`docs/mcp/codex.md`)**](docs/mcp/codex.md) | `stdio` (`codex mcp add` / `config.toml`) or Local HTTP |
 | **Google Antigravity** | [**Google Antigravity Guide (`docs/mcp/antigravity.md`)**](docs/mcp/antigravity.md) | `stdio` or Local HTTP (`mcp_config.json`) |
-| **Full MCP Spec & Pipelines** | [**MCP Protocol & Pipeline Reference (`docs/MCP.md`)**](docs/MCP.md) | All 9 tools, `--allowed-dir` sandboxing, `wandel_pipeline` |
+| **Full MCP Spec & Pipelines** | [**MCP Protocol & Pipeline Reference (`docs/MCP.md`)**](docs/MCP.md) | All 10 tools, `--allowed-dir` sandboxing, `wandel_pipeline` |
 
 ---
 
@@ -210,8 +210,14 @@ wandel audio-rename-from-tags ./album/*.mp3 --pattern "{track:02} - {title}"
 # Lossless single & bulk photo metadata + IPTC AI provenance tagging (zero pixel re-encoding)
 wandel image-meta-write ./renders/*.png --creator "Studio" --digital-source trained_algorithmic_media --ai-generator "Flux" --ai-model "Flux.1-Dev" --allow-ai-training false --strip-gps
 wandel image-meta-export ./renders/*.png -o photo_tags.csv && wandel image-meta-import photo_tags.csv
+wandel image-auto-detect-ai ./sd_outputs/*.png
 
-# Pure-Rust PDF tools: auto-crop margins, reverse pages, Markdown export, offline grep, visual diff & redaction
+# Lossless video metadata, AI provenance & YouTube chapter markers (zero re-encoding)
+wandel video-meta-write ./video.mp4 --title "Launch Keynote" --artist "Studio" --chapters-file chapters.txt
+
+# Pure-Rust PDF tools: auto-crop margins, reverse pages, Markdown export, offline grep, bookmarks, visual diff & redaction
+wandel pdf-set-bookmarks doc.pdf -o bookmarked.pdf --bookmark "1:Introduction" --bookmark "4:Chapter 1"
+wandel pdf-bookmarks bookmarked.pdf
 wandel pdf-crop scan.pdf -o cropped.pdf
 wandel pdf-reorder book.pdf --pages reverse -o reversed.pdf
 wandel pdf-md paper.pdf -o paper.md
@@ -241,9 +247,9 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 ## Documentation, Architecture & Specs
 
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
-- [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 9-tool JSON schemas, and `wandel_pipeline` recipes.
+- [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 10-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v6.9.0`.
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v7.0.0`.
 
 ---
 

@@ -36,6 +36,9 @@ const AudioTagEditorModal = lazy(() =>
 const ImageMetaEditorModal = lazy(() =>
   import("./components/ImageMetaEditorModal").then((m) => ({ default: m.ImageMetaEditorModal }))
 );
+const VideoMetaEditorModal = lazy(() =>
+  import("./components/VideoMetaEditorModal").then((m) => ({ default: m.VideoMetaEditorModal }))
+);
 const DataUrlModal = lazy(() =>
   import("./components/DataUrlModal").then((m) => ({ default: m.DataUrlModal }))
 );
@@ -87,6 +90,7 @@ import {
   ImageFormat,
   LifetimeStats,
   Locale,
+  PdfBookmark,
   PdfDiffResult,
   PdfLinkHit,
   PdfPageFit,
@@ -165,6 +169,10 @@ export default function App() {
     initialSelectedPath: string | null;
   } | null>(null);
   const [imageMetaModal, setImageMetaModal] = useState<{
+    paths: string[];
+    initialSelectedPath: string | null;
+  } | null>(null);
+  const [videoMetaModal, setVideoMetaModal] = useState<{
     paths: string[];
     initialSelectedPath: string | null;
   } | null>(null);
@@ -1571,6 +1579,66 @@ export default function App() {
       );
     } catch (err) {
       setBatchSummary(`PDF link extraction failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleExtractPdfBookmarks = useCallback(async (item: QueueItem) => {
+    setBatchSummary(`Extracting bookmarks from ${item.fileName}...`);
+    try {
+      const bms = await invoke<PdfBookmark[]>("extract_pdf_bookmarks", {
+        path: item.path,
+      });
+      if (bms.length === 0) {
+        setBatchSummary(`No Table of Contents bookmarks found in ${item.fileName}.`);
+        return;
+      }
+      const lines = bms.map((b) => `${"  ".repeat(b.level)}${b.page}:${b.title}`);
+      setBatchSummary(`Found ${bms.length} bookmark(s) in ${item.fileName} (copied to clipboard).`);
+      try {
+        await navigator.clipboard.writeText(lines.join("\n"));
+      } catch {
+        // Optional clipboard access.
+      }
+      window.alert(`Bookmarks in ${item.fileName} (copied to clipboard):\n\n${lines.join("\n")}`);
+    } catch (err) {
+      setBatchSummary(`Extract PDF bookmarks failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleSetPdfBookmarks = useCallback(async (item: QueueItem) => {
+    const raw = window.prompt(
+      "Enter bookmarks separated by semicolons as page:Title (e.g. 1:Intro; 3:Chapter 1; 7:Appendix):",
+      "1:Introduction; 2:Main Section"
+    );
+    if (!raw || !raw.trim()) return;
+    const bookmarks: PdfBookmark[] = [];
+    for (const part of raw.split(";")) {
+      const idx = part.indexOf(":");
+      if (idx <= 0) continue;
+      const page = Number.parseInt(part.slice(0, idx).trim(), 10);
+      const title = part.slice(idx + 1).trim();
+      if (Number.isFinite(page) && page >= 1 && title) {
+        bookmarks.push({ level: 0, page, title });
+      }
+    }
+    if (bookmarks.length === 0) return;
+    const dest = await save({
+      title: "Save Bookmarked PDF",
+      defaultPath: item.fileName.replace(/\.pdf$/i, "_bookmarked.pdf"),
+      filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+    });
+    if (!dest) return;
+    setBatchSummary("Writing lossless PDF Table of Contents bookmarks...");
+    try {
+      const [count, bytes] = await invoke<[number, number]>("set_pdf_bookmarks", {
+        path: item.path,
+        outputPath: dest,
+        bookmarks,
+      });
+      setBatchSummary(`Wrote ${count} PDF bookmark(s) (${(bytes / 1024).toFixed(0)} KB)`);
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Set PDF bookmarks failed: ${String(err)}`);
     }
   }, []);
 
@@ -3165,6 +3233,16 @@ export default function App() {
         },
       },
       {
+        id: "video-meta",
+        label: "Open Video Metadata & Chapters Studio (Single & Bulk)",
+        run: () => {
+          const vidPaths = items
+            .filter((i) => i.mediaKind === "video")
+            .map((i) => i.path);
+          setVideoMetaModal({ paths: vidPaths, initialSelectedPath: null });
+        },
+      },
+      {
         id: "qr",
         label: "Open QR Code Generator",
         run: () => setShowQrModal(true),
@@ -3504,6 +3582,8 @@ export default function App() {
               onScanPdfQr={handleScanPdfQr}
               onRedactPdf={handleRedactPdf}
               onExtractPdfLinks={handleExtractPdfLinks}
+              onExtractPdfBookmarks={handleExtractPdfBookmarks}
+              onSetPdfBookmarks={handleSetPdfBookmarks}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}
@@ -3551,6 +3631,21 @@ export default function App() {
                   .map((i) => i.path);
                 setImageMetaModal({
                   paths: imgPaths.length > 0 ? imgPaths : [item.path],
+                  initialSelectedPath: item.path,
+                });
+              }}
+              onBulkVideoMeta={() => {
+                const vidPaths = items
+                  .filter((i) => i.mediaKind === "video")
+                  .map((i) => i.path);
+                setVideoMetaModal({ paths: vidPaths, initialSelectedPath: null });
+              }}
+              onEditVideoMeta={(item) => {
+                const vidPaths = items
+                  .filter((i) => i.mediaKind === "video")
+                  .map((i) => i.path);
+                setVideoMetaModal({
+                  paths: vidPaths.length > 0 ? vidPaths : [item.path],
                   initialSelectedPath: item.path,
                 });
               }}
@@ -3841,6 +3936,26 @@ export default function App() {
           paths={imageMetaModal.paths}
           initialSelectedPath={imageMetaModal.initialSelectedPath}
           onClose={() => setImageMetaModal(null)}
+          onStatus={(msg) => setBatchSummary(msg)}
+          onFilesRenamed={(pairs) => {
+            const renameMap = new Map(pairs);
+            setItems((prev) =>
+              prev.map((it) => {
+                const nextPath = renameMap.get(it.path);
+                if (!nextPath) return it;
+                const nextName = nextPath.split(/[\\/]/).pop() ?? it.fileName;
+                return { ...it, path: nextPath, fileName: nextName };
+              })
+            );
+          }}
+        />
+      )}
+
+      {videoMetaModal && (
+        <VideoMetaEditorModal
+          paths={videoMetaModal.paths}
+          initialSelectedPath={videoMetaModal.initialSelectedPath}
+          onClose={() => setVideoMetaModal(null)}
           onStatus={(msg) => setBatchSummary(msg)}
         />
       )}

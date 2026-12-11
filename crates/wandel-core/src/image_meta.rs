@@ -1236,3 +1236,247 @@ pub fn import_image_meta_csv(csv_path: &Path) -> Result<BatchMetaWriteResult> {
 
     Ok(collect_meta_results(results))
 }
+
+/// Auto-detected AI generation parameters extracted from PNG `tEXt` chunks (Automatic1111, Forge, ComfyUI, Midjourney, Flux).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedAiParams {
+    pub generator: Option<String>,
+    pub model: Option<String>,
+    pub prompt: Option<String>,
+    pub seed: Option<String>,
+}
+
+/// Inspect raw PNG `tEXt` chunks for Stable Diffusion / Automatic1111 / ComfyUI / Midjourney generation parameters.
+pub fn extract_png_ai_params(path: &Path) -> Option<DetectedAiParams> {
+    let data = std::fs::read(path).ok()?;
+    if data.len() < 8 || &data[..8] != PNG_SIG {
+        return None;
+    }
+
+    let mut texts: Vec<(String, String)> = Vec::new();
+    let mut pos = 8usize;
+    while pos + 12 <= data.len() {
+        let len =
+            u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+        let ctype = &data[pos + 4..pos + 8];
+        let payload_start = pos + 8;
+        let payload_end = payload_start.checked_add(len)?;
+        if payload_end + 4 > data.len() {
+            break;
+        }
+        if ctype == b"tEXt" {
+            let payload = &data[payload_start..payload_end];
+            if let Some(nul) = payload.iter().position(|&b| b == 0) {
+                let key = String::from_utf8_lossy(&payload[..nul]).to_string();
+                let val = String::from_utf8_lossy(&payload[nul + 1..]).to_string();
+                texts.push((key, val));
+            }
+        }
+        pos = payload_end + 4;
+    }
+
+    let mut out = DetectedAiParams::default();
+    let mut found = false;
+
+    for (key, val) in &texts {
+        let low = key.to_ascii_lowercase();
+        if low == "parameters" {
+            found = true;
+            out.generator = Some("Stable Diffusion / A1111".into());
+            // Split prompt before "Negative prompt:" or "Steps:"
+            let prompt_end = val
+                .find("\nNegative prompt:")
+                .or_else(|| val.find("\nSteps:"))
+                .unwrap_or(val.len());
+            let prompt_txt = val[..prompt_end].trim();
+            if !prompt_txt.is_empty() {
+                out.prompt = Some(prompt_txt.to_string());
+            }
+            for segment in val.split([',', '\n']) {
+                let s = segment.trim();
+                if let Some(rest) = s.strip_prefix("Seed:") {
+                    let seed = rest.trim();
+                    if !seed.is_empty() {
+                        out.seed = Some(seed.to_string());
+                    }
+                } else if let Some(rest) = s.strip_prefix("Model:") {
+                    let model = rest.trim();
+                    if !model.is_empty() {
+                        out.model = Some(model.to_string());
+                    }
+                }
+            }
+        } else if low == "prompt" && val.trim_start().starts_with('{') {
+            found = true;
+            if out.generator.is_none() {
+                out.generator = Some("ComfyUI".into());
+            }
+            if out.prompt.is_none() {
+                out.prompt = Some(val.chars().take(500).collect());
+            }
+        } else if low == "description" && val.contains("Job ID:") {
+            found = true;
+            out.generator = Some("Midjourney".into());
+            out.prompt = Some(val.trim().to_string());
+        } else if low == "software" {
+            let vlow = val.to_ascii_lowercase();
+            if vlow.contains("midjourney")
+                || vlow.contains("novelai")
+                || vlow.contains("comfyui")
+                || vlow.contains("invokeai")
+                || vlow.contains("flux")
+            {
+                found = true;
+                out.generator = Some(val.trim().to_string());
+            }
+        }
+    }
+
+    if found {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/// Auto-detect PNG AI generation parameters (`tEXt`) across 1 or N images and write standardized IPTC XMP AI provenance tags losslessly.
+pub fn auto_detect_and_apply_ai_meta_batch(paths: &[PathBuf]) -> BatchMetaWriteResult {
+    let results: Vec<(String, Result<()>)> = paths
+        .par_iter()
+        .map(|p| {
+            let p_str = p.to_string_lossy().into_owned();
+            let Some(det) = extract_png_ai_params(p) else {
+                return (
+                    p_str,
+                    Err(WandelError::ImageEncode(
+                        "No AI PNG tEXt parameters found".into(),
+                    )),
+                );
+            };
+            let patch = ImageMetaPatch {
+                digital_source_type: FieldPatch::Set(DigitalSourceType::TrainedAlgorithmicMedia),
+                ai_generator: det.generator.map_or(FieldPatch::Keep, FieldPatch::Set),
+                ai_model: det.model.map_or(FieldPatch::Keep, FieldPatch::Set),
+                ai_prompt: det.prompt.map_or(FieldPatch::Keep, FieldPatch::Set),
+                ai_seed: det.seed.map_or(FieldPatch::Keep, FieldPatch::Set),
+                ..Default::default()
+            };
+            (p_str, apply_meta_patch_single(p, &patch))
+        })
+        .collect();
+    collect_meta_results(results)
+}
+
+/// Preview entry for batch renaming photos from their embedded metadata.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageRenamePreview {
+    pub path: String,
+    pub old_name: String,
+    pub new_name: String,
+    pub changed: bool,
+}
+
+fn sanitize_filename_token(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+            out.push('_');
+        } else if !c.is_control() {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
+fn render_image_rename_pattern(pattern: &str, info: &ImageMetaInfo, seq: usize) -> String {
+    let date = sanitize_filename_token(info.date_created.as_deref().unwrap_or("undated"));
+    let creator = sanitize_filename_token(info.creator.as_deref().unwrap_or("unknown"));
+    let title = sanitize_filename_token(info.title.as_deref().unwrap_or("photo"));
+    let city = sanitize_filename_token(info.city.as_deref().unwrap_or(""));
+    let country = sanitize_filename_token(info.country.as_deref().unwrap_or(""));
+    let source = info.digital_source_type.as_str();
+
+    let mut out = pattern
+        .replace("{date}", &date)
+        .replace("{creator}", &creator)
+        .replace("{title}", &title)
+        .replace("{city}", &city)
+        .replace("{country}", &country)
+        .replace("{source}", source)
+        .replace("{seq:04}", &format!("{:04}", seq))
+        .replace("{seq:03}", &format!("{:03}", seq))
+        .replace("{seq:02}", &format!("{:02}", seq))
+        .replace("{seq}", &seq.to_string());
+
+    while out.contains("__") {
+        out = out.replace("__", "_");
+    }
+    out = out.trim_matches([' ', '_', '-']).to_string();
+    if out.is_empty() {
+        format!("photo_{:03}", seq)
+    } else {
+        out
+    }
+}
+
+/// Preview renaming 1 or N photos from their embedded metadata without touching disk.
+pub fn preview_rename_images_from_meta(
+    paths: &[PathBuf],
+    pattern: &str,
+) -> Result<Vec<ImageRenamePreview>> {
+    let infos = read_image_meta_batch(paths);
+    let mut previews = Vec::with_capacity(infos.len());
+    for (idx, info) in infos.iter().enumerate() {
+        let p = Path::new(&info.path);
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("jpg");
+        let stem = render_image_rename_pattern(pattern, info, idx + 1);
+        let new_name = format!("{}.{}", stem, ext);
+        let changed = new_name != info.file_name;
+        previews.push(ImageRenamePreview {
+            path: info.path.clone(),
+            old_name: info.file_name.clone(),
+            new_name,
+            changed,
+        });
+    }
+    Ok(previews)
+}
+
+/// Rename 1 or N photos on disk using their embedded metadata pattern, returning `(old_path, new_path)` pairs.
+pub fn apply_rename_images_from_meta(
+    paths: &[PathBuf],
+    pattern: &str,
+) -> Result<Vec<(PathBuf, PathBuf)>> {
+    let previews = preview_rename_images_from_meta(paths, pattern)?;
+    let mut renamed = Vec::new();
+    for prev in previews {
+        if !prev.changed {
+            continue;
+        }
+        let old_path = PathBuf::from(&prev.path);
+        let parent = old_path.parent().unwrap_or_else(|| Path::new("."));
+        let mut candidate = parent.join(&prev.new_name);
+        if candidate.exists() && candidate != old_path {
+            let stem = candidate
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("photo")
+                .to_string();
+            let ext = candidate
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("jpg")
+                .to_string();
+            let mut n = 2usize;
+            while candidate.exists() {
+                candidate = parent.join(format!("{}_{}.{}", stem, n, ext));
+                n += 1;
+            }
+        }
+        std::fs::rename(&old_path, &candidate)?;
+        renamed.push((old_path, candidate));
+    }
+    Ok(renamed)
+}

@@ -4756,6 +4756,226 @@ pub fn extract_pdf_links(input: &Path) -> Result<Vec<crate::settings::PdfLinkHit
     Ok(hits)
 }
 
+/// A clickable PDF outline / Table of Contents bookmark entry.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfBookmark {
+    pub level: u8,
+    pub title: String,
+    pub page: usize,
+}
+
+fn resolve_bookmark_page(
+    doc: &lopdf::Document,
+    item: &lopdf::Dictionary,
+    page_id_to_num: &std::collections::HashMap<lopdf::ObjectId, usize>,
+) -> Option<usize> {
+    let dest_obj = if let Ok(d) = item.get(b"Dest") {
+        Some(d)
+    } else if let Ok(act_raw) = item.get(b"A") {
+        let act_dict = match act_raw {
+            lopdf::Object::Dictionary(d) => Some(d),
+            lopdf::Object::Reference(r) => doc.get_object(*r).ok().and_then(|o| o.as_dict().ok()),
+            _ => None,
+        };
+        act_dict.and_then(|d| d.get(b"D").ok())
+    } else {
+        None
+    };
+
+    let dest_resolved = match dest_obj? {
+        lopdf::Object::Reference(r) => doc.get_object(*r).ok()?,
+        other => other,
+    };
+    let arr = dest_resolved.as_array().ok()?;
+    let first = arr.first()?;
+    if let Ok(page_ref) = first.as_reference() {
+        return page_id_to_num.get(&page_ref).copied();
+    }
+    if let Ok(idx) = first.as_i64() {
+        return Some((idx.max(0) as usize) + 1);
+    }
+    None
+}
+
+fn walk_outline_node(
+    doc: &lopdf::Document,
+    node_id: lopdf::ObjectId,
+    level: u8,
+    page_id_to_num: &std::collections::HashMap<lopdf::ObjectId, usize>,
+    visited: &mut std::collections::HashSet<lopdf::ObjectId>,
+    out: &mut Vec<PdfBookmark>,
+) {
+    let mut current = Some(node_id);
+    while let Some(id) = current {
+        if !visited.insert(id) {
+            break;
+        }
+        let Ok(dict) = doc.get_object(id).and_then(|o| o.as_dict()) else {
+            break;
+        };
+        let title = dict
+            .get(b"Title")
+            .ok()
+            .and_then(|o| match o {
+                lopdf::Object::String(bytes, _) => {
+                    if bytes.len() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF {
+                        let u16s: Vec<u16> = bytes[2..]
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                            .collect();
+                        Some(String::from_utf16_lossy(&u16s))
+                    } else {
+                        Some(String::from_utf8_lossy(bytes).into_owned())
+                    }
+                }
+                _ => None,
+            })
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if !title.is_empty() {
+            let page = resolve_bookmark_page(doc, dict, page_id_to_num).unwrap_or(1);
+            out.push(PdfBookmark { level, title, page });
+        }
+        if let Ok(first_child) = dict.get(b"First").and_then(|o| o.as_reference()) {
+            walk_outline_node(
+                doc,
+                first_child,
+                level.saturating_add(1),
+                page_id_to_num,
+                visited,
+                out,
+            );
+        }
+        current = dict.get(b"Next").and_then(|o| o.as_reference()).ok();
+    }
+}
+
+/// Extract all outline / Table of Contents bookmarks from a PDF offline in pure Rust.
+pub fn extract_pdf_bookmarks(input: &Path) -> Result<Vec<PdfBookmark>> {
+    let doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+
+    let mut page_id_to_num = std::collections::HashMap::new();
+    for (num, id) in doc.get_pages() {
+        page_id_to_num.insert(id, num as usize);
+    }
+
+    let catalog = doc
+        .catalog()
+        .map_err(|e| WandelError::ImageDecode(format!("Missing PDF catalog: {}", e)))?;
+    let Ok(outlines_ref) = catalog.get(b"Outlines").and_then(|o| o.as_reference()) else {
+        return Ok(Vec::new());
+    };
+    let Ok(outlines_dict) = doc.get_object(outlines_ref).and_then(|o| o.as_dict()) else {
+        return Ok(Vec::new());
+    };
+    let Ok(first_id) = outlines_dict.get(b"First").and_then(|o| o.as_reference()) else {
+        return Ok(Vec::new());
+    };
+
+    let mut visited = std::collections::HashSet::new();
+    let mut bookmarks = Vec::new();
+    walk_outline_node(
+        &doc,
+        first_id,
+        0,
+        &page_id_to_num,
+        &mut visited,
+        &mut bookmarks,
+    );
+    Ok(bookmarks)
+}
+
+/// Losslessly write or replace the PDF `/Outlines` Table of Contents bookmarks without re-encoding pages.
+/// Returns `(bookmark_count, output_bytes)`.
+pub fn set_pdf_bookmarks(
+    input: &Path,
+    output: &Path,
+    bookmarks: &[PdfBookmark],
+) -> Result<(usize, u64)> {
+    use lopdf::{Dictionary, Object, StringFormat};
+
+    let mut doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    if pages.is_empty() {
+        return Err(WandelError::ImageDecode("PDF has no pages".into()));
+    }
+    let page_count = pages.len();
+
+    let catalog_id = doc
+        .trailer
+        .get(b"Root")
+        .and_then(|o| o.as_reference())
+        .map_err(|e| WandelError::ImageDecode(format!("Missing PDF Root catalog: {}", e)))?;
+
+    if bookmarks.is_empty() {
+        if let Ok(Object::Dictionary(cat)) = doc.get_object_mut(catalog_id) {
+            cat.remove(b"Outlines");
+        }
+    } else {
+        let outlines_id = doc.new_object_id();
+        let mut item_ids = Vec::with_capacity(bookmarks.len());
+        for _ in bookmarks {
+            item_ids.push(doc.new_object_id());
+        }
+
+        for (i, bm) in bookmarks.iter().enumerate() {
+            let target_page_num = (bm.page.clamp(1, page_count)) as u32;
+            let page_id = *pages
+                .get(&target_page_num)
+                .or_else(|| pages.values().next())
+                .unwrap();
+
+            let mut item = Dictionary::new();
+            item.set(
+                "Title",
+                Object::String(bm.title.as_bytes().to_vec(), StringFormat::Literal),
+            );
+            item.set("Parent", Object::Reference(outlines_id));
+            if i > 0 {
+                item.set("Prev", Object::Reference(item_ids[i - 1]));
+            }
+            if i + 1 < bookmarks.len() {
+                item.set("Next", Object::Reference(item_ids[i + 1]));
+            }
+            item.set(
+                "Dest",
+                Object::Array(vec![
+                    Object::Reference(page_id),
+                    Object::Name(b"Fit".to_vec()),
+                ]),
+            );
+            doc.objects.insert(item_ids[i], Object::Dictionary(item));
+        }
+
+        let mut outlines_dict = Dictionary::new();
+        outlines_dict.set("Type", Object::Name(b"Outlines".to_vec()));
+        outlines_dict.set("First", Object::Reference(item_ids[0]));
+        outlines_dict.set("Last", Object::Reference(*item_ids.last().unwrap()));
+        outlines_dict.set("Count", Object::Integer(bookmarks.len() as i64));
+        doc.objects
+            .insert(outlines_id, Object::Dictionary(outlines_dict));
+
+        if let Ok(Object::Dictionary(cat)) = doc.get_object_mut(catalog_id) {
+            cat.set("Outlines", Object::Reference(outlines_id));
+            cat.set("PageMode", Object::Name(b"UseOutlines".to_vec()));
+        }
+    }
+
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    doc.save(output)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save bookmarked PDF: {}", e)))?;
+    let bytes = std::fs::metadata(output)?.len();
+    Ok((bookmarks.len(), bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

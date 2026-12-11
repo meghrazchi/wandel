@@ -238,6 +238,8 @@ export function SettingsPanel({
     (Math.abs(img.lensDistortion ?? 0) > 0.01 ? 1 : 0) +
     ((img.reflectionPercent ?? 0) >= 5 ? 1 : 0) +
     ((img.bloomStrength ?? 0) > 0.01 ? 1 : 0) +
+    ((img.mistStrength ?? 0) > 0.01 ? 1 : 0) +
+    ((img.detailEnhance ?? 0) > 0.01 ? 1 : 0) +
     (Math.abs(img.perspectiveTilt ?? 0) > 0.01 ? 1 : 0) +
     (img.blurSigma > 0 ? 1 : 0) +
     (img.pixelateBlock > 0 ? 1 : 0) +
@@ -1261,6 +1263,8 @@ export function SettingsPanel({
                 { label: "Lens Warp", min: -100, max: 100, step: 5, val: Math.round((img.lensDistortion ?? 0) * 100), set: (v: number) => updateImage({ lensDistortion: v / 100 }), disp: `${Math.round((img.lensDistortion ?? 0) * 100)}%` },
                 { label: "Reflection", min: 0, max: 50, step: 5, val: img.reflectionPercent ?? 0, set: (v: number) => updateImage({ reflectionPercent: v }), disp: (img.reflectionPercent ?? 0) < 5 ? "Off" : `${img.reflectionPercent}%` },
                 { label: "Bloom", min: 0, max: 100, step: 5, val: Math.round((img.bloomStrength ?? 0) * 100), set: (v: number) => updateImage({ bloomStrength: v / 100 }), disp: `${Math.round((img.bloomStrength ?? 0) * 100)}%` },
+                { label: "Pro-Mist", min: 0, max: 100, step: 5, val: Math.round((img.mistStrength ?? 0) * 100), set: (v: number) => updateImage({ mistStrength: v / 100 }), disp: `${Math.round((img.mistStrength ?? 0) * 100)}%` },
+                { label: "Detail Boost", min: 0, max: 100, step: 5, val: Math.round((img.detailEnhance ?? 0) * 100), set: (v: number) => updateImage({ detailEnhance: v / 100 }), disp: `${Math.round((img.detailEnhance ?? 0) * 100)}%` },
                 { label: "3D Tilt", min: -100, max: 100, step: 5, val: Math.round((img.perspectiveTilt ?? 0) * 100), set: (v: number) => updateImage({ perspectiveTilt: v / 100 }), disp: `${Math.round((img.perspectiveTilt ?? 0) * 100)}%` },
                 { label: "Blur", min: 0, max: 20, step: 0.5, val: img.blurSigma, set: (v: number) => updateImage({ blurSigma: v }), disp: `${img.blurSigma}` },
                 { label: "Pixelate", min: 0, max: 32, step: 2, val: img.pixelateBlock, set: (v: number) => updateImage({ pixelateBlock: v }), disp: `${img.pixelateBlock}` },

@@ -131,6 +131,8 @@ interface FileQueueProps {
   onScanPdfQr: (item: QueueItem) => void;
   onRedactPdf: (item: QueueItem) => void;
   onExtractPdfLinks: (item: QueueItem) => void;
+  onExtractPdfBookmarks: (item: QueueItem) => void;
+  onSetPdfBookmarks: (item: QueueItem) => void;
   onEditPdfMeta: (item: QueueItem) => void;
   onDeblankPdf: (item: QueueItem) => void;
   onCropPdfMargins: (item: QueueItem) => void;
@@ -153,6 +155,8 @@ interface FileQueueProps {
   onEditAudioTags: (item: QueueItem) => void;
   onBulkImageMeta: () => void;
   onEditImageMeta: (item: QueueItem) => void;
+  onBulkVideoMeta: () => void;
+  onEditVideoMeta: (item: QueueItem) => void;
   onFindDuplicates: () => void;
   onOpenPipeline: () => void;
 }
@@ -226,6 +230,8 @@ export function FileQueue({
   onScanPdfQr,
   onRedactPdf,
   onExtractPdfLinks,
+  onExtractPdfBookmarks,
+  onSetPdfBookmarks,
   onEditPdfMeta,
   onDeblankPdf,
   onCropPdfMargins,
@@ -248,6 +254,8 @@ export function FileQueue({
   onEditAudioTags,
   onBulkImageMeta,
   onEditImageMeta,
+  onBulkVideoMeta,
+  onEditVideoMeta,
   onFindDuplicates,
   onOpenPipeline,
 }: FileQueueProps) {
@@ -444,6 +452,9 @@ export function FileQueue({
                   <MenuRow icon={<Film className="h-3.5 w-3.5 text-sky-500" />} label="Create Intro / Outro Title Card" onClick={() => { setBatchMenuOpen(false); onCreateTitleCard(); }} />
                   {rawImageCount >= 1 && (
                     <MenuRow icon={<Camera className="h-3.5 w-3.5 text-emerald-500" />} label={`Photo Metadata & AI Editor (${rawImageCount} photo${rawImageCount === 1 ? "" : "s"})`} onClick={() => { setBatchMenuOpen(false); onBulkImageMeta(); }} />
+                  )}
+                  {rawVideoCount >= 1 && (
+                    <MenuRow icon={<Film className="h-3.5 w-3.5 text-sky-500" />} label={`Video Metadata & Chapters (${rawVideoCount} video${rawVideoCount === 1 ? "" : "s"})`} onClick={() => { setBatchMenuOpen(false); onBulkVideoMeta(); }} />
                   )}
                   {rawAudioCount >= 1 && (
                     <MenuRow icon={<Music className="h-3.5 w-3.5 text-indigo-500" />} label={`Audio Tag Editor (${rawAudioCount} track${rawAudioCount === 1 ? "" : "s"})`} onClick={() => { setBatchMenuOpen(false); onBulkAudioTags(); }} />
@@ -840,6 +851,8 @@ export function FileQueue({
                               <MenuRow icon={<QrCode className="h-3.5 w-3.5 text-emerald-500" />} label="Scan QR Codes (All Pages)" onClick={() => { setOpenRowMenuId(null); onScanPdfQr(item); }} />
                               <MenuRow icon={<ShieldCheck className="h-3.5 w-3.5 text-rose-500" />} label="Redact Region (Irreversible)" onClick={() => { setOpenRowMenuId(null); onRedactPdf(item); }} />
                               <MenuRow icon={<Search className="h-3.5 w-3.5 text-sky-500" />} label="Extract All Links / URLs" onClick={() => { setOpenRowMenuId(null); onExtractPdfLinks(item); }} />
+                              <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Extract PDF Bookmarks (TOC)" onClick={() => { setOpenRowMenuId(null); onExtractPdfBookmarks(item); }} />
+                              <MenuRow icon={<FileText className="h-3.5 w-3.5 text-emerald-500" />} label="Set PDF Bookmarks (TOC)" onClick={() => { setOpenRowMenuId(null); onSetPdfBookmarks(item); }} />
                               <MenuRow icon={<Info className="h-3.5 w-3.5 text-amber-500" />} label="Edit PDF Metadata" onClick={() => { setOpenRowMenuId(null); onEditPdfMeta(item); }} />
                               <MenuRow icon={<Trash2 className="h-3.5 w-3.5 text-indigo-500" />} label="Remove Blank Pages" onClick={() => { setOpenRowMenuId(null); onDeblankPdf(item); }} />
                               <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-indigo-500" />} label="Auto-Crop White Margins" onClick={() => { setOpenRowMenuId(null); onCropPdfMargins(item); }} />
@@ -852,6 +865,7 @@ export function FileQueue({
 
                           {item.mediaKind === "video" && (
                             <>
+                              <MenuRow icon={<Film className="h-3.5 w-3.5 text-sky-500" />} label="Edit Video Metadata & Chapters" onClick={() => { setOpenRowMenuId(null); onEditVideoMeta(item); }} />
                               <MenuRow icon={<LayoutGrid className="h-3.5 w-3.5 text-indigo-500" />} label="3×3 Video Storyboard" onClick={() => { setOpenRowMenuId(null); onStoryboardItem(item); }} />
                               <MenuRow icon={<ImageIcon className="h-3.5 w-3.5 text-emerald-500" />} label="Save Poster Frame (.jpg)" onClick={() => { setOpenRowMenuId(null); onExtractPoster(item); }} />
                               <MenuRow icon={<Images className="h-3.5 w-3.5 text-cyan-500" />} label="Extract Frame Sequence" onClick={() => { setOpenRowMenuId(null); onExtractFrames(item); }} />

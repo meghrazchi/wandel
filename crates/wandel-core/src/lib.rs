@@ -11,6 +11,7 @@ pub mod pdf_engine;
 pub mod scheduler;
 pub mod settings;
 pub mod video_engine;
+pub mod video_meta;
 
 pub use audio_tags::{
     apply_rename_from_tags, apply_tags_from_filenames, export_audio_tags_csv, extract_audio_cover,
@@ -35,9 +36,11 @@ pub use image_engine::{
     SpriteSheetResult, SubtitleCue,
 };
 pub use image_meta::{
-    export_image_meta_csv, import_image_meta_csv, read_image_meta, read_image_meta_batch,
-    strip_image_gps_batch, strip_image_meta_batch, write_image_meta_batch, BatchMetaWriteResult,
-    DigitalSourceType, ImageMetaInfo, ImageMetaPatch,
+    apply_rename_images_from_meta, auto_detect_and_apply_ai_meta_batch, export_image_meta_csv,
+    extract_png_ai_params, import_image_meta_csv, preview_rename_images_from_meta, read_image_meta,
+    read_image_meta_batch, strip_image_gps_batch, strip_image_meta_batch, write_image_meta_batch,
+    BatchMetaWriteResult, DetectedAiParams, DigitalSourceType, ImageMetaInfo, ImageMetaPatch,
+    ImageRenamePreview,
 };
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{
@@ -45,13 +48,14 @@ pub use pdf_engine::{
     convert_pdf_dark_mode, convert_pdf_four_up, convert_pdf_grayscale, convert_pdf_to_images,
     convert_pdf_to_long_image, convert_pdf_two_up, create_booklet_pdf, crop_pdf_box,
     crop_pdf_margins, duplicate_pdf_pages, export_pdf_markdown_file, export_pdf_text_file,
-    extract_pdf_images, extract_pdf_links, extract_pdf_text, insert_blank_pdf_pages, inspect_pdf,
-    interleave_pdfs, merge_images_to_pdf, merge_pdfs, normalize_pdf_pages, number_pdf_pages,
-    organize_pdf_pages, redact_pdf_boxes, remove_blank_pdf_pages, render_pdf_thumbnails,
-    reorder_pdf_pages, rotate_pdf_pages, scan_pdf_qr_codes, scrub_pdf_metadata, search_pdf_text,
-    set_pdf_metadata, split_pdf, split_pdf_chunks, split_pdf_odd_even, stamp_pdf_header_footer,
-    stamp_pdf_image, stamp_pdf_qr, stamp_pdf_text, strip_pdf_annotations, tile_pdf_poster,
-    PdfPagePlan, PdfPageThumb, PdfSearchMatch,
+    extract_pdf_bookmarks, extract_pdf_images, extract_pdf_links, extract_pdf_text,
+    insert_blank_pdf_pages, inspect_pdf, interleave_pdfs, merge_images_to_pdf, merge_pdfs,
+    normalize_pdf_pages, number_pdf_pages, organize_pdf_pages, redact_pdf_boxes,
+    remove_blank_pdf_pages, render_pdf_thumbnails, reorder_pdf_pages, rotate_pdf_pages,
+    scan_pdf_qr_codes, scrub_pdf_metadata, search_pdf_text, set_pdf_bookmarks, set_pdf_metadata,
+    split_pdf, split_pdf_chunks, split_pdf_odd_even, stamp_pdf_header_footer, stamp_pdf_image,
+    stamp_pdf_qr, stamp_pdf_text, strip_pdf_annotations, tile_pdf_poster, PdfBookmark, PdfPagePlan,
+    PdfPageThumb, PdfSearchMatch,
 };
 pub use scheduler::{bundle_files_to_zip, run_batch, JobItem, ProgressEvent};
 pub use settings::{
@@ -68,4 +72,9 @@ pub use video_engine::{
     create_podcast_video, create_slideshow_video, create_title_card_video, create_video_grid,
     create_video_storyboard, extract_video_frames, extract_video_poster, merge_audio, merge_videos,
     probe_hardware, split_media_segments, HardwareCapabilities,
+};
+pub use video_meta::{
+    export_video_meta_csv, format_youtube_chapters, import_video_meta_csv, parse_youtube_chapters,
+    read_video_meta, read_video_meta_batch, strip_video_meta_batch, write_video_meta_batch,
+    BatchVideoMetaResult, VideoChapter, VideoMetaInfo, VideoMetaPatch,
 };

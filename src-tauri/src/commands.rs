@@ -2047,3 +2047,175 @@ pub async fn import_image_meta_csv(
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn auto_detect_ai_image_meta_batch(
+    paths: Vec<String>,
+) -> Result<wandel_core::BatchMetaWriteResult, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::auto_detect_and_apply_ai_meta_batch(&inputs)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn preview_rename_images_from_meta(
+    paths: Vec<String>,
+    pattern: String,
+) -> Result<Vec<wandel_core::ImageRenamePreview>, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::preview_rename_images_from_meta(&inputs, &pattern)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn apply_rename_images_from_meta(
+    paths: Vec<String>,
+    pattern: String,
+) -> Result<Vec<(String, String)>, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let pairs = tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::apply_rename_images_from_meta(&inputs, &pattern)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    Ok(pairs
+        .into_iter()
+        .map(|(o, n)| {
+            (
+                o.to_string_lossy().into_owned(),
+                n.to_string_lossy().into_owned(),
+            )
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn read_video_meta_batch(
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<wandel_core::VideoMetaInfo>, String> {
+    let ffprobe = state
+        .ffprobe_path
+        .clone()
+        .ok_or_else(|| "ffprobe not found".to_string())?;
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::read_video_meta_batch(&inputs, &ffprobe)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn write_video_meta_batch(
+    paths: Vec<String>,
+    patch: wandel_core::VideoMetaPatch,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::BatchVideoMetaResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let ffprobe = state
+        .ffprobe_path
+        .clone()
+        .ok_or_else(|| "ffprobe not found".to_string())?;
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::write_video_meta_batch(&inputs, &patch, &ffmpeg, &ffprobe)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn strip_video_meta_batch(
+    paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::BatchVideoMetaResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::strip_video_meta_batch(&inputs, &ffmpeg)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn export_video_meta_csv(
+    paths: Vec<String>,
+    output_path: String,
+    state: State<'_, AppState>,
+) -> Result<(usize, u64), String> {
+    let ffprobe = state
+        .ffprobe_path
+        .clone()
+        .ok_or_else(|| "ffprobe not found".to_string())?;
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::export_video_meta_csv(&inputs, &out, &ffprobe)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn import_video_meta_csv(
+    csv_path: String,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::BatchVideoMetaResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let ffprobe = state
+        .ffprobe_path
+        .clone()
+        .ok_or_else(|| "ffprobe not found".to_string())?;
+    let csv = PathBuf::from(csv_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::import_video_meta_csv(&csv, &ffmpeg, &ffprobe)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn extract_pdf_bookmarks(path: String) -> Result<Vec<wandel_core::PdfBookmark>, String> {
+    let input = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::extract_pdf_bookmarks(&input))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_pdf_bookmarks(
+    path: String,
+    output_path: String,
+    bookmarks: Vec<wandel_core::PdfBookmark>,
+) -> Result<(usize, u64), String> {
+    let input = PathBuf::from(path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::set_pdf_bookmarks(&input, &out, &bookmarks)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}

@@ -295,6 +295,8 @@ export interface ImageSettings {
   reflectionPercent?: number;
   bloomStrength?: number;
   perspectiveTilt?: number;
+  mistStrength?: number;
+  detailEnhance?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -402,6 +404,70 @@ export interface ImageMetaPatch {
 export interface BatchMetaWriteResult {
   updated: number;
   failed: [string, string][];
+}
+
+export interface ImageRenamePreview {
+  path: string;
+  oldName: string;
+  newName: string;
+  changed: boolean;
+}
+
+export interface VideoChapter {
+  startSecs: number;
+  endSecs: number;
+  title: string;
+}
+
+export interface VideoMetaInfo {
+  path: string;
+  fileName: string;
+  format: string;
+  durationSecs: number;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  date: string | null;
+  genre: string | null;
+  comment: string | null;
+  description: string | null;
+  copyright: string | null;
+  encoder: string | null;
+  digitalSourceType: DigitalSourceType;
+  aiGenerator: string | null;
+  aiModel: string | null;
+  aiPrompt: string | null;
+  chapters: VideoChapter[];
+}
+
+export interface VideoMetaPatch {
+  title: FieldPatch<string>;
+  artist: FieldPatch<string>;
+  album: FieldPatch<string>;
+  date: FieldPatch<string>;
+  genre: FieldPatch<string>;
+  comment: FieldPatch<string>;
+  description: FieldPatch<string>;
+  copyright: FieldPatch<string>;
+  digitalSourceType: FieldPatch<DigitalSourceType>;
+  aiGenerator: FieldPatch<string>;
+  aiModel: FieldPatch<string>;
+  aiPrompt: FieldPatch<string>;
+  chapters: FieldPatch<VideoChapter[]>;
+}
+
+export interface BatchVideoMetaResult {
+  updated: number;
+  failed: [string, string][];
+}
+
+export interface PdfBookmark {
+  level: number;
+  title: string;
+  page: number;
 }
 
 export interface PdfLinkHit {
@@ -887,6 +953,8 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     reflectionPercent: 0,
     bloomStrength: 0,
     perspectiveTilt: 0,
+    mistStrength: 0,
+    detailEnhance: 0,
     backgroundHex: "#ffffff",
     watermark: null,
     textWatermark: null,

@@ -177,6 +177,7 @@ fn execute_single_tool(
         "wandel_media_tools" => tool_media_tools(ctx, args),
         "wandel_audio_tags" => tool_audio_tags(ctx, args),
         "wandel_image_meta" => tool_image_meta(ctx, args),
+        "wandel_video_meta" => tool_video_meta(ctx, args),
         other => ToolCallOutcome::err(format!("Unknown Wandel MCP tool: '{}'", other)),
     }
 }
@@ -822,6 +823,12 @@ where
     }
     if let Some(bs) = args.get("bloomStrength").and_then(|v| v.as_f64()) {
         settings.image.bloom_strength = (bs as f32).clamp(0.0, 1.0);
+    }
+    if let Some(ms) = args.get("mistStrength").and_then(|v| v.as_f64()) {
+        settings.image.mist_strength = (ms as f32).clamp(0.0, 1.0);
+    }
+    if let Some(de) = args.get("detailEnhance").and_then(|v| v.as_f64()) {
+        settings.image.detail_enhance = (de as f32).clamp(0.0, 1.0);
     }
     if let Some(pt) = args.get("perspectiveTilt").and_then(|v| v.as_f64()) {
         settings.image.perspective_tilt = (pt as f32).clamp(-1.0, 1.0);
@@ -1628,6 +1635,21 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
         };
     }
 
+    if action == "extract_bookmarks" {
+        let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+            return ToolCallOutcome::err("'input' is required for extract_bookmarks");
+        };
+        if let Err(e) = ctx.validate_path(&input) {
+            return ToolCallOutcome::err(e);
+        }
+        return match wandel_core::extract_pdf_bookmarks(&input) {
+            Ok(bms) => {
+                ToolCallOutcome::ok(json!({ "input": input, "count": bms.len(), "bookmarks": bms }))
+            }
+            Err(e) => ToolCallOutcome::err(e.to_string()),
+        };
+    }
+
     let Some(output_str) = str_arg(args, "output") else {
         return ToolCallOutcome::err("Missing required 'output' path");
     };
@@ -2141,6 +2163,21 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                     "Provide 'inputs': [pdfA, pdfB] or both 'input' and 'secondInput' for diff",
                 );
             };
+            if action == "extract_bookmarks" {
+                let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                    return ToolCallOutcome::err("'input' is required for extract_bookmarks");
+                };
+                if let Err(e) = ctx.validate_path(&input) {
+                    return ToolCallOutcome::err(e);
+                }
+                return match wandel_core::extract_pdf_bookmarks(&input) {
+                    Ok(bms) => ToolCallOutcome::ok(
+                        json!({ "input": input, "count": bms.len(), "bookmarks": bms }),
+                    ),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                };
+            }
+
             let Some(output_str) = str_arg(args, "output") else {
                 return ToolCallOutcome::err("'output' is required for diff");
             };
@@ -2154,6 +2191,21 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
                 return ToolCallOutcome::err("'input' is required for redact");
             };
+            if action == "extract_bookmarks" {
+                let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                    return ToolCallOutcome::err("'input' is required for extract_bookmarks");
+                };
+                if let Err(e) = ctx.validate_path(&input) {
+                    return ToolCallOutcome::err(e);
+                }
+                return match wandel_core::extract_pdf_bookmarks(&input) {
+                    Ok(bms) => ToolCallOutcome::ok(
+                        json!({ "input": input, "count": bms.len(), "bookmarks": bms }),
+                    ),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                };
+            }
+
             let Some(output_str) = str_arg(args, "output") else {
                 return ToolCallOutcome::err("'output' is required for redact");
             };
@@ -2193,6 +2245,33 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             };
             wandel_core::extract_pdf_links(&input)
                 .map(|hits| json!({ "input": input, "count": hits.len(), "links": hits }))
+                .map_err(|e| e.to_string())
+        }
+        "set_bookmarks" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for set_bookmarks");
+            };
+            let arr = args
+                .get("bookmarks")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let mut bms = Vec::with_capacity(arr.len());
+            for item in &arr {
+                let page = item.get("page").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+                let title = item
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let level = item.get("level").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
+                if !title.is_empty() {
+                    bms.push(wandel_core::PdfBookmark { level, title, page });
+                }
+            }
+            wandel_core::set_pdf_bookmarks(&input, &output, &bms)
+                .map(|(count, bytes)| json!({ "output": output_str, "bookmarks": count, "bytes": bytes }))
                 .map_err(|e| e.to_string())
         }
         other => Err(format!("Unknown PDF action '{}'", other)),
@@ -2680,6 +2759,21 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
     let Some(action) = str_arg(args, "action") else {
         return ToolCallOutcome::err("Missing required 'action'");
     };
+    if action == "extract_bookmarks" {
+        let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+            return ToolCallOutcome::err("'input' is required for extract_bookmarks");
+        };
+        if let Err(e) = ctx.validate_path(&input) {
+            return ToolCallOutcome::err(e);
+        }
+        return match wandel_core::extract_pdf_bookmarks(&input) {
+            Ok(bms) => {
+                ToolCallOutcome::ok(json!({ "input": input, "count": bms.len(), "bookmarks": bms }))
+            }
+            Err(e) => ToolCallOutcome::err(e.to_string()),
+        };
+    }
+
     let Some(output_str) = str_arg(args, "output") else {
         return ToolCallOutcome::err("Missing required 'output' path");
     };
@@ -3287,7 +3381,164 @@ fn tool_image_meta(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             Ok(res) => ToolCallOutcome::ok(json!(res)),
             Err(e) => ToolCallOutcome::err(e.to_string()),
         },
+        "auto_detect_ai" => {
+            let res = wandel_core::auto_detect_and_apply_ai_meta_batch(&paths);
+            ToolCallOutcome::ok(json!(res))
+        }
+        "rename_from_meta" => {
+            let pattern = str_arg(args, "pattern").unwrap_or("{date}_{title}_{seq:03}");
+            let dry_run = args
+                .get("dryRun")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if dry_run {
+                match wandel_core::preview_rename_images_from_meta(&paths, pattern) {
+                    Ok(list) => ToolCallOutcome::ok(json!({ "dryRun": true, "previews": list })),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                }
+            } else {
+                match wandel_core::apply_rename_images_from_meta(&paths, pattern) {
+                    Ok(renamed) => ToolCallOutcome::ok(json!({
+                        "renamedCount": renamed.len(),
+                        "renamed": renamed.iter().map(|(o, n)| json!({ "from": o, "to": n })).collect::<Vec<_>>()
+                    })),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                }
+            }
+        }
         other => ToolCallOutcome::err(format!("Unknown image meta action '{}'", other)),
+    }
+}
+
+fn tool_video_meta(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
+    use wandel_core::{DigitalSourceType, FieldPatch, VideoChapter, VideoMetaPatch};
+
+    let Some(action) = str_arg(args, "action") else {
+        return ToolCallOutcome::err("'action' is required for wandel_video_meta");
+    };
+    let mut paths: Vec<PathBuf> = args
+        .get("inputs")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(PathBuf::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(inp) = str_arg(args, "input") {
+        if paths.is_empty() {
+            paths.push(PathBuf::from(inp));
+        }
+    }
+    if paths.is_empty() {
+        return ToolCallOutcome::err("Provide 'input' or 'inputs' video file path(s)");
+    }
+    if let Err(e) = ctx.validate_paths(&paths) {
+        return ToolCallOutcome::err(e);
+    }
+
+    let Some(ref ffprobe) = ctx.ffprobe_path else {
+        return ToolCallOutcome::err("ffprobe is required for wandel_video_meta");
+    };
+
+    match action {
+        "read" => {
+            let infos = wandel_core::read_video_meta_batch(&paths, ffprobe);
+            ToolCallOutcome::ok(json!({ "count": infos.len(), "files": infos }))
+        }
+        "write" | "set_chapters" => {
+            let Some(ref ffmpeg) = ctx.ffmpeg_path else {
+                return ToolCallOutcome::err("FFmpeg is required to write video metadata");
+            };
+            let str_patch = |key: &str| -> FieldPatch<String> {
+                match args.get(key) {
+                    None => FieldPatch::Keep,
+                    Some(Value::Null) => FieldPatch::Clear,
+                    Some(Value::String(s)) if s.is_empty() => FieldPatch::Clear,
+                    Some(Value::String(s)) => FieldPatch::Set(s.clone()),
+                    _ => FieldPatch::Keep,
+                }
+            };
+            let chapters = if let Some(txt) = str_arg(args, "chaptersText") {
+                let dur = wandel_core::read_video_meta(&paths[0], ffprobe)
+                    .map(|m| m.duration_secs)
+                    .unwrap_or(60.0);
+                FieldPatch::Set(wandel_core::parse_youtube_chapters(txt, dur))
+            } else {
+                match args.get("chapters") {
+                    None => FieldPatch::Keep,
+                    Some(Value::Null) => FieldPatch::Clear,
+                    Some(Value::Array(arr)) => {
+                        let list: Vec<VideoChapter> = arr
+                            .iter()
+                            .filter_map(|c| {
+                                Some(VideoChapter {
+                                    start_secs: c.get("startSecs")?.as_f64()?,
+                                    end_secs: c.get("endSecs")?.as_f64()?,
+                                    title: c.get("title")?.as_str()?.to_string(),
+                                })
+                            })
+                            .collect();
+                        FieldPatch::Set(list)
+                    }
+                    _ => FieldPatch::Keep,
+                }
+            };
+            let digital_source_type = match args.get("digitalSourceType") {
+                None => FieldPatch::Keep,
+                Some(Value::Null) => FieldPatch::Clear,
+                Some(Value::String(s)) => FieldPatch::Set(DigitalSourceType::from_iptc_uri(s)),
+                _ => FieldPatch::Keep,
+            };
+            let patch = VideoMetaPatch {
+                title: str_patch("title"),
+                artist: str_patch("artist"),
+                album: str_patch("album"),
+                date: str_patch("date"),
+                genre: str_patch("genre"),
+                comment: str_patch("comment"),
+                description: str_patch("description"),
+                copyright: str_patch("copyright"),
+                digital_source_type,
+                ai_generator: str_patch("aiGenerator"),
+                ai_model: str_patch("aiModel"),
+                ai_prompt: str_patch("aiPrompt"),
+                chapters,
+            };
+            let res = wandel_core::write_video_meta_batch(&paths, &patch, ffmpeg, ffprobe);
+            ToolCallOutcome::ok(json!(res))
+        }
+        "strip_all" => {
+            let Some(ref ffmpeg) = ctx.ffmpeg_path else {
+                return ToolCallOutcome::err("FFmpeg is required to strip video metadata");
+            };
+            let res = wandel_core::strip_video_meta_batch(&paths, ffmpeg);
+            ToolCallOutcome::ok(json!(res))
+        }
+        "export_csv" => {
+            let Some(out_str) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' CSV path is required for export_csv");
+            };
+            if let Err(e) = ctx.validate_path(Path::new(out_str)) {
+                return ToolCallOutcome::err(e);
+            }
+            match wandel_core::export_video_meta_csv(&paths, Path::new(out_str), ffprobe) {
+                Ok((count, bytes)) => ToolCallOutcome::ok(
+                    json!({ "output": out_str, "count": count, "bytes": bytes }),
+                ),
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        "import_csv" => {
+            let Some(ref ffmpeg) = ctx.ffmpeg_path else {
+                return ToolCallOutcome::err("FFmpeg is required to import video metadata CSV");
+            };
+            match wandel_core::import_video_meta_csv(&paths[0], ffmpeg, ffprobe) {
+                Ok(res) => ToolCallOutcome::ok(json!(res)),
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        other => ToolCallOutcome::err(format!("Unknown video meta action '{}'", other)),
     }
 }
 

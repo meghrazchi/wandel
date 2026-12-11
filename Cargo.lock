@@ -6651,7 +6651,7 @@ dependencies = [
 
 [[package]]
 name = "wandel"
-version = "6.9.0"
+version = "7.0.0"
 dependencies = [
  "notify",
  "serde",
@@ -6667,7 +6667,7 @@ dependencies = [
 
 [[package]]
 name = "wandel-cli"
-version = "6.9.0"
+version = "7.0.0"
 dependencies = [
  "clap",
  "image",
@@ -6679,7 +6679,7 @@ dependencies = [
 
 [[package]]
 name = "wandel-core"
-version = "6.9.0"
+version = "7.0.0"
 dependencies = [
  "base64 0.22.1",
  "fast_image_resize",
@@ -6711,7 +6711,7 @@ dependencies = [
 
 [[package]]
 name = "wandel-mcp"
-version = "6.9.0"
+version = "7.0.0"
 dependencies = [
  "base64 0.22.1",
  "image",

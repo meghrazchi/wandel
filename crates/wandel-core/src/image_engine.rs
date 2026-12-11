@@ -878,6 +878,12 @@ pub fn apply_post_decode_pipeline(
     if settings.bloom_strength > 0.01 {
         processed = apply_highlight_bloom(processed, settings.bloom_strength.clamp(0.0, 1.0));
     }
+    if settings.mist_strength > 0.01 {
+        processed = apply_pro_mist_diffusion(processed, settings.mist_strength.clamp(0.0, 1.0));
+    }
+    if settings.detail_enhance > 0.01 {
+        processed = apply_detail_enhance(processed, settings.detail_enhance.clamp(0.0, 1.0));
+    }
     if settings.perspective_tilt.abs() > 0.01 {
         processed = apply_perspective_tilt(processed, settings.perspective_tilt.clamp(-1.0, 1.0));
     }
@@ -7654,6 +7660,106 @@ pub fn create_pixel_diff(
         changed_pixels,
         diff_percent,
     })
+}
+
+/// Cinema 1/4 Black Pro-Mist highlight diffusion + gentle shadow lift (pure-Rust parallel).
+fn apply_pro_mist_diffusion(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 4 || h < 4 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+
+    // Downscale 4x for fast wide-radius cinema halation/diffusion
+    let dw = (w / 4).max(2);
+    let dh = (h / 4).max(2);
+    let mut hi_raw = vec![0u8; (w * h * 4) as usize];
+    let src_raw = rgba.as_raw();
+    hi_raw
+        .par_chunks_exact_mut(4)
+        .zip(src_raw.par_chunks_exact(4))
+        .for_each(|(dst, src)| {
+            let luma =
+                (0.299 * src[0] as f32 + 0.587 * src[1] as f32 + 0.114 * src[2] as f32) / 255.0;
+            // Soft-knee highlight isolation above 0.55
+            let k = ((luma - 0.55) / 0.45).clamp(0.0, 1.0);
+            let w_hi = k * k;
+            dst[0] = (src[0] as f32 * w_hi).round() as u8;
+            dst[1] = (src[1] as f32 * w_hi).round() as u8;
+            dst[2] = (src[2] as f32 * w_hi).round() as u8;
+            dst[3] = 255;
+        });
+
+    let hi_img = image::RgbaImage::from_raw(w, h, hi_raw).unwrap_or_else(|| rgba.clone());
+    let small = image::imageops::resize(&hi_img, dw, dh, image::imageops::FilterType::Triangle);
+    let blurred_small = image::imageops::blur(&small, 2.8 + strength * 3.2);
+    let glow = image::imageops::resize(&blurred_small, w, h, image::imageops::FilterType::Triangle);
+
+    let mut out_raw = vec![0u8; (w * h * 4) as usize];
+    let glow_raw = glow.as_raw();
+    let mix = strength * 0.72;
+    let shadow_lift = strength * 10.0;
+
+    out_raw
+        .par_chunks_exact_mut(4)
+        .zip(
+            src_raw
+                .par_chunks_exact(4)
+                .zip(glow_raw.par_chunks_exact(4)),
+        )
+        .for_each(|(dst, (s, g))| {
+            for c in 0..3 {
+                let base = (s[c] as f32 + shadow_lift * (1.0 - s[c] as f32 / 255.0)).min(255.0);
+                let gl = g[c] as f32;
+                // Screen blend highlight glow onto base
+                let screened: f32 = 255.0 - ((255.0 - base) * (255.0 - gl * mix)) / 255.0;
+                dst[c] = screened.clamp(0.0, 255.0).round() as u8;
+            }
+            dst[3] = s[3];
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(rgba))
+}
+
+/// Adaptive local contrast / micro-detail enhancement with halo suppression (pure-Rust parallel).
+fn apply_detail_enhance(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w < 4 || h < 4 {
+        return DynamicImage::ImageRgba8(rgba);
+    }
+
+    let dw = (w / 2).max(2);
+    let dh = (h / 2).max(2);
+    let small = image::imageops::resize(&rgba, dw, dh, image::imageops::FilterType::Triangle);
+    let blurred = image::imageops::blur(&small, 1.8);
+    let low_freq = image::imageops::resize(&blurred, w, h, image::imageops::FilterType::Triangle);
+
+    let src_raw = rgba.as_raw();
+    let lf_raw = low_freq.as_raw();
+    let mut out_raw = vec![0u8; (w * h * 4) as usize];
+    let gain = strength * 1.35;
+
+    out_raw
+        .par_chunks_exact_mut(4)
+        .zip(src_raw.par_chunks_exact(4).zip(lf_raw.par_chunks_exact(4)))
+        .for_each(|(dst, (s, l))| {
+            for c in 0..3 {
+                let sv = s[c] as f32;
+                let lv = l[c] as f32;
+                let diff = sv - lv;
+                // Soft-clamp large edge deltas to avoid harsh halos
+                let damped = diff / (1.0 + (diff.abs() / 42.0));
+                dst[c] = (sv + damped * gain).clamp(0.0, 255.0).round() as u8;
+            }
+            dst[3] = s[3];
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(rgba))
 }
 
 #[cfg(test)]

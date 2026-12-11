@@ -294,6 +294,16 @@ pub fn run() {
             commands::strip_image_meta_batch,
             commands::export_image_meta_csv,
             commands::import_image_meta_csv,
+            commands::auto_detect_ai_image_meta_batch,
+            commands::preview_rename_images_from_meta,
+            commands::apply_rename_images_from_meta,
+            commands::read_video_meta_batch,
+            commands::write_video_meta_batch,
+            commands::strip_video_meta_batch,
+            commands::export_video_meta_csv,
+            commands::import_video_meta_csv,
+            commands::extract_pdf_bookmarks,
+            commands::set_pdf_bookmarks,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

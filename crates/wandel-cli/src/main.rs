@@ -723,6 +723,14 @@ enum Commands {
         #[arg(long, allow_hyphen_values = true, default_value_t = 0.0)]
         perspective_tilt: f32,
 
+        /// Cinema Black Pro-Mist highlight diffusion & shadow lift for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        mist: f32,
+
+        /// Adaptive local contrast / micro-detail enhance for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        detail_enhance: f32,
+
         /// Broadcast voice noise gate for audio (agate)
         #[arg(long)]
         audio_gate: bool,
@@ -1833,6 +1841,96 @@ enum Commands {
 
     /// Bulk-import edited image metadata & AI tags from a CSV spreadsheet losslessly
     ImageMetaImport { csv: PathBuf },
+
+    /// Auto-detect Stable Diffusion / ComfyUI / Midjourney PNG tEXt AI prompts and write standardized IPTC XMP tags
+    ImageAutoDetectAi {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+    },
+
+    /// Batch-rename photos from embedded metadata (e.g. "{date}_{creator}_{title}")
+    ImageRenameFromMeta {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(long, default_value = "{date}_{title}_{seq:03}")]
+        pattern: String,
+        /// Preview renames without modifying files on disk
+        #[arg(long)]
+        dry_run: bool,
+    },
+
+    /// Read lossless video container metadata, AI provenance tags & chapter markers (MP4, MOV, MKV, WebM)
+    VideoMetaRead {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Losslessly write/bulk-edit video metadata, AI provenance & YouTube chapter markers (zero re-encoding)
+    VideoMetaWrite {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        artist: Option<String>,
+        #[arg(long)]
+        album: Option<String>,
+        #[arg(long)]
+        date: Option<String>,
+        #[arg(long)]
+        genre: Option<String>,
+        #[arg(long)]
+        comment: Option<String>,
+        #[arg(long)]
+        description: Option<String>,
+        #[arg(long)]
+        copyright: Option<String>,
+        /// IPTC DigitalSourceType (unspecified, digital_capture, trained_algorithmic_media, composite_with_trained_algorithmic_media, algorithmic_media, digital_art)
+        #[arg(long)]
+        digital_source: Option<String>,
+        #[arg(long)]
+        ai_generator: Option<String>,
+        #[arg(long)]
+        ai_model: Option<String>,
+        #[arg(long)]
+        ai_prompt: Option<String>,
+        /// Path to a plain-text file with YouTube-style chapter lines (e.g. "00:00 Intro")
+        #[arg(long)]
+        chapters_file: Option<PathBuf>,
+        /// Losslessly strip ALL container metadata & chapters from all target videos
+        #[arg(long)]
+        strip_all: bool,
+    },
+
+    /// Export video metadata of 1 or N files to a CSV spreadsheet
+    VideoMetaExport {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+    },
+
+    /// Bulk-import edited video metadata from a CSV spreadsheet losslessly
+    VideoMetaImport { csv: PathBuf },
+
+    /// Extract clickable Table of Contents / Outline bookmarks from a PDF offline
+    PdfBookmarks {
+        input: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Losslessly write or replace PDF Outline bookmarks (repeatable --bookmark "page:Title")
+    PdfSetBookmarks {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Bookmark entry in "page:Title" format (e.g. "1:Introduction"), repeatable
+        #[arg(long = "bookmark", required = true)]
+        bookmarks: Vec<String>,
+    },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
     Mcp {
@@ -4167,6 +4265,255 @@ fn run() {
                 std::process::exit(1);
             }
         },
+        Commands::ImageAutoDetectAi { inputs } => {
+            let res = wandel_core::auto_detect_and_apply_ai_meta_batch(&inputs);
+            println!(
+                "Auto-detected AI PNG parameters & wrote IPTC XMP on {} image(s) ({} skipped/failed)",
+                res.updated,
+                res.failed.len()
+            );
+            for (p, err) in &res.failed {
+                eprintln!("  {}: {}", p, err);
+            }
+        }
+        Commands::ImageRenameFromMeta {
+            inputs,
+            pattern,
+            dry_run,
+        } => {
+            if dry_run {
+                match wandel_core::preview_rename_images_from_meta(&inputs, &pattern) {
+                    Ok(list) => {
+                        for p in &list {
+                            println!("{} -> {}", p.old_name, p.new_name);
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("Rename preview failed: {}", e);
+                        std::process::exit(1);
+                    }
+                }
+            } else {
+                match wandel_core::apply_rename_images_from_meta(&inputs, &pattern) {
+                    Ok(renamed) => {
+                        println!("Renamed {} image(s) from metadata", renamed.len());
+                    }
+                    Err(e) => {
+                        eprintln!("Image rename failed: {}", e);
+                        std::process::exit(1);
+                    }
+                }
+            }
+        }
+        Commands::VideoMetaRead { inputs, json } => {
+            let Some(ref fp) = ffprobe else {
+                eprintln!("ffprobe not found on PATH.");
+                std::process::exit(1);
+            };
+            let infos = wandel_core::read_video_meta_batch(&inputs, fp);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&infos).unwrap_or_else(|_| "[]".into())
+                );
+            } else {
+                for m in &infos {
+                    println!(
+                        "{} [{} {}x{}, {:.1}s, {} chapter(s)] title={:?} artist={:?} source={}",
+                        m.file_name,
+                        m.format,
+                        m.width,
+                        m.height,
+                        m.duration_secs,
+                        m.chapters.len(),
+                        m.title,
+                        m.artist,
+                        m.digital_source_type.as_str()
+                    );
+                }
+            }
+        }
+        Commands::VideoMetaWrite {
+            inputs,
+            title,
+            artist,
+            album,
+            date,
+            genre,
+            comment,
+            description,
+            copyright,
+            digital_source,
+            ai_generator,
+            ai_model,
+            ai_prompt,
+            chapters_file,
+            strip_all,
+        } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            if strip_all {
+                let res = wandel_core::strip_video_meta_batch(&inputs, ff);
+                println!(
+                    "Stripped all metadata & chapters from {} video(s) ({} failed)",
+                    res.updated,
+                    res.failed.len()
+                );
+                if !res.failed.is_empty() {
+                    std::process::exit(1);
+                }
+            } else {
+                let Some(ref fp) = ffprobe else {
+                    eprintln!("ffprobe not found on PATH.");
+                    std::process::exit(1);
+                };
+                use wandel_core::{DigitalSourceType, FieldPatch, VideoMetaPatch};
+                let chapters_patch = if let Some(ch_path) = chapters_file {
+                    match std::fs::read_to_string(&ch_path) {
+                        Ok(txt) => {
+                            let dur = inputs
+                                .first()
+                                .and_then(|p| wandel_core::read_video_meta(p, fp).ok())
+                                .map(|m| m.duration_secs)
+                                .unwrap_or(60.0);
+                            FieldPatch::Set(wandel_core::parse_youtube_chapters(&txt, dur))
+                        }
+                        Err(e) => {
+                            eprintln!("Failed to read chapters file: {}", e);
+                            std::process::exit(1);
+                        }
+                    }
+                } else {
+                    FieldPatch::Keep
+                };
+                let patch = VideoMetaPatch {
+                    title: title.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    artist: artist.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    album: album.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    date: date.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    genre: genre.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    comment: comment.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    description: description.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    copyright: copyright.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    digital_source_type: digital_source
+                        .map_or(FieldPatch::Keep, |s| FieldPatch::Set(DigitalSourceType::from_iptc_uri(&s))),
+                    ai_generator: ai_generator.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    ai_model: ai_model.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    ai_prompt: ai_prompt.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    chapters: chapters_patch,
+                };
+                let res = wandel_core::write_video_meta_batch(&inputs, &patch, ff, fp);
+                println!(
+                    "Updated video metadata on {} file(s) ({} failed)",
+                    res.updated,
+                    res.failed.len()
+                );
+                for (p, err) in &res.failed {
+                    eprintln!("  Failed {}: {}", p, err);
+                }
+                if !res.failed.is_empty() {
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::VideoMetaExport { inputs, output } => {
+            let Some(ref fp) = ffprobe else {
+                eprintln!("ffprobe not found on PATH.");
+                std::process::exit(1);
+            };
+            match wandel_core::export_video_meta_csv(&inputs, &output, fp) {
+                Ok((count, bytes)) => println!(
+                    "Exported {} video metadata row(s) -> {} ({:.1} KB)",
+                    count,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Video metadata CSV export failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::VideoMetaImport { csv } => {
+            let (Some(ref ff), Some(ref fp)) = (ffmpeg, ffprobe) else {
+                eprintln!("FFmpeg & ffprobe are required for video-meta-import.");
+                std::process::exit(1);
+            };
+            match wandel_core::import_video_meta_csv(&csv, ff, fp) {
+                Ok(res) => {
+                    println!(
+                        "Imported CSV metadata into {} video(s) ({} failed)",
+                        res.updated,
+                        res.failed.len()
+                    );
+                    if !res.failed.is_empty() {
+                        std::process::exit(1);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Video metadata CSV import failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfBookmarks { input, json } => {
+            match wandel_core::extract_pdf_bookmarks(&input) {
+                Ok(bms) if json => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&bms).unwrap_or_else(|_| "[]".into())
+                    );
+                }
+                Ok(bms) if bms.is_empty() => {
+                    println!("No bookmarks found in {}", input.display());
+                }
+                Ok(bms) => {
+                    for bm in &bms {
+                        let indent = "  ".repeat(bm.level as usize);
+                        println!("{}[Page {}] {}", indent, bm.page, bm.title);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("PDF bookmarks extraction failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfSetBookmarks {
+            input,
+            output,
+            bookmarks,
+        } => {
+            let mut parsed = Vec::new();
+            for spec in &bookmarks {
+                if let Some((pg_str, title)) = spec.split_once(':') {
+                    if let Ok(page) = pg_str.trim().parse::<usize>() {
+                        parsed.push(wandel_core::PdfBookmark {
+                            level: 0,
+                            title: title.trim().to_string(),
+                            page,
+                        });
+                        continue;
+                    }
+                }
+                eprintln!("Invalid --bookmark '{}'. Expected 'page:Title' (e.g. '1:Intro').", spec);
+                std::process::exit(1);
+            }
+            match wandel_core::set_pdf_bookmarks(&input, &output, &parsed) {
+                Ok((cnt, bytes)) => println!(
+                    "Wrote {} PDF bookmark(s) -> {} ({:.1} KB)",
+                    cnt,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF set bookmarks failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -4386,6 +4733,8 @@ fn run() {
             lower_third_dur,
             bloom,
             perspective_tilt,
+            mist,
+            detail_enhance,
             audio_gate,
             video_negate,
             video_edges,
@@ -4545,6 +4894,8 @@ fn run() {
             settings.image.reflection_percent = reflection.min(50);
             settings.image.bloom_strength = bloom.clamp(0.0, 1.0);
             settings.image.perspective_tilt = perspective_tilt.clamp(-1.0, 1.0);
+            settings.image.mist_strength = mist.clamp(0.0, 1.0);
+            settings.image.detail_enhance = detail_enhance.clamp(0.0, 1.0);
             settings.image.pad_blur = pad_blur;
             settings.video.audio_wave_hex = audio_wave.filter(|s| !s.trim().is_empty());
             if let Some(lt_title) = lower_third.filter(|s| !s.trim().is_empty()) {

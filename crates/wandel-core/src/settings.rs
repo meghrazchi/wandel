@@ -863,6 +863,12 @@ pub struct ImageSettings {
     /// Horizontal 3D perspective trapezoid tilt (-1.0 left to +1.0 right)
     #[serde(default)]
     pub perspective_tilt: f32,
+    /// Cinema Black Pro-Mist highlight diffusion & soft shadow lift (0.0..=1.0)
+    #[serde(default)]
+    pub mist_strength: f32,
+    /// Adaptive local contrast / micro-detail enhancement (0.0..=1.0)
+    #[serde(default)]
+    pub detail_enhance: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -995,6 +1001,8 @@ impl Default for ImageSettings {
             reflection_percent: 0,
             bloom_strength: 0.0,
             perspective_tilt: 0.0,
+            mist_strength: 0.0,
+            detail_enhance: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,

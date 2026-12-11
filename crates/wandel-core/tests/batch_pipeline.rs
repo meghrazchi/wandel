@@ -6473,3 +6473,185 @@ fn v69_image_meta_single_bulk_ai_tags_csv_and_lossless_strip() {
         assert_eq!(image::image_dimensions(p).unwrap(), (48, 36));
     }
 }
+
+#[test]
+fn v70_video_meta_chapters_ai_png_autodetect_cinema_filters_and_pdf_bookmarks() {
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        apply_rename_images_from_meta, auto_detect_and_apply_ai_meta_batch, extract_pdf_bookmarks,
+        extract_png_ai_params, format_youtube_chapters, merge_images_to_pdf,
+        parse_youtube_chapters, read_image_meta, read_video_meta, set_pdf_bookmarks,
+        strip_video_meta_batch, write_image_meta_batch, write_video_meta_batch, DigitalSourceType,
+        FieldPatch, ImageMetaPatch, PdfBookmark, PdfPageFit, VideoMetaPatch,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Cinema Pro-Mist Diffusion & Adaptive Detail Enhance filters
+    let src = dir.path().join("scene.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_fn(48, 36, |x, y| {
+        if x > 24 && y < 18 {
+            image::Rgb([250, 245, 240])
+        } else {
+            image::Rgb([(x * 4) as u8, (y * 5) as u8, 90])
+        }
+    }))
+    .save(&src)
+    .unwrap();
+
+    let mist_out = dir.path().join("mist.png");
+    let mist_bytes = convert_image(
+        &src,
+        &mist_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            mist_strength: 0.75,
+            detail_enhance: 0.5,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert!(mist_bytes > 100);
+    assert_eq!(image::image_dimensions(&mist_out).unwrap(), (48, 36));
+
+    // 2. PNG tEXt AI Prompt Auto-Detect -> IPTC XMP + Rename from Meta
+    let ai_png = dir.path().join("raw_gen.png");
+    {
+        let mut raw = std::fs::read(&src).unwrap();
+        // Inject a valid PNG tEXt "parameters" chunk right before IEND (last 12 bytes)
+        let iend = raw.split_off(raw.len() - 12);
+        let payload = b"parameters\0neon samurai in rain, cinematic 35mm\nNegative prompt: blurry\nSteps: 28, Seed: 424242, Model: flux1-dev";
+        raw.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        raw.extend_from_slice(b"tEXt");
+        raw.extend_from_slice(payload);
+        // CRC32 placeholder (PNG reader ignores CRC on tEXt scan)
+        raw.extend_from_slice(&0u32.to_be_bytes());
+        raw.extend_from_slice(&iend);
+        std::fs::write(&ai_png, raw).unwrap();
+    }
+    let detected = extract_png_ai_params(&ai_png).expect("Expected AI params from PNG tEXt");
+    assert_eq!(
+        detected.prompt.as_deref(),
+        Some("neon samurai in rain, cinematic 35mm")
+    );
+    assert_eq!(detected.seed.as_deref(), Some("424242"));
+    assert_eq!(detected.model.as_deref(), Some("flux1-dev"));
+
+    let auto_res = auto_detect_and_apply_ai_meta_batch(std::slice::from_ref(&ai_png));
+    assert_eq!(auto_res.updated, 1);
+    let ai_info = read_image_meta(&ai_png).unwrap();
+    assert_eq!(
+        ai_info.digital_source_type,
+        DigitalSourceType::TrainedAlgorithmicMedia
+    );
+    assert_eq!(ai_info.ai_seed.as_deref(), Some("424242"));
+
+    // Rename from Meta
+    let title_patch = ImageMetaPatch {
+        title: FieldPatch::Set("Neon Samurai".into()),
+        date_created: FieldPatch::Set("2026-12-11".into()),
+        ..Default::default()
+    };
+    write_image_meta_batch(std::slice::from_ref(&ai_png), &title_patch);
+    let renamed =
+        apply_rename_images_from_meta(std::slice::from_ref(&ai_png), "{date}_{title}").unwrap();
+    assert_eq!(renamed.len(), 1);
+    assert!(renamed[0]
+        .1
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("2026-12-11_Neon Samurai"));
+
+    // 3. Lossless Pure-Rust PDF Bookmarks (Outline) Set & Extract
+    let base_pdf = dir.path().join("book.pdf");
+    merge_images_to_pdf(
+        &[src.clone(), mist_out.clone()],
+        &base_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    let bm_pdf = dir.path().join("bookmarked.pdf");
+    let bms_in = vec![
+        PdfBookmark {
+            level: 0,
+            title: "Cover & Intro".into(),
+            page: 1,
+        },
+        PdfBookmark {
+            level: 0,
+            title: "Chapter 1".into(),
+            page: 2,
+        },
+    ];
+    let (bm_cnt, bm_bytes) = set_pdf_bookmarks(&base_pdf, &bm_pdf, &bms_in).unwrap();
+    assert_eq!(bm_cnt, 2);
+    assert!(bm_bytes > 500);
+    let extracted_bms = extract_pdf_bookmarks(&bm_pdf).unwrap();
+    assert_eq!(extracted_bms.len(), 2);
+    assert_eq!(extracted_bms[0].title, "Cover & Intro");
+    assert_eq!(extracted_bms[0].page, 1);
+    assert_eq!(extracted_bms[1].title, "Chapter 1");
+    assert_eq!(extracted_bms[1].page, 2);
+
+    // 4. YouTube chapter parser/formatter + Lossless Video Metadata & Chapters round-trip (when ffmpeg/ffprobe available)
+    let yt_chapters = parse_youtube_chapters("00:00 Intro\n00:01 Main Scene", 2.0);
+    assert_eq!(yt_chapters.len(), 2);
+    assert_eq!(
+        format_youtube_chapters(&yt_chapters),
+        "00:00 Intro\n00:01 Main Scene"
+    );
+
+    let (Some(ffmpeg), Some(ffprobe)) = (find_bin("ffmpeg"), find_bin("ffprobe")) else {
+        return;
+    };
+    let vid = dir.path().join("clip.mp4");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=160x120:d=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&vid)
+        .status()
+        .unwrap()
+        .success());
+
+    let vpatch = VideoMetaPatch {
+        title: FieldPatch::Set("Wandel v7 Keynote".into()),
+        artist: FieldPatch::Set("Wandel Studio".into()),
+        digital_source_type: FieldPatch::Set(DigitalSourceType::TrainedAlgorithmicMedia),
+        ai_generator: FieldPatch::Set("Veo".into()),
+        chapters: FieldPatch::Set(yt_chapters),
+        ..Default::default()
+    };
+    let vres = write_video_meta_batch(std::slice::from_ref(&vid), &vpatch, &ffmpeg, &ffprobe);
+    assert_eq!(vres.updated, 1);
+    assert!(vres.failed.is_empty());
+
+    let vinfo = read_video_meta(&vid, &ffprobe).unwrap();
+    assert_eq!(vinfo.title.as_deref(), Some("Wandel v7 Keynote"));
+    assert_eq!(vinfo.artist.as_deref(), Some("Wandel Studio"));
+    assert_eq!(vinfo.chapters.len(), 2);
+    assert_eq!(vinfo.chapters[0].title, "Intro");
+    assert_eq!(vinfo.chapters[1].title, "Main Scene");
+
+    let sres = strip_video_meta_batch(std::slice::from_ref(&vid), &ffmpeg);
+    assert_eq!(sres.updated, 1);
+    let stripped = read_video_meta(&vid, &ffprobe).unwrap();
+    assert!(stripped.title.is_none());
+    assert!(stripped.chapters.is_empty());
+}

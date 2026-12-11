@@ -237,6 +237,8 @@ pub fn tool_definitions() -> Value {
                     "lensDistortion": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0, "description": "Radial barrel/pincushion lens distortion for images (-1.0 de-fish to +1.0 fisheye)." },
                     "reflectionPercent": { "type": "integer", "minimum": 0, "maximum": 50, "default": 0, "description": "Glossy floor mirror reflection height as % of image height (0 = off, 5 to 50)." },
                     "bloomStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Cinematic highlight bloom glow strength for images (0.0 to 1.0)." },
+                    "mistStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Cinema Black Pro-Mist highlight diffusion & shadow lift for images (0.0 to 1.0)." },
+                    "detailEnhance": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Adaptive local contrast / micro-detail enhance for images (0.0 to 1.0)." },
                     "perspectiveTilt": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0, "description": "Horizontal 3D perspective trapezoid tilt for images (-1.0 left to +1.0 right)." },
                     "audioWaveHex": { "type": "string", "description": "Optional hex color for a live reactive bottom audio waveform overlay on video (e.g. '#6366f1')." },
                     "padBlur": { "type": "boolean", "default": false, "description": "When padAspect is set, fill padded bars with a zoom-blurred darkened copy of the image." },
@@ -524,7 +526,9 @@ pub fn tool_definitions() -> Value {
                             "scan_qr",
                             "diff",
                             "redact",
-                            "extract_links"
+                            "extract_links",
+                            "extract_bookmarks",
+                            "set_bookmarks"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata, diff, redact)." },
@@ -604,7 +608,20 @@ pub fn tool_definitions() -> Value {
                     "pagesPerChunk": { "type": "integer", "minimum": 1, "default": 5, "description": "Number of pages per output PDF chunk for action='split_chunks'." },
                     "afterEvery": { "type": "integer", "minimum": 1, "default": 1, "description": "Insert a blank page after every N pages for action='insert_blanks'." },
                     "subtitle": { "type": "string", "description": "Optional cover page subtitle for action='add_cover'." },
-                    "gapPx": { "type": "integer", "minimum": 0, "maximum": 200, "default": 16, "description": "Vertical gap in pixels between pages for action='to_long_image'." }
+                    "gapPx": { "type": "integer", "minimum": 0, "maximum": 200, "default": 16, "description": "Vertical gap in pixels between pages for action='to_long_image'." },
+                    "bookmarks": {
+                        "type": "array",
+                        "description": "Ordered Table of Contents bookmarks ({page, title, level?}) for action='set_bookmarks'.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "page": { "type": "integer", "minimum": 1 },
+                                "title": { "type": "string" },
+                                "level": { "type": "integer", "minimum": 0, "default": 0 }
+                            },
+                            "required": ["page", "title"]
+                        }
+                    }
                 },
                 "required": ["action"],
                 "additionalProperties": false
@@ -785,7 +802,7 @@ pub fn tool_definitions() -> Value {
                             "properties": {
                                 "tool": {
                                     "type": "string",
-                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags", "wandel_image_meta"]
+                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags", "wandel_image_meta", "wandel_video_meta"]
                                 },
                                 "arguments": { "type": "object" }
                             },
@@ -858,11 +875,13 @@ pub fn tool_definitions() -> Value {
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["read", "write", "strip_gps", "strip_all", "export_csv", "import_csv"]
+                        "enum": ["read", "write", "strip_gps", "strip_all", "export_csv", "import_csv", "auto_detect_ai", "rename_from_meta"]
                     },
                     "input": { "type": "string", "description": "Single image file path (or CSV path for action='import_csv')." },
                     "inputs": { "type": "array", "items": { "type": "string" }, "description": "Ordered image file paths for bulk reading, writing, stripping, or CSV export." },
                     "output": { "type": "string", "description": "Output CSV file path for action='export_csv'." },
+                    "pattern": { "type": "string", "description": "Filename rename template for action='rename_from_meta' (e.g. '{date}_{creator}_{title}')." },
+                    "dryRun": { "type": "boolean", "default": false, "description": "Preview renames without modifying files on disk." },
                     "title": { "type": ["string", "null"] },
                     "description": { "type": ["string", "null"] },
                     "creator": { "type": ["string", "null"] },
@@ -891,6 +910,59 @@ pub fn tool_definitions() -> Value {
             },
             "annotations": {
                 "title": "Lossless Image Metadata & AI Provenance Editor",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "wandel_video_meta",
+            "description": "Lossless single & bulk video metadata, AI provenance & YouTube chapter marker editor (FFmpeg -c copy, zero re-encoding) for MP4, MOV, MKV, and WebM. Supports reading tags/chapters, tri-state bulk writing, YouTube timestamp chapter parsing/embedding, stripping all metadata, and CSV export/import.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["read", "write", "set_chapters", "strip_all", "export_csv", "import_csv"]
+                    },
+                    "input": { "type": "string", "description": "Single video file path (or CSV path for action='import_csv')." },
+                    "inputs": { "type": "array", "items": { "type": "string" }, "description": "Ordered video file paths for bulk operations." },
+                    "output": { "type": "string", "description": "Output CSV file path for action='export_csv'." },
+                    "title": { "type": ["string", "null"] },
+                    "artist": { "type": ["string", "null"] },
+                    "album": { "type": ["string", "null"] },
+                    "date": { "type": ["string", "null"] },
+                    "genre": { "type": ["string", "null"] },
+                    "comment": { "type": ["string", "null"] },
+                    "description": { "type": ["string", "null"] },
+                    "copyright": { "type": ["string", "null"] },
+                    "digitalSourceType": {
+                        "type": ["string", "null"],
+                        "enum": ["unspecified", "digital_capture", "trained_algorithmic_media", "composite_with_trained_algorithmic_media", "algorithmic_media", "digital_art", null]
+                    },
+                    "aiGenerator": { "type": ["string", "null"] },
+                    "aiModel": { "type": ["string", "null"] },
+                    "aiPrompt": { "type": ["string", "null"] },
+                    "chaptersText": { "type": "string", "description": "YouTube-style chapter lines (e.g. '00:00 Intro\\n01:25 Demo') for action='set_chapters' or 'write'." },
+                    "chapters": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "startSecs": { "type": "number" },
+                                "endSecs": { "type": "number" },
+                                "title": { "type": "string" }
+                            },
+                            "required": ["startSecs", "endSecs", "title"]
+                        }
+                    }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Lossless Video Metadata & Chapters Editor",
                 "readOnlyHint": false,
                 "destructiveHint": false,
                 "idempotentHint": false,
