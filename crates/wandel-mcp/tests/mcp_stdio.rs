@@ -80,7 +80,7 @@ fn mcp_handshake_and_parallel_tool_calls() {
 
     // Handshake & discovery
     assert_eq!(by_id(1)["result"]["serverInfo"]["name"], "wandel-mcp");
-    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 9);
     assert!(by_id(3)["result"]["contents"][0]["text"]
         .as_str()
         .unwrap()
@@ -1400,4 +1400,63 @@ fn v68_mcp_schema_checks() {
         .unwrap()
         .iter()
         .any(|a| a.as_str() == Some("extract_links")));
+}
+
+#[test]
+fn v69_mcp_image_meta_schema() {
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list"
+    });
+    let server = McpServer::new(None, None);
+    let out_buf = Arc::new(Mutex::new(Vec::new()));
+    server
+        .run_io(
+            Cursor::new(serde_json::to_string(&req).unwrap().into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
+        .unwrap();
+    let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
+    let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
+    let tools = resp["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 9);
+
+    let img_meta = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_image_meta")
+        .expect("Missing wandel_image_meta tool");
+    let props = img_meta["inputSchema"]["properties"].as_object().unwrap();
+    let actions = props["action"]["enum"].as_array().unwrap();
+    for expected in [
+        "read",
+        "write",
+        "strip_gps",
+        "strip_all",
+        "export_csv",
+        "import_csv",
+    ] {
+        assert!(
+            actions.iter().any(|a| a.as_str() == Some(expected)),
+            "Missing wandel_image_meta action '{}'",
+            expected
+        );
+    }
+    for key in [
+        "digitalSourceType",
+        "aiGenerator",
+        "aiModel",
+        "aiPrompt",
+        "aiSeed",
+        "allowAiTraining",
+        "stripExifGps",
+        "keywords",
+        "copyright",
+    ] {
+        assert!(
+            props.contains_key(key),
+            "Missing wandel_image_meta property '{}'",
+            key
+        );
+    }
 }

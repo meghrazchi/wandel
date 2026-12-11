@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
+  Camera,
   Command,
   Cpu,
   HelpCircle,
@@ -31,6 +32,9 @@ const AudioPreviewModal = lazy(() =>
 );
 const AudioTagEditorModal = lazy(() =>
   import("./components/AudioTagEditorModal").then((m) => ({ default: m.AudioTagEditorModal }))
+);
+const ImageMetaEditorModal = lazy(() =>
+  import("./components/ImageMetaEditorModal").then((m) => ({ default: m.ImageMetaEditorModal }))
 );
 const DataUrlModal = lazy(() =>
   import("./components/DataUrlModal").then((m) => ({ default: m.DataUrlModal }))
@@ -157,6 +161,10 @@ export default function App() {
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [inspectItem, setInspectItem] = useState<QueueItem | null>(null);
   const [audioTagModal, setAudioTagModal] = useState<{
+    paths: string[];
+    initialSelectedPath: string | null;
+  } | null>(null);
+  const [imageMetaModal, setImageMetaModal] = useState<{
     paths: string[];
     initialSelectedPath: string | null;
   } | null>(null);
@@ -3147,6 +3155,16 @@ export default function App() {
         },
       },
       {
+        id: "image-meta",
+        label: "Open Photo Metadata & AI Provenance Editor (Single & Bulk)",
+        run: () => {
+          const imgPaths = items
+            .filter((i) => i.mediaKind === "image")
+            .map((i) => i.path);
+          setImageMetaModal({ paths: imgPaths, initialSelectedPath: null });
+        },
+      },
+      {
         id: "qr",
         label: "Open QR Code Generator",
         run: () => setShowQrModal(true),
@@ -3295,6 +3313,21 @@ export default function App() {
           >
             <Tag className="h-3.5 w-3.5 text-violet-500" />
             <span className="hidden md:inline">Tags</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const imgPaths = items
+                .filter((i) => i.mediaKind === "image")
+                .map((i) => i.path);
+              setImageMetaModal({ paths: imgPaths, initialSelectedPath: null });
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+            title="Photo Metadata & AI Provenance Editor (Single & Bulk XMP/EXIF/IPTC)"
+          >
+            <Camera className="h-3.5 w-3.5 text-emerald-500" />
+            <span className="hidden md:inline">Photo Meta</span>
           </button>
 
           <button
@@ -3503,6 +3536,21 @@ export default function App() {
                   .map((i) => i.path);
                 setAudioTagModal({
                   paths: audioPaths.length > 0 ? audioPaths : [item.path],
+                  initialSelectedPath: item.path,
+                });
+              }}
+              onBulkImageMeta={() => {
+                const imgPaths = items
+                  .filter((i) => i.mediaKind === "image")
+                  .map((i) => i.path);
+                setImageMetaModal({ paths: imgPaths, initialSelectedPath: null });
+              }}
+              onEditImageMeta={(item) => {
+                const imgPaths = items
+                  .filter((i) => i.mediaKind === "image")
+                  .map((i) => i.path);
+                setImageMetaModal({
+                  paths: imgPaths.length > 0 ? imgPaths : [item.path],
                   initialSelectedPath: item.path,
                 });
               }}
@@ -3785,6 +3833,15 @@ export default function App() {
               })
             );
           }}
+        />
+      )}
+
+      {imageMetaModal && (
+        <ImageMetaEditorModal
+          paths={imageMetaModal.paths}
+          initialSelectedPath={imageMetaModal.initialSelectedPath}
+          onClose={() => setImageMetaModal(null)}
+          onStatus={(msg) => setBatchSummary(msg)}
         />
       )}
 

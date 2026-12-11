@@ -4,6 +4,7 @@ pub mod audio_tags;
 pub mod error;
 pub mod formats;
 pub mod image_engine;
+pub mod image_meta;
 pub mod inspect;
 pub mod naming;
 pub mod pdf_engine;
@@ -32,6 +33,11 @@ pub use image_engine::{
     stitch_images, wrap_subtitle_cues, ColorSwatch, ComparisonOptions, DataUrlExport,
     DuplicateGroup, FilterPreviewThumb, ImagePreview, PixelDiffResult, ResponsiveSetResult,
     SpriteSheetResult, SubtitleCue,
+};
+pub use image_meta::{
+    export_image_meta_csv, import_image_meta_csv, read_image_meta, read_image_meta_batch,
+    strip_image_gps_batch, strip_image_meta_batch, write_image_meta_batch, BatchMetaWriteResult,
+    DigitalSourceType, ImageMetaInfo, ImageMetaPatch,
 };
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{

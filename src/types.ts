@@ -339,6 +339,71 @@ export interface PdfDiffResult {
   outputBytes: number;
 }
 
+export type DigitalSourceType =
+  | "unspecified"
+  | "digital_capture"
+  | "trained_algorithmic_media"
+  | "composite_with_trained_algorithmic_media"
+  | "algorithmic_media"
+  | "digital_art";
+
+export interface ImageMetaInfo {
+  path: string;
+  fileName: string;
+  format: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  hasExif: boolean;
+  hasGps: boolean;
+  hasXmp: boolean;
+  title: string | null;
+  description: string | null;
+  creator: string | null;
+  copyright: string | null;
+  credit: string | null;
+  keywords: string[];
+  rating: number | null;
+  software: string | null;
+  dateCreated: string | null;
+  city: string | null;
+  country: string | null;
+  webStatement: string | null;
+  digitalSourceType: DigitalSourceType;
+  aiGenerator: string | null;
+  aiModel: string | null;
+  aiPrompt: string | null;
+  aiSeed: string | null;
+  allowAiTraining: boolean | null;
+}
+
+export interface ImageMetaPatch {
+  title: FieldPatch<string>;
+  description: FieldPatch<string>;
+  creator: FieldPatch<string>;
+  copyright: FieldPatch<string>;
+  credit: FieldPatch<string>;
+  keywords: FieldPatch<string[]>;
+  rating: FieldPatch<number>;
+  software: FieldPatch<string>;
+  dateCreated: FieldPatch<string>;
+  city: FieldPatch<string>;
+  country: FieldPatch<string>;
+  webStatement: FieldPatch<string>;
+  digitalSourceType: FieldPatch<DigitalSourceType>;
+  aiGenerator: FieldPatch<string>;
+  aiModel: FieldPatch<string>;
+  aiPrompt: FieldPatch<string>;
+  aiSeed: FieldPatch<string>;
+  allowAiTraining: FieldPatch<boolean>;
+  stripExifGps: boolean;
+}
+
+export interface BatchMetaWriteResult {
+  updated: number;
+  failed: [string, string][];
+}
+
 export interface PdfLinkHit {
   page: number;
   url: string;

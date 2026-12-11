@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   AudioLines,
+  Camera,
   CheckCircle2,
   ChevronDown,
   Code2,
@@ -150,6 +151,8 @@ interface FileQueueProps {
   onMergeAudio: () => void;
   onBulkAudioTags: () => void;
   onEditAudioTags: (item: QueueItem) => void;
+  onBulkImageMeta: () => void;
+  onEditImageMeta: (item: QueueItem) => void;
   onFindDuplicates: () => void;
   onOpenPipeline: () => void;
 }
@@ -243,6 +246,8 @@ export function FileQueue({
   onMergeAudio,
   onBulkAudioTags,
   onEditAudioTags,
+  onBulkImageMeta,
+  onEditImageMeta,
   onFindDuplicates,
   onOpenPipeline,
 }: FileQueueProps) {
@@ -437,6 +442,9 @@ export function FileQueue({
                   <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
                   <MenuRow icon={<Wrench className="h-3.5 w-3.5 text-indigo-500" />} label="Run Multi-Step Pipeline..." onClick={() => { setBatchMenuOpen(false); onOpenPipeline(); }} />
                   <MenuRow icon={<Film className="h-3.5 w-3.5 text-sky-500" />} label="Create Intro / Outro Title Card" onClick={() => { setBatchMenuOpen(false); onCreateTitleCard(); }} />
+                  {rawImageCount >= 1 && (
+                    <MenuRow icon={<Camera className="h-3.5 w-3.5 text-emerald-500" />} label={`Photo Metadata & AI Editor (${rawImageCount} photo${rawImageCount === 1 ? "" : "s"})`} onClick={() => { setBatchMenuOpen(false); onBulkImageMeta(); }} />
+                  )}
                   {rawAudioCount >= 1 && (
                     <MenuRow icon={<Music className="h-3.5 w-3.5 text-indigo-500" />} label={`Audio Tag Editor (${rawAudioCount} track${rawAudioCount === 1 ? "" : "s"})`} onClick={() => { setBatchMenuOpen(false); onBulkAudioTags(); }} />
                   )}
@@ -786,6 +794,7 @@ export function FileQueue({
 
                           {item.mediaKind === "image" && (
                             <>
+                              <MenuRow icon={<Camera className="h-3.5 w-3.5 text-emerald-500" />} label="Edit Photo Metadata & AI Tags" onClick={() => { setOpenRowMenuId(null); onEditImageMeta(item); }} />
                               <MenuRow icon={<MonitorSmartphone className="h-3.5 w-3.5 text-teal-500" />} label="Responsive srcset Bundle" onClick={() => { setOpenRowMenuId(null); onResponsiveSetItem(item); }} />
                               <MenuRow icon={<Grid3x3 className="h-3.5 w-3.5 text-amber-500" />} label="Slice Grid (3×1 / 3×3)" onClick={() => { setOpenRowMenuId(null); onSliceImage(item); }} />
                               <MenuRow icon={<Package className="h-3.5 w-3.5 text-violet-500" />} label="Favicon & App Icon Pack" onClick={() => { setOpenRowMenuId(null); onGenerateIconPack(item); }} />

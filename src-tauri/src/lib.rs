@@ -288,6 +288,12 @@ pub fn run() {
             commands::import_audio_tags_csv,
             commands::create_title_card_video,
             commands::extract_pdf_links,
+            commands::read_image_meta_batch,
+            commands::write_image_meta_batch,
+            commands::strip_image_gps_batch,
+            commands::strip_image_meta_batch,
+            commands::export_image_meta_csv,
+            commands::import_image_meta_csv,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

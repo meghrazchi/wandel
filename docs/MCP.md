@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/meghrazchi/wandel/main/packaging/in
 
 ---
 
-## Exposed Tools (8 Cohesive, Batch-First Tools)
+## Exposed Tools (9 Cohesive, Batch-First Tools)
 
 | Tool | Read-Only | Purpose |
 | :--- | :---: | :--- |
@@ -59,7 +59,8 @@ curl -fsSL https://raw.githubusercontent.com/meghrazchi/wandel/main/packaging/in
 | `wandel_pdf_ops` | No | Pure-Rust PDF toolkit (`action`: `merge_images`, `concat`, `split`, `compress`, `rotate`, `reorder`, `organize`, `stamp`, `number`, `extract_images`, `scrub_metadata`, `search`, `to_long_image`, `scan_qr`, `diff`, `redact`, and more). |
 | `wandel_image_tools` | No | Dev & creative image utilities (`action`: `icon_pack`, `contact_sheet`, `compare`, `diff`, `srcset`, `slice`, `sprite_sheet`, `palette`, `dedupe`, `qr`, `qr_scan`, `qr_batch`, `qr_sheet`, `data_url`). |
 | `wandel_media_tools` | No | Video & audio utilities (`action`: `merge_videos`, `merge_audio`, `compare_videos`, `pip_video`, `video_grid`, `xfade_videos`, `storyboard`, `extract_frames`, `waveform`, `slideshow`, `audiogram`, `split_segments`, `convert_subtitles`, `script_to_subtitles`). |
-| `wandel_audio_tags` | No | Lossless Kid3-inspired single & bulk audio tag editor powered by `lofty` (`action`: `read`, `write`, `from_filename`, `rename_from_tags`, `extract_cover`, `strip`) with tri-state bulk editing, cover art, auto-numbering, and text case cleanup. |
+| `wandel_audio_tags` | No | Lossless Kid3-inspired single & bulk audio tag editor powered by `lofty` (`action`: `read`, `write`, `from_filename`, `rename_from_tags`, `extract_cover`, `strip`, `export_csv`, `import_csv`) with tri-state bulk editing, cover art, auto-numbering, and text case cleanup. |
+| `wandel_image_meta` | No | Lossless single & bulk image metadata & IPTC AI provenance editor for JPEG, PNG, and WebP (`action`: `read`, `write`, `strip_gps`, `strip_all`, `export_csv`, `import_csv`) with zero pixel re-encoding, XMP/IPTC `DigitalSourceType`, AI generator/model/prompt/seed fields, and PLUS AI training opt-out. |
 | `wandel_pipeline` | No | Multi-step composable pipeline executing dependent stages in one call with `"$prev"` and `"$step.N"` output piping. |
 
 ### Resources & Prompts

@@ -1980,3 +1980,70 @@ pub async fn extract_pdf_links(path: String) -> Result<Vec<wandel_core::PdfLinkH
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn read_image_meta_batch(
+    paths: Vec<String>,
+) -> Result<Vec<wandel_core::ImageMetaInfo>, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || wandel_core::read_image_meta_batch(&inputs))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn write_image_meta_batch(
+    paths: Vec<String>,
+    patch: wandel_core::ImageMetaPatch,
+) -> Result<wandel_core::BatchMetaWriteResult, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::write_image_meta_batch(&inputs, &patch)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn strip_image_gps_batch(
+    paths: Vec<String>,
+) -> Result<wandel_core::BatchMetaWriteResult, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || wandel_core::strip_image_gps_batch(&inputs))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn strip_image_meta_batch(
+    paths: Vec<String>,
+) -> Result<wandel_core::BatchMetaWriteResult, String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    tauri::async_runtime::spawn_blocking(move || wandel_core::strip_image_meta_batch(&inputs))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn export_image_meta_csv(
+    paths: Vec<String>,
+    output_path: String,
+) -> Result<(usize, u64), String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::export_image_meta_csv(&inputs, &out))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn import_image_meta_csv(
+    csv_path: String,
+) -> Result<wandel_core::BatchMetaWriteResult, String> {
+    let csv = PathBuf::from(csv_path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::import_image_meta_csv(&csv))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}

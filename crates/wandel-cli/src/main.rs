@@ -1758,6 +1758,82 @@ enum Commands {
         json: bool,
     },
 
+    /// Losslessly read XMP, EXIF, and IPTC AI provenance metadata from 1 or N images
+    ImageMetaRead {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        /// Output full JSON payload
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Losslessly write/bulk-edit image metadata & IPTC AI provenance tags (zero re-encoding)
+    ImageMetaWrite {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        description: Option<String>,
+        #[arg(long)]
+        creator: Option<String>,
+        #[arg(long)]
+        copyright: Option<String>,
+        #[arg(long)]
+        credit: Option<String>,
+        /// Comma-separated keywords/tags (e.g. "sunset,travel,editorial")
+        #[arg(long)]
+        keywords: Option<String>,
+        /// Star rating 0..=5
+        #[arg(long)]
+        rating: Option<u8>,
+        #[arg(long)]
+        software: Option<String>,
+        #[arg(long)]
+        date_created: Option<String>,
+        #[arg(long)]
+        city: Option<String>,
+        #[arg(long)]
+        country: Option<String>,
+        #[arg(long)]
+        web_statement: Option<String>,
+        /// IPTC DigitalSourceType (unspecified, digital_capture, trained_algorithmic_media, composite_with_trained_algorithmic_media, algorithmic_media, digital_art)
+        #[arg(long)]
+        digital_source: Option<String>,
+        /// AI generator tool (e.g. "Midjourney", "Flux", "Imagen", "DALL-E")
+        #[arg(long)]
+        ai_generator: Option<String>,
+        /// AI model checkpoint/version (e.g. "v6.1", "Flux.1-Dev")
+        #[arg(long)]
+        ai_model: Option<String>,
+        /// AI prompt text stored in XMP
+        #[arg(long)]
+        ai_prompt: Option<String>,
+        /// AI generation seed
+        #[arg(long)]
+        ai_seed: Option<String>,
+        /// PLUS DataMining AI training opt-in/opt-out (true or false)
+        #[arg(long)]
+        allow_ai_training: Option<bool>,
+        /// Losslessly strip camera EXIF/GPS while preserving XMP & AI tags
+        #[arg(long)]
+        strip_gps: bool,
+        /// Losslessly strip ALL EXIF, GPS, and XMP metadata from all target images
+        #[arg(long)]
+        strip_all: bool,
+    },
+
+    /// Export image metadata & AI provenance tags of 1 or N photos to a CSV spreadsheet
+    ImageMetaExport {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+    },
+
+    /// Bulk-import edited image metadata & AI tags from a CSV spreadsheet losslessly
+    ImageMetaImport { csv: PathBuf },
+
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
     Mcp {
         /// Optional sandbox root directory (repeatable; restricts all MCP file access)
@@ -3941,6 +4017,153 @@ fn run() {
             }
             Err(e) => {
                 eprintln!("PDF link extraction failed: {}", e);
+                std::process::exit(1);
+            }
+        },
+        Commands::ImageMetaRead { inputs, json } => {
+            let infos = wandel_core::read_image_meta_batch(&inputs);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&infos).unwrap_or_else(|_| "[]".into())
+                );
+            } else {
+                for m in &infos {
+                    println!(
+                        "{} [{} {}x{}, exif={}, gps={}, xmp={}] title={:?} creator={:?} source={} ai_gen={:?} keywords={:?}",
+                        m.file_name,
+                        m.format,
+                        m.width,
+                        m.height,
+                        m.has_exif,
+                        m.has_gps,
+                        m.has_xmp,
+                        m.title,
+                        m.creator,
+                        m.digital_source_type.as_str(),
+                        m.ai_generator,
+                        m.keywords
+                    );
+                }
+            }
+        }
+        Commands::ImageMetaWrite {
+            inputs,
+            title,
+            description,
+            creator,
+            copyright,
+            credit,
+            keywords,
+            rating,
+            software,
+            date_created,
+            city,
+            country,
+            web_statement,
+            digital_source,
+            ai_generator,
+            ai_model,
+            ai_prompt,
+            ai_seed,
+            allow_ai_training,
+            strip_gps,
+            strip_all,
+        } => {
+            if strip_all {
+                let res = wandel_core::strip_image_meta_batch(&inputs);
+                println!(
+                    "Stripped all metadata from {} image(s) ({} failed)",
+                    res.updated,
+                    res.failed.len()
+                );
+                for (p, err) in &res.failed {
+                    eprintln!("  Failed {}: {}", p, err);
+                }
+                if !res.failed.is_empty() {
+                    std::process::exit(1);
+                }
+            } else {
+                use wandel_core::{DigitalSourceType, FieldPatch, ImageMetaPatch};
+                let kw_patch = match keywords {
+                    None => FieldPatch::Keep,
+                    Some(s) if s.trim().is_empty() => FieldPatch::Clear,
+                    Some(s) => FieldPatch::Set(
+                        s.split(',')
+                            .map(|k| k.trim().to_string())
+                            .filter(|k| !k.is_empty())
+                            .collect(),
+                    ),
+                };
+                let dst_patch = match digital_source {
+                    None => FieldPatch::Keep,
+                    Some(s) => FieldPatch::Set(DigitalSourceType::from_iptc_uri(&s)),
+                };
+                let patch = ImageMetaPatch {
+                    title: title.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    description: description.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    creator: creator.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    copyright: copyright.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    credit: credit.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    keywords: kw_patch,
+                    rating: rating.map_or(FieldPatch::Keep, |r| FieldPatch::Set(r.min(5))),
+                    software: software.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    date_created: date_created.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    city: city.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    country: country.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    web_statement: web_statement.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    digital_source_type: dst_patch,
+                    ai_generator: ai_generator.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    ai_model: ai_model.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    ai_prompt: ai_prompt.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    ai_seed: ai_seed.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    allow_ai_training: allow_ai_training.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    strip_exif_gps: strip_gps,
+                };
+                let res = wandel_core::write_image_meta_batch(&inputs, &patch);
+                println!(
+                    "Updated image metadata on {} file(s) ({} failed)",
+                    res.updated,
+                    res.failed.len()
+                );
+                for (p, err) in &res.failed {
+                    eprintln!("  Failed {}: {}", p, err);
+                }
+                if !res.failed.is_empty() {
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::ImageMetaExport { inputs, output } => {
+            match wandel_core::export_image_meta_csv(&inputs, &output) {
+                Ok((count, bytes)) => println!(
+                    "Exported {} image metadata row(s) -> {} ({:.1} KB)",
+                    count,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Image metadata CSV export failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::ImageMetaImport { csv } => match wandel_core::import_image_meta_csv(&csv) {
+            Ok(res) => {
+                println!(
+                    "Imported CSV metadata into {} image(s) ({} failed)",
+                    res.updated,
+                    res.failed.len()
+                );
+                for (p, err) in &res.failed {
+                    eprintln!("  Failed {}: {}", p, err);
+                }
+                if !res.failed.is_empty() {
+                    std::process::exit(1);
+                }
+            }
+            Err(e) => {
+                eprintln!("Image metadata CSV import failed: {}", e);
                 std::process::exit(1);
             }
         },

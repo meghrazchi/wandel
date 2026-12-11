@@ -6358,3 +6358,118 @@ fn v68_audio_csv_title_card_bloom_tilt_and_pdf_links() {
     assert!(tc_bytes > 1000);
     assert!(tc_mp4.exists());
 }
+
+#[test]
+fn v69_image_meta_single_bulk_ai_tags_csv_and_lossless_strip() {
+    use wandel_core::{
+        export_image_meta_csv, import_image_meta_csv, read_image_meta, read_image_meta_batch,
+        strip_image_meta_batch, write_image_meta_batch, DigitalSourceType, FieldPatch,
+        ImageMetaPatch,
+    };
+
+    let dir = tempdir().unwrap();
+    let img = DynamicImage::ImageRgb8(ImageBuffer::from_fn(48, 36, |x, y| {
+        image::Rgb([(x * 5) as u8, (y * 7) as u8, 140])
+    }));
+
+    let jpg_path = dir.path().join("photo_a.jpg");
+    let png_path = dir.path().join("render_b.png");
+    let webp_path = dir.path().join("art_c.webp");
+    img.save(&jpg_path).unwrap();
+    img.save(&png_path).unwrap();
+    img.save(&webp_path).unwrap();
+
+    // 1. Write unique titles per image first
+    for (p, title) in [
+        (&jpg_path, "Sunset Portrait"),
+        (&png_path, "Cyberpunk Alley"),
+        (&webp_path, "Alpine Sketch"),
+    ] {
+        let patch = ImageMetaPatch {
+            title: FieldPatch::Set(title.into()),
+            ..Default::default()
+        };
+        let res = write_image_meta_batch(std::slice::from_ref(p), &patch);
+        assert_eq!(res.updated, 1);
+        assert!(res.failed.is_empty());
+    }
+
+    // 2. Bulk tri-state update: set IPTC AI provenance + creator + keywords while Keeping unique titles
+    let all = vec![jpg_path.clone(), png_path.clone(), webp_path.clone()];
+    let bulk_patch = ImageMetaPatch {
+        creator: FieldPatch::Set("Wandel Studio".into()),
+        copyright: FieldPatch::Set("Copyright 2026 Wandel".into()),
+        keywords: FieldPatch::Set(vec!["ai".into(), "concept".into(), "editorial".into()]),
+        rating: FieldPatch::Set(5),
+        digital_source_type: FieldPatch::Set(DigitalSourceType::TrainedAlgorithmicMedia),
+        ai_generator: FieldPatch::Set("Flux".into()),
+        ai_model: FieldPatch::Set("Flux.1-Dev".into()),
+        ai_prompt: FieldPatch::Set("cinematic neon rain street, 35mm".into()),
+        ai_seed: FieldPatch::Set("987654321".into()),
+        allow_ai_training: FieldPatch::Set(false),
+        ..Default::default()
+    };
+    let bulk_res = write_image_meta_batch(&all, &bulk_patch);
+    assert_eq!(bulk_res.updated, 3);
+    assert!(bulk_res.failed.is_empty());
+
+    // Verify all 3 containers (JPEG, PNG, WebP) still decode cleanly and preserved unique titles + bulk AI tags
+    let infos = read_image_meta_batch(&all);
+    assert_eq!(infos.len(), 3);
+    assert_eq!(infos[0].title.as_deref(), Some("Sunset Portrait"));
+    assert_eq!(infos[1].title.as_deref(), Some("Cyberpunk Alley"));
+    assert_eq!(infos[2].title.as_deref(), Some("Alpine Sketch"));
+    for info in &infos {
+        assert!(info.has_xmp);
+        assert_eq!(info.creator.as_deref(), Some("Wandel Studio"));
+        assert_eq!(info.copyright.as_deref(), Some("Copyright 2026 Wandel"));
+        assert_eq!(info.keywords, vec!["ai", "concept", "editorial"]);
+        assert_eq!(info.rating, Some(5));
+        assert_eq!(
+            info.digital_source_type,
+            DigitalSourceType::TrainedAlgorithmicMedia
+        );
+        assert_eq!(info.ai_generator.as_deref(), Some("Flux"));
+        assert_eq!(info.ai_model.as_deref(), Some("Flux.1-Dev"));
+        assert_eq!(
+            info.ai_prompt.as_deref(),
+            Some("cinematic neon rain street, 35mm")
+        );
+        assert_eq!(info.ai_seed.as_deref(), Some("987654321"));
+        assert_eq!(info.allow_ai_training, Some(false));
+        assert_eq!(image::image_dimensions(&info.path).unwrap(), (48, 36));
+    }
+
+    // 3. CSV export -> edit -> import round-trip
+    let csv_path = dir.path().join("photo_meta.csv");
+    let (exported, csv_bytes) = export_image_meta_csv(&all, &csv_path).unwrap();
+    assert_eq!(exported, 3);
+    assert!(csv_bytes > 100);
+
+    let csv_text = std::fs::read_to_string(&csv_path).unwrap();
+    let edited = csv_text.replace("Wandel Studio", "Updated Creator");
+    std::fs::write(&csv_path, edited).unwrap();
+
+    let imp = import_image_meta_csv(&csv_path).unwrap();
+    assert_eq!(imp.updated, 3);
+    assert!(imp.failed.is_empty());
+    let after_csv = read_image_meta(&png_path).unwrap();
+    assert_eq!(after_csv.creator.as_deref(), Some("Updated Creator"));
+    assert_eq!(
+        after_csv.digital_source_type,
+        DigitalSourceType::TrainedAlgorithmicMedia
+    );
+
+    // 4. Lossless full metadata strip across JPEG, PNG, and WebP
+    let strip_res = strip_image_meta_batch(&all);
+    assert_eq!(strip_res.updated, 3);
+    assert!(strip_res.failed.is_empty());
+    for p in &all {
+        let stripped = read_image_meta(p).unwrap();
+        assert!(!stripped.has_xmp);
+        assert!(!stripped.has_exif);
+        assert!(stripped.title.is_none());
+        assert_eq!(stripped.digital_source_type, DigitalSourceType::Unspecified);
+        assert_eq!(image::image_dimensions(p).unwrap(), (48, 36));
+    }
+}

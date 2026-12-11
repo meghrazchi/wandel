@@ -785,7 +785,7 @@ pub fn tool_definitions() -> Value {
                             "properties": {
                                 "tool": {
                                     "type": "string",
-                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags"]
+                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags", "wandel_image_meta"]
                                 },
                                 "arguments": { "type": "object" }
                             },
@@ -844,6 +844,53 @@ pub fn tool_definitions() -> Value {
             },
             "annotations": {
                 "title": "Lossless Single & Bulk Audio Tag Editor",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "wandel_image_meta",
+            "description": "Lossless single & bulk image metadata & IPTC AI provenance tag editor (pure-Rust, zero pixel re-encoding) for JPEG, PNG, and WebP. Supports reading XMP/EXIF/GPS/AI tags, tri-state bulk writing (title, description, creator, copyright, credit, keywords, rating, software, dateCreated, city, country, webStatement, digitalSourceType, aiGenerator, aiModel, aiPrompt, aiSeed, allowAiTraining), GPS-only strip, full metadata strip, and CSV export/import.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["read", "write", "strip_gps", "strip_all", "export_csv", "import_csv"]
+                    },
+                    "input": { "type": "string", "description": "Single image file path (or CSV path for action='import_csv')." },
+                    "inputs": { "type": "array", "items": { "type": "string" }, "description": "Ordered image file paths for bulk reading, writing, stripping, or CSV export." },
+                    "output": { "type": "string", "description": "Output CSV file path for action='export_csv'." },
+                    "title": { "type": ["string", "null"] },
+                    "description": { "type": ["string", "null"] },
+                    "creator": { "type": ["string", "null"] },
+                    "copyright": { "type": ["string", "null"] },
+                    "credit": { "type": ["string", "null"] },
+                    "keywords": { "type": ["array", "null"], "items": { "type": "string" } },
+                    "rating": { "type": ["integer", "null"], "minimum": 0, "maximum": 5 },
+                    "software": { "type": ["string", "null"] },
+                    "dateCreated": { "type": ["string", "null"] },
+                    "city": { "type": ["string", "null"] },
+                    "country": { "type": ["string", "null"] },
+                    "webStatement": { "type": ["string", "null"] },
+                    "digitalSourceType": {
+                        "type": ["string", "null"],
+                        "enum": ["unspecified", "digital_capture", "trained_algorithmic_media", "composite_with_trained_algorithmic_media", "algorithmic_media", "digital_art", null]
+                    },
+                    "aiGenerator": { "type": ["string", "null"] },
+                    "aiModel": { "type": ["string", "null"] },
+                    "aiPrompt": { "type": ["string", "null"] },
+                    "aiSeed": { "type": ["string", "null"] },
+                    "allowAiTraining": { "type": ["boolean", "null"] },
+                    "stripExifGps": { "type": "boolean", "default": false }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Lossless Image Metadata & AI Provenance Editor",
                 "readOnlyHint": false,
                 "destructiveHint": false,
                 "idempotentHint": false,

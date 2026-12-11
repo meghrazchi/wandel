@@ -176,6 +176,7 @@ fn execute_single_tool(
         "wandel_image_tools" => tool_image_tools(ctx, args),
         "wandel_media_tools" => tool_media_tools(ctx, args),
         "wandel_audio_tags" => tool_audio_tags(ctx, args),
+        "wandel_image_meta" => tool_image_meta(ctx, args),
         other => ToolCallOutcome::err(format!("Unknown Wandel MCP tool: '{}'", other)),
     }
 }
@@ -3148,6 +3149,145 @@ fn tool_audio_tags(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             Err(e) => ToolCallOutcome::err(e.to_string()),
         },
         other => ToolCallOutcome::err(format!("Unknown audio tags action '{}'", other)),
+    }
+}
+
+fn tool_image_meta(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
+    use wandel_core::{DigitalSourceType, FieldPatch, ImageMetaPatch};
+
+    let Some(action) = str_arg(args, "action") else {
+        return ToolCallOutcome::err("'action' is required for wandel_image_meta");
+    };
+
+    let mut paths: Vec<PathBuf> = args
+        .get("inputs")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(PathBuf::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(inp) = str_arg(args, "input") {
+        if paths.is_empty() {
+            paths.push(PathBuf::from(inp));
+        }
+    }
+    if paths.is_empty() {
+        return ToolCallOutcome::err("Provide 'input' or 'inputs' image file path(s)");
+    }
+    if let Err(e) = ctx.validate_paths(&paths) {
+        return ToolCallOutcome::err(e);
+    }
+
+    match action {
+        "read" => {
+            let infos = wandel_core::read_image_meta_batch(&paths);
+            ToolCallOutcome::ok(json!({ "count": infos.len(), "files": infos }))
+        }
+        "write" => {
+            let str_patch = |key: &str| -> FieldPatch<String> {
+                match args.get(key) {
+                    None => FieldPatch::Keep,
+                    Some(Value::Null) => FieldPatch::Clear,
+                    Some(Value::String(s)) if s.is_empty() => FieldPatch::Clear,
+                    Some(Value::String(s)) => FieldPatch::Set(s.clone()),
+                    _ => FieldPatch::Keep,
+                }
+            };
+            let keywords = match args.get("keywords") {
+                None => FieldPatch::Keep,
+                Some(Value::Null) => FieldPatch::Clear,
+                Some(Value::Array(arr)) => {
+                    let list: Vec<String> = arr
+                        .iter()
+                        .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if list.is_empty() {
+                        FieldPatch::Clear
+                    } else {
+                        FieldPatch::Set(list)
+                    }
+                }
+                _ => FieldPatch::Keep,
+            };
+            let rating = match args.get("rating") {
+                None => FieldPatch::Keep,
+                Some(Value::Null) => FieldPatch::Clear,
+                Some(v) => v
+                    .as_u64()
+                    .map(|n| FieldPatch::Set((n as u8).min(5)))
+                    .unwrap_or(FieldPatch::Keep),
+            };
+            let digital_source_type = match args.get("digitalSourceType") {
+                None => FieldPatch::Keep,
+                Some(Value::Null) => FieldPatch::Clear,
+                Some(Value::String(s)) => FieldPatch::Set(DigitalSourceType::from_iptc_uri(s)),
+                _ => FieldPatch::Keep,
+            };
+            let allow_ai_training = match args.get("allowAiTraining") {
+                None => FieldPatch::Keep,
+                Some(Value::Null) => FieldPatch::Clear,
+                Some(Value::Bool(b)) => FieldPatch::Set(*b),
+                _ => FieldPatch::Keep,
+            };
+            let strip_exif_gps = args
+                .get("stripExifGps")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+
+            let patch = ImageMetaPatch {
+                title: str_patch("title"),
+                description: str_patch("description"),
+                creator: str_patch("creator"),
+                copyright: str_patch("copyright"),
+                credit: str_patch("credit"),
+                keywords,
+                rating,
+                software: str_patch("software"),
+                date_created: str_patch("dateCreated"),
+                city: str_patch("city"),
+                country: str_patch("country"),
+                web_statement: str_patch("webStatement"),
+                digital_source_type,
+                ai_generator: str_patch("aiGenerator"),
+                ai_model: str_patch("aiModel"),
+                ai_prompt: str_patch("aiPrompt"),
+                ai_seed: str_patch("aiSeed"),
+                allow_ai_training,
+                strip_exif_gps,
+            };
+            let res = wandel_core::write_image_meta_batch(&paths, &patch);
+            ToolCallOutcome::ok(json!(res))
+        }
+        "strip_gps" => {
+            let res = wandel_core::strip_image_gps_batch(&paths);
+            ToolCallOutcome::ok(json!(res))
+        }
+        "strip_all" => {
+            let res = wandel_core::strip_image_meta_batch(&paths);
+            ToolCallOutcome::ok(json!(res))
+        }
+        "export_csv" => {
+            let Some(out_str) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' CSV path is required for export_csv");
+            };
+            if let Err(e) = ctx.validate_path(Path::new(out_str)) {
+                return ToolCallOutcome::err(e);
+            }
+            match wandel_core::export_image_meta_csv(&paths, Path::new(out_str)) {
+                Ok((count, bytes)) => ToolCallOutcome::ok(
+                    json!({ "output": out_str, "count": count, "bytes": bytes }),
+                ),
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        "import_csv" => match wandel_core::import_image_meta_csv(&paths[0]) {
+            Ok(res) => ToolCallOutcome::ok(json!(res)),
+            Err(e) => ToolCallOutcome::err(e.to_string()),
+        },
+        other => ToolCallOutcome::err(format!("Unknown image meta action '{}'", other)),
     }
 }
 
