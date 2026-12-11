@@ -284,6 +284,10 @@ pub fn run() {
             commands::apply_rename_from_tags,
             commands::extract_audio_cover,
             commands::strip_audio_tags_batch,
+            commands::export_audio_tags_csv,
+            commands::import_audio_tags_csv,
+            commands::create_title_card_video,
+            commands::extract_pdf_links,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

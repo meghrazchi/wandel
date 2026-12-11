@@ -993,3 +993,151 @@ pub fn apply_rename_from_tags(paths: &[PathBuf], pattern: &str) -> Result<Vec<(P
     }
     Ok(renamed)
 }
+
+fn csv_escape_field(val: &str) -> String {
+    if val.contains(',') || val.contains('"') || val.contains('\n') || val.contains('\r') {
+        format!("\"{}\"", val.replace('"', "\"\""))
+    } else {
+        val.to_string()
+    }
+}
+
+fn parse_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    cur.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                cur.push(c);
+            }
+        } else if c == '"' {
+            in_quotes = true;
+        } else if c == ',' {
+            fields.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(c);
+        }
+    }
+    fields.push(cur);
+    fields
+}
+
+/// Exports metadata tags of 1 or N audio files to an RFC-4180 CSV spreadsheet for bulk editing
+/// in Excel, Numbers, or Google Sheets.
+pub fn export_audio_tags_csv(paths: &[PathBuf], output_csv: &Path) -> Result<(usize, u64)> {
+    let infos = read_audio_tags_batch(paths);
+    let mut out = String::from(
+        "path,file_name,title,artist,album,album_artist,year,track_number,track_total,disc_number,disc_total,genre,composer,bpm,comment\n",
+    );
+    for info in &infos {
+        let row = [
+            info.path.as_str(),
+            info.file_name.as_str(),
+            info.title.as_deref().unwrap_or(""),
+            info.artist.as_deref().unwrap_or(""),
+            info.album.as_deref().unwrap_or(""),
+            info.album_artist.as_deref().unwrap_or(""),
+            &info.year.map(|v| v.to_string()).unwrap_or_default(),
+            &info.track_number.map(|v| v.to_string()).unwrap_or_default(),
+            &info.track_total.map(|v| v.to_string()).unwrap_or_default(),
+            &info.disc_number.map(|v| v.to_string()).unwrap_or_default(),
+            &info.disc_total.map(|v| v.to_string()).unwrap_or_default(),
+            info.genre.as_deref().unwrap_or(""),
+            info.composer.as_deref().unwrap_or(""),
+            &info.bpm.map(|v| v.to_string()).unwrap_or_default(),
+            info.comment.as_deref().unwrap_or(""),
+        ];
+        let escaped: Vec<String> = row.iter().map(|f| csv_escape_field(f)).collect();
+        out.push_str(&escaped.join(","));
+        out.push('\n');
+    }
+    if let Some(parent) = output_csv.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(output_csv, out.as_bytes())?;
+    Ok((infos.len(), out.len() as u64))
+}
+
+/// Imports an edited CSV spreadsheet (matching `export_audio_tags_csv` headers) and losslessly
+/// updates all listed audio files in parallel via `rayon` + `lofty`.
+pub fn import_audio_tags_csv(csv_path: &Path) -> Result<BatchTagWriteResult> {
+    let raw = std::fs::read_to_string(csv_path)?;
+    let mut lines = raw.lines().filter(|l| !l.trim().is_empty());
+    let Some(header_line) = lines.next() else {
+        return Ok(BatchTagWriteResult {
+            updated: 0,
+            failed: Vec::new(),
+        });
+    };
+    let headers: Vec<String> = parse_csv_line(header_line)
+        .into_iter()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .collect();
+    let col = |name: &str| headers.iter().position(|h| h == name);
+    let Some(path_idx) = col("path") else {
+        return Err(WandelError::FfmpegFailed(
+            "CSV must include a 'path' column".into(),
+        ));
+    };
+
+    let rows: Vec<Vec<String>> = lines.map(parse_csv_line).collect();
+    let results: Vec<(String, Result<()>)> = rows
+        .into_par_iter()
+        .filter_map(|cols| {
+            let p_str = cols.get(path_idx)?.trim().to_string();
+            if p_str.is_empty() {
+                return None;
+            }
+            let get_str = |name: &str| -> FieldPatch<String> {
+                col(name)
+                    .and_then(|i| cols.get(i))
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .map_or(FieldPatch::Keep, |s| FieldPatch::Set(s.to_string()))
+            };
+            let get_u32 = |name: &str| -> FieldPatch<u32> {
+                col(name)
+                    .and_then(|i| cols.get(i))
+                    .and_then(|s| s.trim().parse::<u32>().ok())
+                    .map_or(FieldPatch::Keep, FieldPatch::Set)
+            };
+            let patch = AudioTagPatch {
+                title: get_str("title"),
+                artist: get_str("artist"),
+                album: get_str("album"),
+                album_artist: get_str("album_artist"),
+                year: get_u32("year"),
+                track_number: get_u32("track_number"),
+                track_total: get_u32("track_total"),
+                disc_number: get_u32("disc_number"),
+                disc_total: get_u32("disc_total"),
+                genre: get_str("genre"),
+                composer: get_str("composer"),
+                bpm: get_u32("bpm"),
+                comment: get_str("comment"),
+                ..Default::default()
+            };
+            let res = apply_patch_to_single_file(Path::new(&p_str), &patch, None, None);
+            Some((p_str, res))
+        })
+        .collect();
+
+    let mut updated = 0usize;
+    let mut failed = Vec::new();
+    for (p, r) in results {
+        match r {
+            Ok(()) => updated += 1,
+            Err(e) => failed.push((p, e.to_string())),
+        }
+    }
+    Ok(BatchTagWriteResult { updated, failed })
+}

@@ -4676,6 +4676,86 @@ pub fn redact_pdf_boxes(
     Ok((target_pages.len(), out_bytes))
 }
 
+/// Extracts all clickable `/Annots` `/URI` hyperlinks and plain-text `http(s)://` / `mailto:` URLs
+/// from every page of a PDF completely offline (deduplicated per page).
+pub fn extract_pdf_links(input: &Path) -> Result<Vec<crate::settings::PdfLinkHit>> {
+    let doc = lopdf::Document::load(input)
+        .map_err(|e| WandelError::ImageDecode(format!("Failed to load PDF: {}", e)))?;
+    let pages = doc.get_pages();
+    let mut hits = Vec::new();
+    let mut seen: std::collections::HashSet<(usize, String)> = std::collections::HashSet::new();
+
+    for (&page_num, &page_id) in &pages {
+        let p = page_num as usize;
+        // 1. Inspect clickable /Annots -> /A -> /URI links
+        if let Ok(page_dict) = doc.get_dictionary(page_id) {
+            if let Ok(annots_obj) = page_dict.get(b"Annots") {
+                let resolved_annots = match annots_obj {
+                    lopdf::Object::Reference(r) => doc.get_object(*r).ok(),
+                    other => Some(other),
+                };
+                if let Some(lopdf::Object::Array(arr)) = resolved_annots {
+                    for item in arr {
+                        let annot_dict = match item {
+                            lopdf::Object::Reference(r) => doc.get_dictionary(*r).ok(),
+                            lopdf::Object::Dictionary(d) => Some(d),
+                            _ => None,
+                        };
+                        if let Some(ad) = annot_dict {
+                            if let Ok(action_obj) = ad.get(b"A") {
+                                let action_dict = match action_obj {
+                                    lopdf::Object::Reference(r) => doc.get_dictionary(*r).ok(),
+                                    lopdf::Object::Dictionary(d) => Some(d),
+                                    _ => None,
+                                };
+                                if let Some(act) = action_dict {
+                                    if let Ok(lopdf::Object::String(bytes, _)) = act.get(b"URI") {
+                                        let url = String::from_utf8_lossy(bytes).trim().to_string();
+                                        if !url.is_empty() && seen.insert((p, url.clone())) {
+                                            hits.push(crate::settings::PdfLinkHit {
+                                                page: p,
+                                                url,
+                                                source: "annotation".into(),
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Scan extracted page text for plain-text URLs
+        if let Ok(text) = doc.extract_text(&[page_num]) {
+            for token in text.split_whitespace() {
+                let cleaned = token.trim_matches(|c: char| {
+                    matches!(
+                        c,
+                        '(' | ')' | '[' | ']' | '<' | '>' | '"' | '\'' | ',' | ';' | '.'
+                    )
+                });
+                if cleaned.starts_with("https://")
+                    || cleaned.starts_with("http://")
+                    || cleaned.starts_with("mailto:")
+                {
+                    let url = cleaned.to_string();
+                    if seen.insert((p, url.clone())) {
+                        hits.push(crate::settings::PdfLinkHit {
+                            page: p,
+                            url,
+                            source: "text".into(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(hits)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

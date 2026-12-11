@@ -715,6 +715,14 @@ enum Commands {
         #[arg(long, default_value_t = 5.0)]
         lower_third_dur: f32,
 
+        /// Cinematic highlight bloom glow strength for images (0.0..=1.0)
+        #[arg(long, default_value_t = 0.0)]
+        bloom: f32,
+
+        /// Horizontal 3D perspective tilt for images (-1.0 left to +1.0 right)
+        #[arg(long, allow_hyphen_values = true, default_value_t = 0.0)]
+        perspective_tilt: f32,
+
         /// Broadcast voice noise gate for audio (agate)
         #[arg(long)]
         audio_gate: bool,
@@ -1711,6 +1719,43 @@ enum Commands {
         /// Preview renames without renaming files on disk
         #[arg(long)]
         dry_run: bool,
+    },
+
+    /// Export audio metadata tags of 1 or N files to a CSV spreadsheet
+    AudioTagsExport {
+        #[arg(required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+    },
+
+    /// Bulk-import edited audio tags from a CSV spreadsheet losslessly
+    AudioTagsImport { csv: PathBuf },
+
+    /// Generate a fade-in/fade-out Intro or Outro Title Card MP4 with silent stereo AAC audio
+    VideoTitleCard {
+        title: String,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        #[arg(long)]
+        subtitle: Option<String>,
+        #[arg(long, default_value = "#0f172a")]
+        bg: String,
+        #[arg(long, default_value = "#6366f1")]
+        accent: String,
+        #[arg(long, default_value_t = 3.5)]
+        duration: f32,
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        #[arg(long, default_value_t = 720)]
+        height: u32,
+    },
+
+    /// Extract all clickable hyperlinks and plain-text URLs from a PDF offline
+    PdfLinks {
+        input: PathBuf,
+        #[arg(long)]
+        json: bool,
     },
 
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
@@ -3810,6 +3855,95 @@ fn run() {
                 }
             }
         }
+        Commands::AudioTagsExport { inputs, output } => {
+            match wandel_core::export_audio_tags_csv(&inputs, &output) {
+                Ok((count, bytes)) => println!(
+                    "Exported {} audio track tag(s) -> {} ({:.1} KB)",
+                    count,
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Audio tags CSV export failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::AudioTagsImport { csv } => match wandel_core::import_audio_tags_csv(&csv) {
+            Ok(res) => {
+                println!(
+                    "Imported CSV tags into {} track(s) ({} failed)",
+                    res.updated,
+                    res.failed.len()
+                );
+                for (p, err) in &res.failed {
+                    eprintln!("  Failed {}: {}", p, err);
+                }
+                if !res.failed.is_empty() {
+                    std::process::exit(1);
+                }
+            }
+            Err(e) => {
+                eprintln!("Audio tags CSV import failed: {}", e);
+                std::process::exit(1);
+            }
+        },
+        Commands::VideoTitleCard {
+            title,
+            output,
+            subtitle,
+            bg,
+            accent,
+            duration,
+            width,
+            height,
+        } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            match wandel_core::create_title_card_video(
+                &title,
+                subtitle.as_deref(),
+                &bg,
+                &accent,
+                duration,
+                width,
+                height,
+                &output,
+                ff,
+            ) {
+                Ok(bytes) => println!(
+                    "Created title card MP4 -> {} ({:.1} KB)",
+                    output.display(),
+                    bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Title card video failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfLinks { input, json } => match wandel_core::extract_pdf_links(&input) {
+            Ok(hits) if json => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&hits).unwrap_or_else(|_| "[]".into())
+                );
+            }
+            Ok(hits) if hits.is_empty() => {
+                println!("No links or URLs found in {}", input.display());
+            }
+            Ok(hits) => {
+                for h in &hits {
+                    println!("[Page {}] ({}) {}", h.page, h.source, h.url);
+                }
+            }
+            Err(e) => {
+                eprintln!("PDF link extraction failed: {}", e);
+                std::process::exit(1);
+            }
+        },
         Commands::Mcp {
             allowed_dirs,
             http,
@@ -4027,6 +4161,8 @@ fn run() {
             lower_third_accent,
             lower_third_start,
             lower_third_dur,
+            bloom,
+            perspective_tilt,
             audio_gate,
             video_negate,
             video_edges,
@@ -4184,6 +4320,8 @@ fn run() {
             }
             settings.image.lens_distortion = lens_distortion.clamp(-1.0, 1.0);
             settings.image.reflection_percent = reflection.min(50);
+            settings.image.bloom_strength = bloom.clamp(0.0, 1.0);
+            settings.image.perspective_tilt = perspective_tilt.clamp(-1.0, 1.0);
             settings.image.pad_blur = pad_blur;
             settings.video.audio_wave_hex = audio_wave.filter(|s| !s.trim().is_empty());
             if let Some(lt_title) = lower_third.filter(|s| !s.trim().is_empty()) {

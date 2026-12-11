@@ -191,6 +191,14 @@ pub struct PdfDiffResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PdfLinkHit {
+    pub page: usize,
+    pub url: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QrOverlaySettings {
     pub content: String,
     #[serde(default)]
@@ -849,6 +857,12 @@ pub struct ImageSettings {
     /// Glossy floor mirror reflection height as percent of image height (0..=50)
     #[serde(default)]
     pub reflection_percent: u8,
+    /// Cinematic highlight bloom glow blend strength (0.0..=1.0)
+    #[serde(default)]
+    pub bloom_strength: f32,
+    /// Horizontal 3D perspective trapezoid tilt (-1.0 left to +1.0 right)
+    #[serde(default)]
+    pub perspective_tilt: f32,
     /// Fill color for transparent pixels when encoding to JPG/BMP (default "#ffffff")
     #[serde(default = "default_bg_hex")]
     pub background_hex: Option<String>,
@@ -979,6 +993,8 @@ impl Default for ImageSettings {
             qr_overlay: None,
             lens_distortion: 0.0,
             reflection_percent: 0,
+            bloom_strength: 0.0,
+            perspective_tilt: 0.0,
             background_hex: default_bg_hex(),
             watermark: None,
             text_watermark: None,

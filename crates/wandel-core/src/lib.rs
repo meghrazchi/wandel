@@ -12,11 +12,11 @@ pub mod settings;
 pub mod video_engine;
 
 pub use audio_tags::{
-    apply_rename_from_tags, apply_tags_from_filenames, extract_audio_cover,
-    preview_rename_from_tags, preview_tags_from_filenames, read_audio_tags, read_audio_tags_batch,
-    strip_audio_tags_batch, write_audio_tags_batch, AudioTagInfo, AudioTagPatch, AutoNumberOptions,
-    BatchTagWriteResult, CoverPatch, FieldPatch, RenameFromTagsPreview, TagFromFilenamePreview,
-    TagTextTransform,
+    apply_rename_from_tags, apply_tags_from_filenames, export_audio_tags_csv, extract_audio_cover,
+    import_audio_tags_csv, preview_rename_from_tags, preview_tags_from_filenames, read_audio_tags,
+    read_audio_tags_batch, strip_audio_tags_batch, write_audio_tags_batch, AudioTagInfo,
+    AudioTagPatch, AutoNumberOptions, BatchTagWriteResult, CoverPatch, FieldPatch,
+    RenameFromTagsPreview, TagFromFilenamePreview, TagTextTransform,
 };
 pub use error::{Result, WandelError};
 pub use formats::{AudioFormat, FileMetadata, ImageFormat, MediaKind, VideoFormat, VideoTarget};
@@ -27,10 +27,11 @@ pub use image_engine::{
     generate_icon_pack, generate_image_preview, generate_lqip, generate_qr_batch,
     generate_qr_sheet_pdf, generate_qr_svg, generate_responsive_set, generate_social_kit,
     generate_srt_from_text, generate_styled_qr_svg, parse_subtitle_file, render_lower_third_png,
-    render_subtitle_cue_png, render_text_watermark_png, render_video_caption_png, save_qr_code,
-    save_styled_qr, save_subtitle_file, split_image_grid, stitch_images, wrap_subtitle_cues,
-    ColorSwatch, ComparisonOptions, DataUrlExport, DuplicateGroup, FilterPreviewThumb,
-    ImagePreview, PixelDiffResult, ResponsiveSetResult, SpriteSheetResult, SubtitleCue,
+    render_subtitle_cue_png, render_text_watermark_png, render_title_card_png,
+    render_video_caption_png, save_qr_code, save_styled_qr, save_subtitle_file, split_image_grid,
+    stitch_images, wrap_subtitle_cues, ColorSwatch, ComparisonOptions, DataUrlExport,
+    DuplicateGroup, FilterPreviewThumb, ImagePreview, PixelDiffResult, ResponsiveSetResult,
+    SpriteSheetResult, SubtitleCue,
 };
 pub use inspect::{inspect_detailed_metadata, inspect_paths, DetailedMetadata, MetadataEntry};
 pub use pdf_engine::{
@@ -38,26 +39,27 @@ pub use pdf_engine::{
     convert_pdf_dark_mode, convert_pdf_four_up, convert_pdf_grayscale, convert_pdf_to_images,
     convert_pdf_to_long_image, convert_pdf_two_up, create_booklet_pdf, crop_pdf_box,
     crop_pdf_margins, duplicate_pdf_pages, export_pdf_markdown_file, export_pdf_text_file,
-    extract_pdf_images, extract_pdf_text, insert_blank_pdf_pages, inspect_pdf, interleave_pdfs,
-    merge_images_to_pdf, merge_pdfs, normalize_pdf_pages, number_pdf_pages, organize_pdf_pages,
-    redact_pdf_boxes, remove_blank_pdf_pages, render_pdf_thumbnails, reorder_pdf_pages,
-    rotate_pdf_pages, scan_pdf_qr_codes, scrub_pdf_metadata, search_pdf_text, set_pdf_metadata,
-    split_pdf, split_pdf_chunks, split_pdf_odd_even, stamp_pdf_header_footer, stamp_pdf_image,
-    stamp_pdf_qr, stamp_pdf_text, strip_pdf_annotations, tile_pdf_poster, PdfPagePlan,
-    PdfPageThumb, PdfSearchMatch,
+    extract_pdf_images, extract_pdf_links, extract_pdf_text, insert_blank_pdf_pages, inspect_pdf,
+    interleave_pdfs, merge_images_to_pdf, merge_pdfs, normalize_pdf_pages, number_pdf_pages,
+    organize_pdf_pages, redact_pdf_boxes, remove_blank_pdf_pages, render_pdf_thumbnails,
+    reorder_pdf_pages, rotate_pdf_pages, scan_pdf_qr_codes, scrub_pdf_metadata, search_pdf_text,
+    set_pdf_metadata, split_pdf, split_pdf_chunks, split_pdf_odd_even, stamp_pdf_header_footer,
+    stamp_pdf_image, stamp_pdf_qr, stamp_pdf_text, strip_pdf_annotations, tile_pdf_poster,
+    PdfPagePlan, PdfPageThumb, PdfSearchMatch,
 };
 pub use scheduler::{bundle_files_to_zip, run_batch, JobItem, ProgressEvent};
 pub use settings::{
     AspectCrop, AudioEqPreset, ChannelSwapMode, ContactSheetOptions, ConversionSettings, DecodedQr,
     FrameGradient, FrameStyle, ImageFilterPreset, ImageSettings, LowerThirdSettings,
-    NormalizedCrop, OutputSettings, PdfDiffPage, PdfDiffResult, PdfPageFit, PdfQrHit, PdfSettings,
-    Preset, QrErrorCorrection, QrEyeStyle, QrModuleStyle, QrOptions, QrOverlaySettings, ResizeMode,
-    SubtitlePosition, SubtitleStyle, TextWatermarkSettings, VideoAspectReframe, VideoColorFilter,
-    VideoPlaybackMode, VideoSettings, WatermarkPosition, WatermarkSettings,
+    NormalizedCrop, OutputSettings, PdfDiffPage, PdfDiffResult, PdfLinkHit, PdfPageFit, PdfQrHit,
+    PdfSettings, Preset, QrErrorCorrection, QrEyeStyle, QrModuleStyle, QrOptions,
+    QrOverlaySettings, ResizeMode, SubtitlePosition, SubtitleStyle, TextWatermarkSettings,
+    VideoAspectReframe, VideoColorFilter, VideoPlaybackMode, VideoSettings, WatermarkPosition,
+    WatermarkSettings,
 };
 pub use video_engine::{
     create_audio_waveform, create_comparison_video, create_crossfade_video, create_pip_video,
-    create_podcast_video, create_slideshow_video, create_video_grid, create_video_storyboard,
-    extract_video_frames, extract_video_poster, merge_audio, merge_videos, probe_hardware,
-    split_media_segments, HardwareCapabilities,
+    create_podcast_video, create_slideshow_video, create_title_card_video, create_video_grid,
+    create_video_storyboard, extract_video_frames, extract_video_poster, merge_audio, merge_videos,
+    probe_hardware, split_media_segments, HardwareCapabilities,
 };

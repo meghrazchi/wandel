@@ -6191,3 +6191,170 @@ fn v66_audio_tags_single_bulk_cover_and_filename_templates() {
     assert!(after_strip.album.is_none());
     assert!(!after_strip.has_cover);
 }
+
+#[test]
+fn v68_audio_csv_title_card_bloom_tilt_and_pdf_links() {
+    use image::Rgb;
+    use std::process::Command;
+    use wandel_core::image_engine::convert_image;
+    use wandel_core::{
+        create_title_card_video, export_audio_tags_csv, extract_pdf_links, import_audio_tags_csv,
+        merge_images_to_pdf, read_audio_tags, stamp_pdf_text, write_audio_tags_batch,
+        AudioTagPatch, FieldPatch, PdfPageFit,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Pure-Rust Cinematic Highlight Bloom brightens pixels near a bright center sun
+    let bloom_src = dir.path().join("bloom_src.png");
+    let sun_buf = ImageBuffer::from_fn(80, 80, |x, y| {
+        if (32..48).contains(&x) && (32..48).contains(&y) {
+            Rgba([255, 255, 255, 255])
+        } else {
+            Rgba([20, 20, 28, 255])
+        }
+    });
+    DynamicImage::ImageRgba8(sun_buf).save(&bloom_src).unwrap();
+    let bloom_out = dir.path().join("bloom_out.png");
+    convert_image(
+        &bloom_src,
+        &bloom_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            bloom_strength: 0.9,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let bloom_img = image::open(&bloom_out).unwrap().to_rgba8();
+    let halo = bloom_img.get_pixel(30, 40).0[0];
+    assert!(
+        halo > 45,
+        "Highlight bloom should add soft glow halo around bright square, got {}",
+        halo
+    );
+
+    // 2. Pure-Rust 3D Perspective Tilt leaves top-right receding corner transparent
+    let card_src = dir.path().join("card.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(100, 80, Rgba([79, 70, 229, 255])))
+        .save(&card_src)
+        .unwrap();
+    let tilt_out = dir.path().join("card_tilt.png");
+    convert_image(
+        &card_src,
+        &tilt_out,
+        &ImageSettings {
+            format: ImageFormat::Png,
+            perspective_tilt: 0.85,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let tilt_img = image::open(&tilt_out).unwrap().to_rgba8();
+    assert_eq!(tilt_img.dimensions(), (100, 80));
+    assert_eq!(
+        tilt_img.get_pixel(98, 2).0[3],
+        0,
+        "Receding top-right corner should be transparent"
+    );
+    assert_eq!(
+        tilt_img.get_pixel(50, 40).0[3],
+        255,
+        "Center of tilted image should remain opaque"
+    );
+
+    // 3. Offline PDF Link & URL Extractor
+    let pg_img = dir.path().join("link_page.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(160, 200, Rgb([250, 250, 250])))
+        .save(&pg_img)
+        .unwrap();
+    let raw_pdf = dir.path().join("raw_links.pdf");
+    merge_images_to_pdf(
+        &[pg_img],
+        &raw_pdf,
+        &ImageSettings::default(),
+        PdfPageFit::A4,
+        None,
+    )
+    .unwrap();
+    let link_pdf = dir.path().join("with_links.pdf");
+    stamp_pdf_text(&raw_pdf, &link_pdf, "Visit https://wandel.app/docs").unwrap();
+    let links = extract_pdf_links(&link_pdf).unwrap();
+    assert!(
+        links
+            .iter()
+            .any(|l| l.page == 1 && l.url == "https://wandel.app/docs"),
+        "Expected extracted URL, got {:?}",
+        links
+    );
+
+    // 4. Audio Tag CSV Export -> Edit -> Import round-trip + Title Card MP4 (when ffmpeg available)
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let mp3 = dir.path().join("song.mp3");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.4",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "128k",
+        ])
+        .arg(&mp3)
+        .status()
+        .unwrap()
+        .success());
+    let init_patch = AudioTagPatch {
+        title: FieldPatch::Set("Original Title".into()),
+        artist: FieldPatch::Set("Original Artist".into()),
+        ..Default::default()
+    };
+    write_audio_tags_batch(std::slice::from_ref(&mp3), &init_patch, None);
+
+    let csv_path = dir.path().join("tags.csv");
+    let (exported_cnt, csv_bytes) =
+        export_audio_tags_csv(std::slice::from_ref(&mp3), &csv_path).unwrap();
+    assert_eq!(exported_cnt, 1);
+    assert!(csv_bytes > 50);
+
+    // Simulate editing the CSV in Excel/Sheets and re-importing
+    let csv_text = std::fs::read_to_string(&csv_path).unwrap();
+    let edited_csv = csv_text
+        .replace("Original Title", "Updated Via CSV")
+        .replace("Original Artist", "CSV Artist");
+    std::fs::write(&csv_path, edited_csv).unwrap();
+
+    let import_res = import_audio_tags_csv(&csv_path).unwrap();
+    assert_eq!(import_res.updated, 1);
+    assert!(import_res.failed.is_empty());
+    let updated_info = read_audio_tags(&mp3).unwrap();
+    assert_eq!(updated_info.title.as_deref(), Some("Updated Via CSV"));
+    assert_eq!(updated_info.artist.as_deref(), Some("CSV Artist"));
+
+    // 5. Intro / Outro Title Card MP4
+    let tc_mp4 = dir.path().join("intro.mp4");
+    let tc_bytes = create_title_card_video(
+        "Wandel Studio",
+        Some("Offline Media Engine"),
+        "#0f172a",
+        "#6366f1",
+        1.5,
+        320,
+        180,
+        &tc_mp4,
+        &ffmpeg,
+    )
+    .unwrap();
+    assert!(tc_bytes > 1000);
+    assert!(tc_mp4.exists());
+}

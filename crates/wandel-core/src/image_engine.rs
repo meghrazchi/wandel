@@ -875,6 +875,12 @@ pub fn apply_post_decode_pipeline(
     if settings.lens_distortion.abs() > 0.01 {
         processed = apply_lens_distortion(processed, settings.lens_distortion.clamp(-1.0, 1.0));
     }
+    if settings.bloom_strength > 0.01 {
+        processed = apply_highlight_bloom(processed, settings.bloom_strength.clamp(0.0, 1.0));
+    }
+    if settings.perspective_tilt.abs() > 0.01 {
+        processed = apply_perspective_tilt(processed, settings.perspective_tilt.clamp(-1.0, 1.0));
+    }
     if settings.scanlines > 0.01 {
         processed = apply_crt_scanlines(processed, settings.scanlines.clamp(0.0, 1.0));
     }
@@ -3163,6 +3169,130 @@ fn apply_crt_scanlines(img: DynamicImage, strength: f32) -> DynamicImage {
     DynamicImage::ImageRgba8(rgba)
 }
 
+/// Cinematic highlight bloom: extracts bright highlights (`luma > 180`), blurs on a fast
+/// downscaled buffer, and screen-blends them back onto the image in parallel.
+fn apply_highlight_bloom(img: DynamicImage, strength: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let src = img.to_rgba8();
+    let (w, h) = src.dimensions();
+    if w < 4 || h < 4 || strength <= 0.01 {
+        return DynamicImage::ImageRgba8(src);
+    }
+
+    // Extract soft highlight mask
+    let mut hi_raw = vec![0u8; (w as usize) * (h as usize) * 4];
+    hi_raw
+        .par_chunks_mut(4 * 256)
+        .zip(src.as_raw().par_chunks(4 * 256))
+        .for_each(|(dst_chunk, src_chunk)| {
+            for (d, s) in dst_chunk
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(src_chunk.as_chunks::<4>().0)
+            {
+                let luma =
+                    0.299 * f32::from(s[0]) + 0.587 * f32::from(s[1]) + 0.114 * f32::from(s[2]);
+                let weight = ((luma - 165.0) / 90.0).clamp(0.0, 1.0);
+                d[0] = (f32::from(s[0]) * weight).round() as u8;
+                d[1] = (f32::from(s[1]) * weight).round() as u8;
+                d[2] = (f32::from(s[2]) * weight).round() as u8;
+                d[3] = 255;
+            }
+        });
+    let hi_img = DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, hi_raw).unwrap());
+
+    // Fast downscale -> blur -> upscale
+    let max_edge = w.max(h);
+    let glow = if max_edge > 480 {
+        let s = 480.0 / (max_edge as f32);
+        let sw = ((w as f32 * s).round() as u32).max(16);
+        let sh = ((h as f32 * s).round() as u32).max(16);
+        hi_img
+            .resize_exact(sw, sh, image::imageops::FilterType::Triangle)
+            .blur(6.0)
+            .resize_exact(w, h, image::imageops::FilterType::Triangle)
+            .to_rgba8()
+    } else {
+        hi_img.blur(8.0).to_rgba8()
+    };
+
+    let mut out = src.into_raw();
+    let k = strength.clamp(0.0, 1.0) * 0.95;
+    out.par_chunks_mut(4 * 256)
+        .zip(glow.as_raw().par_chunks(4 * 256))
+        .for_each(|(dst_chunk, g_chunk)| {
+            for (d, g) in dst_chunk
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(g_chunk.as_chunks::<4>().0)
+            {
+                for c in 0..3 {
+                    let base = f32::from(d[c]) / 255.0;
+                    let bl = (f32::from(g[c]) / 255.0) * k;
+                    let screened = 1.0 - (1.0 - base) * (1.0 - bl);
+                    d[c] = (screened * 255.0).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out).unwrap())
+}
+
+/// Horizontal 3D trapezoid perspective tilt (`tilt` in `-1.0..=1.0`) with bilinear interpolation
+/// and transparent corners for SaaS/product screenshot showcases.
+fn apply_perspective_tilt(img: DynamicImage, tilt: f32) -> DynamicImage {
+    use rayon::prelude::*;
+    let src = img.to_rgba8();
+    let (w, h) = src.dimensions();
+    if w < 4 || h < 4 || tilt.abs() <= 0.01 {
+        return DynamicImage::ImageRgba8(src);
+    }
+    let src_raw = src.as_raw();
+    let stride = (w as usize) * 4;
+    let mut out_raw = vec![0u8; (w as usize) * (h as usize) * 4];
+    let shrink = 0.28 * tilt.abs().clamp(0.0, 1.0);
+    let tilt_right = tilt > 0.0;
+
+    out_raw
+        .par_chunks_mut(stride)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let v = (y as f32) / (h - 1) as f32;
+            for x in 0..w as usize {
+                let u = (x as f32) / (w - 1) as f32;
+                // Side that recedes in 3D gets vertically compressed around vertical center
+                let edge_t = if tilt_right { u } else { 1.0 - u };
+                let half_span = 0.5 * (1.0 - shrink * edge_t);
+                let sy_norm = (v - 0.5) / (half_span * 2.0) + 0.5;
+                let dst = x * 4;
+                if !(0.0..=1.0).contains(&sy_norm) {
+                    row[dst..dst + 4].copy_from_slice(&[0, 0, 0, 0]);
+                    continue;
+                }
+                let sx = u * (w - 1) as f32;
+                let sy = sy_norm * (h - 1) as f32;
+                let x0 = sx.floor() as usize;
+                let y0 = sy.floor() as usize;
+                let x1 = (x0 + 1).min(w as usize - 1);
+                let y1 = (y0 + 1).min(h as usize - 1);
+                let fx = sx - x0 as f32;
+                let fy = sy - y0 as f32;
+                let i00 = y0 * stride + x0 * 4;
+                let i10 = y0 * stride + x1 * 4;
+                let i01 = y1 * stride + x0 * 4;
+                let i11 = y1 * stride + x1 * 4;
+                for c in 0..4 {
+                    let top = src_raw[i00 + c] as f32 * (1.0 - fx) + src_raw[i10 + c] as f32 * fx;
+                    let bot = src_raw[i01 + c] as f32 * (1.0 - fx) + src_raw[i11 + c] as f32 * fx;
+                    row[dst + c] = (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        });
+
+    DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, out_raw).unwrap_or(src))
+}
+
 /// Radial barrel/pincushion lens distortion (`k` in `-1.0..=1.0`, negative de-fishes, positive
 /// applies fisheye bulge) using parallel bilinear sampling.
 fn apply_lens_distortion(img: DynamicImage, k: f32) -> DynamicImage {
@@ -3913,6 +4043,99 @@ pub fn rasterize_svg_to_png(svg_path: &Path, max_edge_px: u32, dest_png: &Path) 
     decoded
         .save_with_format(dest_png, image::ImageFormat::Png)
         .map_err(|e| WandelError::ImageEncode(format!("SVG logo rasterize error: {}", e)))?;
+    Ok(())
+}
+
+/// Renders a full-screen Intro / Outro Title Card slate PNG using pure-Rust SVG + `resvg`.
+pub fn render_title_card_png(
+    title: &str,
+    subtitle: Option<&str>,
+    bg_hex: &str,
+    accent_hex: &str,
+    width: u32,
+    height: u32,
+    dest_png: &Path,
+) -> Result<()> {
+    let w = width.clamp(160, 3840);
+    let h = height.clamp(90, 2160);
+    let clean_hex = |raw: &str, fallback: &str| -> String {
+        let t = raw.trim().trim_start_matches('#');
+        if t.len() == 6 && t.chars().all(|c| c.is_ascii_hexdigit()) {
+            format!("#{t}")
+        } else {
+            fallback.to_string()
+        }
+    };
+    let bg = clean_hex(bg_hex, "#0f172a");
+    let accent = clean_hex(accent_hex, "#6366f1");
+    let esc = |s: &str| {
+        s.trim()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let title_esc = esc(title);
+    let sub_esc = subtitle.map(esc).filter(|s| !s.is_empty());
+    let title_px = ((h as f32) * 0.085).round().clamp(24.0, 112.0);
+    let sub_px = (title_px * 0.44).round().clamp(14.0, 48.0);
+    let cx = (w as f32) * 0.5;
+    let cy = (h as f32) * 0.48;
+    let bar_w = (w as f32 * 0.14).round().clamp(48.0, 240.0);
+    let bar_x = cx - bar_w * 0.5;
+    let bar_y = cy - title_px * 1.15;
+    let sub_elem = if let Some(sub) = sub_esc {
+        let sub_y = cy + title_px * 0.85;
+        format!(
+            r##"<text x="{cx:.1}" y="{sub_y:.1}" text-anchor="middle" font-family="sans-serif" font-weight="500" font-size="{sub_px:.1}" fill="#cbd5e1">{sub}</text>"##
+        )
+    } else {
+        String::new()
+    };
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">
+            <defs>
+                <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="{bg}"/>
+                    <stop offset="100%" stop-color="#020617"/>
+                </linearGradient>
+            </defs>
+            <rect width="{w}" height="{h}" fill="url(#bgGrad)"/>
+            <rect x="{bar_x:.1}" y="{bar_y:.1}" width="{bar_w:.1}" height="6" rx="3" fill="{accent}"/>
+            <text x="{cx:.1}" y="{cy:.1}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="{title_px:.1}" fill="#f8fafc">{title_esc}</text>
+            {sub_elem}
+        </svg>"##
+    );
+
+    let opt = resvg::usvg::Options {
+        fontdb: cached_fontdb(),
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(&svg, &opt)
+        .map_err(|e| WandelError::ImageEncode(format!("Title card SVG error: {}", e)))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
+        .ok_or_else(|| WandelError::ImageEncode("Failed to allocate title card pixmap".into()))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    for (dst, src) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pixmap.data().as_chunks::<4>().0.iter())
+    {
+        dst.copy_from_slice(src);
+        dst[3] = 255;
+    }
+    let img = image::RgbaImage::from_raw(w, h, rgba)
+        .ok_or_else(|| WandelError::ImageEncode("Invalid title card RGBA buffer".into()))?;
+    img.save(dest_png)
+        .map_err(|e| WandelError::ImageEncode(e.to_string()))?;
     Ok(())
 }
 

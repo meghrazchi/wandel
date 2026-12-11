@@ -8,6 +8,7 @@ import {
   Disc3,
   Download,
   FileAudio,
+  FolderPlus,
   ImagePlus,
   Loader2,
   Music,
@@ -16,6 +17,7 @@ import {
   Sparkles,
   Tag,
   Trash2,
+  Upload,
   Wand2,
   X,
 } from "lucide-react";
@@ -274,6 +276,79 @@ export function AudioTagEditorModal({
       await reloadTags(orderedPaths);
     } catch (err) {
       setFeedback(`Save failed: ${String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePickAudioFiles = async () => {
+    const picked = await open({
+      title: "Add Audio Files to Tag Editor",
+      multiple: true,
+      filters: [
+        {
+          name: "Audio Files",
+          extensions: ["mp3", "flac", "m4a", "mp4", "aac", "ogg", "opus", "wav", "aiff", "aif"],
+        },
+      ],
+    });
+    const list = Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
+    if (list.length === 0) return;
+    setOrderedPaths((prev) => {
+      const existing = new Set(prev);
+      const added = list.filter((p) => !existing.has(p));
+      return [...prev, ...added];
+    });
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      list.forEach((p) => next.add(p));
+      return next;
+    });
+  };
+
+  const handleExportCsv = async () => {
+    const targets = activeSelectionPaths.length > 0 ? activeSelectionPaths : orderedPaths;
+    if (targets.length === 0) return;
+    const dest = await save({
+      title: "Export Audio Tags to CSV Spreadsheet",
+      defaultPath: "wandel_audio_tags.csv",
+      filters: [{ name: "CSV Spreadsheet", extensions: ["csv"] }],
+    });
+    if (!dest) return;
+    try {
+      const [count, bytes] = await invoke<[number, number]>("export_audio_tags_csv", {
+        paths: targets,
+        outputPath: dest,
+      });
+      const msg = `Exported ${count} track tag(s) to CSV (${(bytes / 1024).toFixed(1)} KB)`;
+      setFeedback(msg);
+      onStatus?.(msg);
+    } catch (err) {
+      setFeedback(`CSV export failed: ${String(err)}`);
+    }
+  };
+
+  const handleImportCsv = async () => {
+    const picked = await open({
+      title: "Import Edited Audio Tags from CSV",
+      multiple: false,
+      filters: [{ name: "CSV Spreadsheet", extensions: ["csv"] }],
+    });
+    if (typeof picked !== "string") return;
+    setSaving(true);
+    try {
+      const res = await invoke<BatchTagWriteResult>("import_audio_tags_csv", {
+        csvPath: picked,
+      });
+      const msg =
+        res.failed.length === 0
+          ? `Imported CSV tags into ${res.updated} track(s).`
+          : `Imported ${res.updated} track(s), ${res.failed.length} failed.`;
+      setFeedback(msg);
+      onStatus?.(msg);
+      await reloadTags(orderedPaths);
+    } catch (err) {
+      setFeedback(`CSV import failed: ${String(err)}`);
     } finally {
       setSaving(false);
     }
@@ -558,7 +633,26 @@ export function AudioTagEditorModal({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={orderedPaths.length === 0}
+              onClick={() => void handleExportCsv()}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+              title="Export tags to CSV for Excel / Sheets bulk editing"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleImportCsv()}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+              title="Import edited tags from a CSV spreadsheet"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import CSV
+            </button>
             <button
               type="button"
               onClick={() => void reloadTags(orderedPaths)}
@@ -586,6 +680,15 @@ export function AudioTagEditorModal({
                 Tracks ({selectedPaths.size}/{tracks.length})
               </span>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handlePickAudioFiles()}
+                  className="inline-flex items-center gap-1 rounded-md bg-indigo-600/10 px-1.5 py-0.5 font-medium text-indigo-600 hover:bg-indigo-600/20 dark:text-indigo-400 cursor-pointer"
+                  title="Add audio files from disk"
+                >
+                  <FolderPlus className="h-3 w-3" />
+                  Add
+                </button>
                 <button
                   type="button"
                   onClick={() => {

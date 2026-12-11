@@ -3111,3 +3111,110 @@ pub fn create_crossfade_video(
     }
     Ok(size)
 }
+
+/// Generates a polished Intro / Outro Title Card MP4 with smooth fade-in/fade-out and a silent
+/// stereo AAC track (so it merges cleanly with any clip via `create_crossfade_video`).
+#[allow(clippy::too_many_arguments)]
+pub fn create_title_card_video(
+    title: &str,
+    subtitle: Option<&str>,
+    bg_hex: &str,
+    accent_hex: &str,
+    duration_secs: f32,
+    width: u32,
+    height: u32,
+    output: &Path,
+    ffmpeg_path: &Path,
+) -> Result<u64> {
+    if title.trim().is_empty() {
+        return Err(WandelError::FfmpegFailed(
+            "Title card text cannot be empty".into(),
+        ));
+    }
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let w = ((width.clamp(160, 3840)) / 2) * 2;
+    let h = ((height.clamp(90, 2160)) / 2) * 2;
+    let dur = duration_secs.clamp(1.0, 30.0);
+    let fade_d = (dur * 0.22).clamp(0.25, 0.85);
+    let fade_out_start = (dur - fade_d).max(0.1);
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_png = std::env::temp_dir().join(format!(
+        "wandel_title_card_{}_{}.png",
+        std::process::id(),
+        nanos
+    ));
+    struct FileGuard(PathBuf);
+    impl Drop for FileGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let _guard = FileGuard(tmp_png.clone());
+
+    crate::image_engine::render_title_card_png(
+        title, subtitle, bg_hex, accent_hex, w, h, &tmp_png,
+    )?;
+
+    let vf = format!(
+        "fade=t=in:st=0:d={fade_d:.3},fade=t=out:st={fade_out_start:.3}:d={fade_d:.3},format=yuv420p"
+    );
+    let out = Command::new(ffmpeg_path)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-loop",
+            "1",
+            "-framerate",
+            "30",
+            "-i",
+        ])
+        .arg(&tmp_png)
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-t",
+            &format!("{dur:.3}"),
+            "-vf",
+            &vf,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "19",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+        ])
+        .arg(output)
+        .output()?;
+
+    if !out.status.success() {
+        return Err(WandelError::FfmpegFailed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    let size = std::fs::metadata(output)?.len();
+    if size == 0 {
+        return Err(WandelError::FfmpegFailed(
+            "Title card video produced an empty file".into(),
+        ));
+    }
+    Ok(size)
+}

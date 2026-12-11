@@ -93,6 +93,7 @@ interface FileQueueProps {
   onPipVideos: () => void;
   onVideoGrid: () => void;
   onCrossfadeVideos: () => void;
+  onCreateTitleCard: () => void;
   onComparePdfs: () => void;
   onMergePdfs: () => void;
   onInterleavePdfs: () => void;
@@ -128,6 +129,7 @@ interface FileQueueProps {
   onPdfLongImage: (item: QueueItem) => void;
   onScanPdfQr: (item: QueueItem) => void;
   onRedactPdf: (item: QueueItem) => void;
+  onExtractPdfLinks: (item: QueueItem) => void;
   onEditPdfMeta: (item: QueueItem) => void;
   onDeblankPdf: (item: QueueItem) => void;
   onCropPdfMargins: (item: QueueItem) => void;
@@ -184,6 +186,7 @@ export function FileQueue({
   onPipVideos,
   onVideoGrid,
   onCrossfadeVideos,
+  onCreateTitleCard,
   onComparePdfs,
   onMergePdfs,
   onInterleavePdfs,
@@ -219,6 +222,7 @@ export function FileQueue({
   onPdfLongImage,
   onScanPdfQr,
   onRedactPdf,
+  onExtractPdfLinks,
   onEditPdfMeta,
   onDeblankPdf,
   onCropPdfMargins,
@@ -432,6 +436,7 @@ export function FileQueue({
                   )}
                   <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
                   <MenuRow icon={<Wrench className="h-3.5 w-3.5 text-indigo-500" />} label="Run Multi-Step Pipeline..." onClick={() => { setBatchMenuOpen(false); onOpenPipeline(); }} />
+                  <MenuRow icon={<Film className="h-3.5 w-3.5 text-sky-500" />} label="Create Intro / Outro Title Card" onClick={() => { setBatchMenuOpen(false); onCreateTitleCard(); }} />
                   {rawAudioCount >= 1 && (
                     <MenuRow icon={<Music className="h-3.5 w-3.5 text-indigo-500" />} label={`Audio Tag Editor (${rawAudioCount} track${rawAudioCount === 1 ? "" : "s"})`} onClick={() => { setBatchMenuOpen(false); onBulkAudioTags(); }} />
                   )}
@@ -825,6 +830,7 @@ export function FileQueue({
                               <MenuRow icon={<FileText className="h-3.5 w-3.5 text-indigo-500" />} label="Export as Long Image" onClick={() => { setOpenRowMenuId(null); onPdfLongImage(item); }} />
                               <MenuRow icon={<QrCode className="h-3.5 w-3.5 text-emerald-500" />} label="Scan QR Codes (All Pages)" onClick={() => { setOpenRowMenuId(null); onScanPdfQr(item); }} />
                               <MenuRow icon={<ShieldCheck className="h-3.5 w-3.5 text-rose-500" />} label="Redact Region (Irreversible)" onClick={() => { setOpenRowMenuId(null); onRedactPdf(item); }} />
+                              <MenuRow icon={<Search className="h-3.5 w-3.5 text-sky-500" />} label="Extract All Links / URLs" onClick={() => { setOpenRowMenuId(null); onExtractPdfLinks(item); }} />
                               <MenuRow icon={<Info className="h-3.5 w-3.5 text-amber-500" />} label="Edit PDF Metadata" onClick={() => { setOpenRowMenuId(null); onEditPdfMeta(item); }} />
                               <MenuRow icon={<Trash2 className="h-3.5 w-3.5 text-indigo-500" />} label="Remove Blank Pages" onClick={() => { setOpenRowMenuId(null); onDeblankPdf(item); }} />
                               <MenuRow icon={<Minimize2 className="h-3.5 w-3.5 text-indigo-500" />} label="Auto-Crop White Margins" onClick={() => { setOpenRowMenuId(null); onCropPdfMargins(item); }} />

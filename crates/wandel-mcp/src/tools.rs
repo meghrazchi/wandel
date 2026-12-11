@@ -819,6 +819,12 @@ where
     if let Some(rp) = args.get("reflectionPercent").and_then(|v| v.as_u64()) {
         settings.image.reflection_percent = (rp as u8).min(50);
     }
+    if let Some(bs) = args.get("bloomStrength").and_then(|v| v.as_f64()) {
+        settings.image.bloom_strength = (bs as f32).clamp(0.0, 1.0);
+    }
+    if let Some(pt) = args.get("perspectiveTilt").and_then(|v| v.as_f64()) {
+        settings.image.perspective_tilt = (pt as f32).clamp(-1.0, 1.0);
+    }
     if let Some(aw) = args
         .get("audioWaveHex")
         .and_then(|v| v.as_str())
@@ -2180,6 +2186,14 @@ fn tool_pdf_ops(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 })
                 .map_err(|e| e.to_string())
         }
+        "extract_links" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' is required for extract_links");
+            };
+            wandel_core::extract_pdf_links(&input)
+                .map(|hits| json!({ "input": input, "count": hits.len(), "links": hits }))
+                .map_err(|e| e.to_string())
+        }
         other => Err(format!("Unknown PDF action '{}'", other)),
     };
 
@@ -2922,6 +2936,25 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             })
             .map_err(|e| e.to_string())
         }
+        "title_card" => {
+            let Some(title) = str_arg(args, "title") else {
+                return ToolCallOutcome::err("'title' is required for title_card");
+            };
+            let subtitle = str_arg(args, "subtitle");
+            let bg = str_arg(args, "bgHex").unwrap_or("#0f172a");
+            let accent = str_arg(args, "accentHex").unwrap_or("#6366f1");
+            let dur = args
+                .get("durationSecs")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(3.5) as f32;
+            let w = args.get("width").and_then(|v| v.as_u64()).unwrap_or(1280) as u32;
+            let h = args.get("height").and_then(|v| v.as_u64()).unwrap_or(720) as u32;
+            wandel_core::create_title_card_video(
+                title, subtitle, bg, accent, dur, w, h, &output, ffmpeg,
+            )
+            .map(|bytes| json!({ "output": output_str, "bytes": bytes }))
+            .map_err(|e| e.to_string())
+        }
         other => Err(format!("Unknown media action '{}'", other)),
     };
 
@@ -3096,6 +3129,24 @@ fn tool_audio_tags(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             let res = wandel_core::strip_audio_tags_batch(&paths);
             ToolCallOutcome::ok(json!(res))
         }
+        "export_csv" => {
+            let Some(out_str) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' CSV path is required for export_csv");
+            };
+            if let Err(e) = ctx.validate_path(Path::new(out_str)) {
+                return ToolCallOutcome::err(e);
+            }
+            match wandel_core::export_audio_tags_csv(&paths, Path::new(out_str)) {
+                Ok((count, bytes)) => ToolCallOutcome::ok(
+                    json!({ "output": out_str, "count": count, "bytes": bytes }),
+                ),
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        "import_csv" => match wandel_core::import_audio_tags_csv(&paths[0]) {
+            Ok(res) => ToolCallOutcome::ok(json!(res)),
+            Err(e) => ToolCallOutcome::err(e.to_string()),
+        },
         other => ToolCallOutcome::err(format!("Unknown audio tags action '{}'", other)),
     }
 }

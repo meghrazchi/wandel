@@ -14,6 +14,7 @@ import {
   QrCode,
   Radio,
   Sun,
+  Tag,
   UploadCloud,
   X,
   Zap,
@@ -83,6 +84,7 @@ import {
   LifetimeStats,
   Locale,
   PdfDiffResult,
+  PdfLinkHit,
   PdfPageFit,
   PdfQrHit,
   Preset,
@@ -1504,6 +1506,65 @@ export default function App() {
       setBatchSummary(`PDF redaction failed: ${String(err)}`);
     }
   }, [settings.pdf.dpi]);
+
+  const handleCreateTitleCard = useCallback(async () => {
+    const title = window.prompt("Title card heading:", "Episode 01");
+    if (!title || !title.trim()) return;
+    const subtitle = window.prompt("Optional subtitle (leave blank for none):", "");
+    if (subtitle === null) return;
+    const durRaw = window.prompt("Duration in seconds (1 to 30):", "3.5");
+    if (durRaw === null) return;
+    const durationSecs = Math.max(1, Math.min(30, Number.parseFloat(durRaw) || 3.5));
+    const dest = await save({
+      title: "Save Intro / Outro Title Card MP4",
+      defaultPath: "wandel_title_card.mp4",
+      filters: [{ name: "MP4 Video", extensions: ["mp4"] }],
+    });
+    if (!dest) return;
+
+    setBatchSummary("Rendering fade-in/fade-out Title Card MP4...");
+    try {
+      const bytes = await invoke<number>("create_title_card_video", {
+        title: title.trim(),
+        subtitle: subtitle.trim() || null,
+        bgHex: "#0f172a",
+        accentHex: "#6366f1",
+        durationSecs,
+        width: 1280,
+        height: 720,
+        outputPath: dest,
+      });
+      setBatchSummary(`Created title card MP4 (${(bytes / 1024).toFixed(0)} KB)`);
+      await revealItemInDir(dest);
+    } catch (err) {
+      setBatchSummary(`Title card failed: ${String(err)}`);
+    }
+  }, []);
+
+  const handleExtractPdfLinks = useCallback(async (item: QueueItem) => {
+    setBatchSummary(`Extracting links & URLs from ${item.fileName}...`);
+    try {
+      const hits = await invoke<PdfLinkHit[]>("extract_pdf_links", {
+        path: item.path,
+      });
+      if (hits.length === 0) {
+        setBatchSummary(`No hyperlinks or URLs found in ${item.fileName}.`);
+        return;
+      }
+      const lines = hits.map((h) => `Page ${h.page} [${h.source}]: ${h.url}`);
+      setBatchSummary(`Found ${hits.length} link(s) in ${item.fileName} (copied to clipboard).`);
+      try {
+        await navigator.clipboard.writeText(hits.map((h) => h.url).join("\n"));
+      } catch {
+        // Clipboard access is optional.
+      }
+      window.alert(
+        `Found ${hits.length} link(s) in ${item.fileName} (URLs copied to clipboard):\n\n${lines.join("\n")}`
+      );
+    } catch (err) {
+      setBatchSummary(`PDF link extraction failed: ${String(err)}`);
+    }
+  }, []);
 
   const handleDarkModePdf = useCallback(async (item: QueueItem) => {
     const dest = await save({
@@ -3076,6 +3137,16 @@ export default function App() {
         run: () => handleApplyCustomPreset(cp),
       })),
       {
+        id: "audio-tags",
+        label: "Open Audio Tag Editor Studio (Single & Bulk)",
+        run: () => {
+          const audioPaths = items
+            .filter((i) => i.mediaKind === "audio")
+            .map((i) => i.path);
+          setAudioTagModal({ paths: audioPaths, initialSelectedPath: null });
+        },
+      },
+      {
         id: "qr",
         label: "Open QR Code Generator",
         run: () => setShowQrModal(true),
@@ -3209,6 +3280,21 @@ export default function App() {
           >
             <Plug className="h-3.5 w-3.5 text-indigo-500" />
             <span className="hidden md:inline">MCP</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const audioPaths = items
+                .filter((i) => i.mediaKind === "audio")
+                .map((i) => i.path);
+              setAudioTagModal({ paths: audioPaths, initialSelectedPath: null });
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+            title="Audio Tag Editor Studio (Single & Bulk ID3/FLAC/M4A)"
+          >
+            <Tag className="h-3.5 w-3.5 text-violet-500" />
+            <span className="hidden md:inline">Tags</span>
           </button>
 
           <button
@@ -3348,6 +3434,7 @@ export default function App() {
               onPipVideos={handlePipVideos}
               onVideoGrid={handleVideoGrid}
               onCrossfadeVideos={handleCrossfadeVideos}
+              onCreateTitleCard={handleCreateTitleCard}
               onComparePdfs={handleComparePdfs}
               onMergePdfs={handleMergePdfs}
               onInterleavePdfs={handleInterleavePdfs}
@@ -3383,6 +3470,7 @@ export default function App() {
               onPdfLongImage={handlePdfLongImage}
               onScanPdfQr={handleScanPdfQr}
               onRedactPdf={handleRedactPdf}
+              onExtractPdfLinks={handleExtractPdfLinks}
               onEditPdfMeta={handleEditPdfMeta}
               onDeblankPdf={handleDeblankPdf}
               onCropPdfMargins={handleCropPdfMargins}

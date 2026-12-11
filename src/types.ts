@@ -293,6 +293,8 @@ export interface ImageSettings {
   qrOverlay?: QrOverlaySettings | null;
   lensDistortion?: number;
   reflectionPercent?: number;
+  bloomStrength?: number;
+  perspectiveTilt?: number;
   backgroundHex: string | null;
   watermark: WatermarkSettings | null;
   textWatermark: TextWatermarkSettings | null;
@@ -335,6 +337,12 @@ export interface PdfDiffResult {
   changedPages: number;
   maxDiffPercent: number;
   outputBytes: number;
+}
+
+export interface PdfLinkHit {
+  page: number;
+  url: string;
+  source: string;
 }
 
 export interface AudioTagInfo {
@@ -812,6 +820,8 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     qrOverlay: null,
     lensDistortion: 0,
     reflectionPercent: 0,
+    bloomStrength: 0,
+    perspectiveTilt: 0,
     backgroundHex: "#ffffff",
     watermark: null,
     textWatermark: null,

@@ -236,6 +236,8 @@ pub fn tool_definitions() -> Value {
                     "lightLeak": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "35mm analog warm film-edge light leak glow strength (0.0 to 1.0)." },
                     "lensDistortion": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0, "description": "Radial barrel/pincushion lens distortion for images (-1.0 de-fish to +1.0 fisheye)." },
                     "reflectionPercent": { "type": "integer", "minimum": 0, "maximum": 50, "default": 0, "description": "Glossy floor mirror reflection height as % of image height (0 = off, 5 to 50)." },
+                    "bloomStrength": { "type": "number", "minimum": 0.0, "maximum": 1.0, "default": 0.0, "description": "Cinematic highlight bloom glow strength for images (0.0 to 1.0)." },
+                    "perspectiveTilt": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0, "description": "Horizontal 3D perspective trapezoid tilt for images (-1.0 left to +1.0 right)." },
                     "audioWaveHex": { "type": "string", "description": "Optional hex color for a live reactive bottom audio waveform overlay on video (e.g. '#6366f1')." },
                     "padBlur": { "type": "boolean", "default": false, "description": "When padAspect is set, fill padded bars with a zoom-blurred darkened copy of the image." },
                     "lowerThird": {
@@ -521,7 +523,8 @@ pub fn tool_definitions() -> Value {
                             "to_long_image",
                             "scan_qr",
                             "diff",
-                            "redact"
+                            "redact",
+                            "extract_links"
                         ]
                     },
                     "input": { "type": "string", "description": "Single input PDF path (for split, compress, rotate, reorder, organize, stamp, number, extract_images, scrub_metadata, search, remove_blank_pages, set_metadata, diff, redact)." },
@@ -723,11 +726,16 @@ pub fn tool_definitions() -> Value {
                             "compare_videos",
                             "pip_video",
                             "video_grid",
-                            "xfade_videos"
+                            "xfade_videos",
+                            "title_card"
                         ]
                     },
                     "input": { "type": "string" },
                     "inputs": { "type": "array", "items": { "type": "string" } },
+                    "title": { "type": "string", "description": "Main title text for action='title_card'." },
+                    "subtitle": { "type": "string", "description": "Optional subtitle text for action='title_card'." },
+                    "bgHex": { "type": "string", "default": "#0f172a", "description": "Background hex color for action='title_card'." },
+                    "accentHex": { "type": "string", "default": "#6366f1", "description": "Accent bar hex color for action='title_card'." },
                     "transition": { "type": "string", "default": "fade", "description": "Transition style for action='xfade_videos' (fade, dissolve, wipeleft, wiperight, slideleft, circleopen, smoothleft)." },
                     "durationSecs": { "type": "number", "minimum": 0.15, "maximum": 3.0, "default": 0.75, "description": "Transition duration in seconds for action='xfade_videos'." },
                     "tileWidth": { "type": "integer", "minimum": 160, "maximum": 1920, "default": 640, "description": "Per-tile width in pixels for action='video_grid'." },
@@ -804,7 +812,7 @@ pub fn tool_definitions() -> Value {
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["read", "write", "from_filename", "rename_from_tags", "extract_cover", "strip"]
+                        "enum": ["read", "write", "from_filename", "rename_from_tags", "extract_cover", "strip", "export_csv", "import_csv"]
                     },
                     "input": { "type": "string", "description": "Single audio file path." },
                     "inputs": { "type": "array", "items": { "type": "string" }, "description": "Ordered audio file paths for bulk tagging/auto-numbering." },

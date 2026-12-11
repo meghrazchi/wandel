@@ -1906,3 +1906,77 @@ pub async fn strip_audio_tags_batch(
         .await
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn export_audio_tags_csv(
+    paths: Vec<String>,
+    output_path: String,
+) -> Result<(usize, u64), String> {
+    let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::export_audio_tags_csv(&inputs, &out))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn import_audio_tags_csv(
+    csv_path: String,
+) -> Result<wandel_core::BatchTagWriteResult, String> {
+    let csv = PathBuf::from(csv_path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::import_audio_tags_csv(&csv))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn create_title_card_video(
+    title: String,
+    subtitle: Option<String>,
+    bg_hex: Option<String>,
+    accent_hex: Option<String>,
+    duration_secs: Option<f32>,
+    width: Option<u32>,
+    height: Option<u32>,
+    output_path: String,
+    state: State<'_, AppState>,
+) -> Result<u64, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let bg = bg_hex.unwrap_or_else(|| "#0f172a".into());
+    let accent = accent_hex.unwrap_or_else(|| "#6366f1".into());
+    let dur = duration_secs.unwrap_or(3.5);
+    let w = width.unwrap_or(1280);
+    let h = height.unwrap_or(720);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::create_title_card_video(
+            &title,
+            subtitle.as_deref(),
+            &bg,
+            &accent,
+            dur,
+            w,
+            h,
+            &out,
+            &ffmpeg,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn extract_pdf_links(path: String) -> Result<Vec<wandel_core::PdfLinkHit>, String> {
+    let input = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || wandel_core::extract_pdf_links(&input))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
