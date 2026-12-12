@@ -305,6 +305,11 @@ pub fn run() {
             commands::extract_pdf_bookmarks,
             commands::set_pdf_bookmarks,
             commands::preview_video_frame_fx,
+            commands::list_video_transitions,
+            commands::extract_clip_audio,
+            commands::generate_clip_filmstrip,
+            commands::render_timeline_project,
+            commands::cancel_timeline_render,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

@@ -1954,6 +1954,20 @@ enum Commands {
         cinema_bars: bool,
     },
 
+    /// List all 46 native video transitions (including the Top 10 World-Class shelf)
+    VideoTransitions {
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Render a multi-track Wandel timeline project JSON (clips, transitions, crops, titles, audio)
+    VideoEdit {
+        /// Path to a TimelineProject .json file
+        project: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+    },
+
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
     Mcp {
         /// Optional sandbox root directory (repeatable; restricts all MCP file access)
@@ -4589,6 +4603,67 @@ fn run() {
                 }
                 Err(e) => {
                     eprintln!("Video frame preview failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::VideoTransitions { json } => {
+            let list = wandel_core::list_video_transitions();
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&list).unwrap_or_else(|_| "[]".into())
+                );
+            } else {
+                println!("Top 10 World-Class Transitions:");
+                for t in list.iter().filter(|t| t.top10) {
+                    println!("  * {:<14} [{}] {}", t.id, t.category, t.label);
+                }
+                println!("\nAll {} Transitions:", list.len());
+                for t in &list {
+                    println!("  - {:<14} [{}] {}", t.id, t.category, t.label);
+                }
+            }
+        }
+        Commands::VideoEdit { project, output } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            let raw = match std::fs::read_to_string(&project) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Failed to read project JSON: {}", e);
+                    std::process::exit(1);
+                }
+            };
+            let proj: wandel_core::TimelineProject = match serde_json::from_str(&raw) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("Invalid TimelineProject JSON: {}", e);
+                    std::process::exit(1);
+                }
+            };
+            let hw = probe_hardware(Some(ff), ffprobe.as_deref());
+            let cancel = Arc::new(AtomicBool::new(false));
+            match wandel_core::render_timeline_project(
+                &proj,
+                &output,
+                &hw,
+                ff,
+                ffprobe.as_deref(),
+                &cancel,
+                |_, _| {},
+            ) {
+                Ok(res) => println!(
+                    "Rendered timeline ({:.1}s, encoder={}) -> {} ({:.1} KB)",
+                    res.duration_secs,
+                    res.encoder_used,
+                    res.output_path,
+                    res.output_bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("Timeline render failed: {}", e);
                     std::process::exit(1);
                 }
             }

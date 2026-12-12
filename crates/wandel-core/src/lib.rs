@@ -10,6 +10,7 @@ pub mod naming;
 pub mod pdf_engine;
 pub mod scheduler;
 pub mod settings;
+pub mod video_editor;
 pub mod video_engine;
 pub mod video_meta;
 
@@ -66,6 +67,11 @@ pub use settings::{
     QrOverlaySettings, ResizeMode, SubtitlePosition, SubtitleStyle, TextWatermarkSettings,
     VideoAspectReframe, VideoColorFilter, VideoPlaybackMode, VideoSettings, WatermarkPosition,
     WatermarkSettings,
+};
+pub use video_editor::{
+    extract_clip_audio, generate_clip_filmstrip, list_video_transitions, render_timeline_project,
+    ClipKind, ExportCodec, ExportQuality, KenBurnsPreset, TimelineAudioTrack, TimelineClip,
+    TimelineOverlay, TimelineProject, TimelineRenderResult, TimelineTransition, TransitionInfo,
 };
 pub use video_engine::{
     create_audio_waveform, create_comparison_video, create_crossfade_video, create_pip_video,

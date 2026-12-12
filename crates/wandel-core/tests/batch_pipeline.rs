@@ -6701,3 +6701,166 @@ fn v71_video_frame_fx_preview() {
     assert_eq!(decoded.width(), 160);
     assert_eq!(decoded.height(), 120);
 }
+
+#[test]
+fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
+    use wandel_core::{
+        extract_clip_audio, list_video_transitions, probe_hardware, render_timeline_project,
+        ClipKind, ExportCodec, ExportQuality, KenBurnsPreset, NormalizedCrop, TimelineAudioTrack,
+        TimelineClip, TimelineOverlay, TimelineProject, TimelineTransition, VideoColorFilter,
+    };
+
+    // 1. Catalog must have 46 transitions including exactly 10 Top-10 World-Class favorites
+    let transitions = list_video_transitions();
+    assert_eq!(transitions.len(), 46);
+    assert_eq!(transitions.iter().filter(|t| t.top10).count(), 10);
+
+    let (Some(ffmpeg), Some(ffprobe)) = (find_bin("ffmpeg"), find_bin("ffprobe")) else {
+        return;
+    };
+    let dir = tempdir().unwrap();
+
+    // Create 2 short synthetic clips with audio
+    let c1 = dir.path().join("clip1.mp4");
+    let c2 = dir.path().join("clip2.mp4");
+    for (p, color, freq) in [(&c1, "blue", "440"), (&c2, "red", "660")] {
+        assert!(Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c={color}:s=320x180:d=1.8:r=24"),
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("sine=frequency={freq}:duration=1.8"),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(p)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    // 2. Extract sound from clip1 to an independent .m4a file
+    let extracted_m4a = dir.path().join("clip1_audio.m4a");
+    let (aud_dur, aud_bytes) =
+        extract_clip_audio(&c1, &extracted_m4a, &ffmpeg, Some(&ffprobe)).unwrap();
+    assert!(aud_dur > 1.0);
+    assert!(aud_bytes > 500);
+
+    // 3. Render multi-track timeline: clip1 (trimmed + cropped + muted) -> smoothleft -> clip2 (cinematic) + extracted audio trimmed independently + timed overlay
+    let project = TimelineProject {
+        width: 320,
+        height: 180,
+        fps: 24,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::FastGpu,
+        use_hardware_accel: false, // deterministic CPU libx264 in CI
+        clips: vec![
+            TimelineClip {
+                id: "c1".into(),
+                kind: ClipKind::Video,
+                path: c1.to_string_lossy().into_owned(),
+                in_secs: 0.2,
+                out_secs: 1.5,
+                duration_secs: 1.3,
+                speed: 1.0,
+                volume: 1.0,
+                muted: true,
+                crop: Some(NormalizedCrop {
+                    x: 0.1,
+                    y: 0.1,
+                    width: 0.8,
+                    height: 0.8,
+                }),
+                rotate: 0,
+                flip_h: false,
+                flip_v: false,
+                color_filter: VideoColorFilter::None,
+                brightness: 0.0,
+                contrast: 1.0,
+                saturation: 1.0,
+                vignette: false,
+                ken_burns: KenBurnsPreset::None,
+                title_text: None,
+                subtitle_text: None,
+                bg_hex: None,
+                accent_hex: None,
+            },
+            TimelineClip {
+                id: "c2".into(),
+                kind: ClipKind::Video,
+                path: c2.to_string_lossy().into_owned(),
+                in_secs: 0.0,
+                out_secs: 1.5,
+                duration_secs: 1.5,
+                speed: 1.0,
+                volume: 0.8,
+                muted: false,
+                crop: None,
+                rotate: 0,
+                flip_h: false,
+                flip_v: false,
+                color_filter: VideoColorFilter::Cinematic,
+                brightness: 0.05,
+                contrast: 1.1,
+                saturation: 1.1,
+                vignette: true,
+                ken_burns: KenBurnsPreset::None,
+                title_text: None,
+                subtitle_text: None,
+                bg_hex: None,
+                accent_hex: None,
+            },
+        ],
+        transitions: vec![TimelineTransition {
+            kind: "smoothleft".into(),
+            duration_secs: 0.4,
+        }],
+        audio_tracks: vec![TimelineAudioTrack {
+            id: "a1".into(),
+            path: extracted_m4a.to_string_lossy().into_owned(),
+            label: "Extracted Sound".into(),
+            start_at_secs: 0.1,
+            trim_in_secs: 0.2,
+            trim_out_secs: 1.2,
+            volume: 0.9,
+            fade_in_secs: 0.1,
+            fade_out_secs: 0.1,
+        }],
+        overlays: vec![TimelineOverlay {
+            id: "ov1".into(),
+            text: "Wandel Studio".into(),
+            start_secs: 0.2,
+            end_secs: 1.6,
+        }],
+    };
+
+    let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
+    let cancel = AtomicBool::new(false);
+    let out_mp4 = dir.path().join("edited.mp4");
+    let res = render_timeline_project(
+        &project,
+        &out_mp4,
+        &hw,
+        &ffmpeg,
+        Some(&ffprobe),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(out_mp4.exists());
+    assert!(res.output_bytes > 1000);
+    assert!(res.duration_secs > 1.8);
+}

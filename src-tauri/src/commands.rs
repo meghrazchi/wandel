@@ -2239,3 +2239,109 @@ pub async fn preview_video_frame_fx(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineProgressEvent {
+    pub percent: f32,
+    pub stage: String,
+}
+
+#[tauri::command]
+pub fn list_video_transitions() -> Vec<wandel_core::TransitionInfo> {
+    wandel_core::list_video_transitions()
+}
+
+#[tauri::command]
+pub async fn extract_clip_audio(
+    video_path: String,
+    output_audio_path: String,
+    state: State<'_, AppState>,
+) -> Result<(f64, u64), String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let ffprobe = state.ffprobe_path.clone();
+    let inp = PathBuf::from(video_path);
+    let out = PathBuf::from(output_audio_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::extract_clip_audio(&inp, &out, &ffmpeg, ffprobe.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn generate_clip_filmstrip(
+    video_path: String,
+    frames: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let ffprobe = state.ffprobe_path.clone();
+    let inp = PathBuf::from(video_path);
+    let cnt = frames.unwrap_or(6);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::generate_clip_filmstrip(&inp, cnt, &ffmpeg, ffprobe.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn render_timeline_project(
+    project: wandel_core::TimelineProject,
+    output_path: String,
+    on_progress: Channel<TimelineProgressEvent>,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::TimelineRenderResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let ffprobe = state.ffprobe_path.clone();
+    let hw = state.hardware.clone();
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut guard) = state.active_cancel.lock() {
+        *guard = Some(Arc::clone(&cancel));
+    }
+    let out = PathBuf::from(output_path);
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::render_timeline_project(
+            &project,
+            &out,
+            &hw,
+            &ffmpeg,
+            ffprobe.as_deref(),
+            &cancel,
+            |percent, stage| {
+                let _ = on_progress.send(TimelineProgressEvent {
+                    percent,
+                    stage: stage.to_string(),
+                });
+            },
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string());
+    if let Ok(mut guard) = state.active_cancel.lock() {
+        *guard = None;
+    }
+    res
+}
+
+#[tauri::command]
+pub fn cancel_timeline_render(state: State<'_, AppState>) {
+    if let Ok(guard) = state.active_cancel.lock() {
+        if let Some(flag) = guard.as_ref() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}

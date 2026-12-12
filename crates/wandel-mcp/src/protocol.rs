@@ -809,7 +809,7 @@ pub fn tool_definitions() -> Value {
                             "properties": {
                                 "tool": {
                                     "type": "string",
-                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags", "wandel_image_meta", "wandel_video_meta"]
+                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags", "wandel_image_meta", "wandel_video_meta", "wandel_video_editor"]
                                 },
                                 "arguments": { "type": "object" }
                             },
@@ -970,6 +970,34 @@ pub fn tool_definitions() -> Value {
             },
             "annotations": {
                 "title": "Lossless Video Metadata & Chapters Editor",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "wandel_video_editor",
+            "description": "High-performance iMovie-style multi-track video editor & vast transition engine (46 native FFmpeg xfade transitions including Top 10 World-Class shelf, per-clip trim/crop/speed/color/Ken Burns, independent extracted/music audio tracks, timed text overlays, and GPU hardware-accelerated rendering).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["list_transitions", "render_project", "extract_clip_audio"]
+                    },
+                    "input": { "type": "string", "description": "Source video path for action='extract_clip_audio'." },
+                    "output": { "type": "string", "description": "Output video (.mp4) or extracted audio (.m4a) path." },
+                    "project": {
+                        "type": "object",
+                        "description": "Complete TimelineProject JSON ({width, height, fps, codec, quality, useHardwareAccel, clips, transitions, audioTracks, overlays}) for action='render_project'."
+                    }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Multi-Track Video Editor & Transition Studio",
                 "readOnlyHint": false,
                 "destructiveHint": false,
                 "idempotentHint": false,

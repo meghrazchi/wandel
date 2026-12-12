@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v6.7](#whats-new-in-wandel-v67)
+- [What's New in Wandel v7.2.0](#whats-new-in-wandel-v720)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -52,17 +52,19 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 | **100% Private & Offline** | Every pixel, frame, audio track, and PDF page is processed locally on your device. Zero telemetry, zero accounts, zero cloud uploads. |
 | **Blazing Parallel CPU + GPU Speed** | Powered by Rust `rayon` multi-core parallelism, SIMD image resizing, and automatic hardware video encoding (Apple VideoToolbox, NVIDIA NVENC, Intel QSV, AMD VAAPI). |
 | **One Queue for Every Format** | Drop mixed folders of HEIC photos, 4K MOV clips, WAV podcasts, and scanned PDFs into one clean queue and click **Wandel**. |
-| **Built for Developers & AI Agents** | Ships with a bundled headless `wandel` CLI and an 8-tool MCP server (`stdio` and Local HTTP) with 100% Rust engine parity, inline base64 support, and directory sandboxing. |
+| **Built for Developers & AI Agents** | Ships with a bundled headless `wandel` CLI and an 11-tool MCP server (`stdio` and Local HTTP) with 100% Rust engine parity, inline base64 support, and directory sandboxing. |
 | **Non-Destructive by Default** | Converted files save right next to your originals with smart naming and rename templates unless you explicitly opt in to overwrite. |
 
 ---
 
-## What's New in Wandel v6.7
+## What's New in Wandel v7.2.0
 
-- **Engine & UI Performance Overhaul (`v6.7`):** Shared single-parse `HayroPdf` + per-thread `RenderCache` via Rayon `map_init` across all 15 parallel PDF pipelines, zero-temp-PNG in-memory JPEG PDF assembly in `compare_pdfs` & `redact_pdf_boxes`, 30x faster downscaled `pad_blur`, corner-only rounded corners, deduplicated & parallel FFmpeg probing, `requestAnimationFrame`-coalesced batch progress updates, and `React.lazy` code-split modals (main JS bundle under `500 kB`).
-- **Kid3-Inspired Single & Bulk Lossless Audio Tag Editor Studio (`v6.6`):** Pure-Rust zero-re-encode audio tagger powered by `lofty` for MP3 (ID3v1/ID3v2), FLAC, M4A/MP4/AAC, OGG, Opus, WAV, and AIFF. Features tri-state bulk editing (`Keep`/`Set`/`Clear` with `<Multiple Values>` preservation), album cover embedding/extraction, sequential Auto-Numbering (`1..N`), text case cleanup, bidirectional **Tag <-> Filename** templates with live dry-run previews, CLI (`audio-tags-read`, `audio-tags-write`, `audio-tags-from-name`, `audio-rename-from-tags`), dedicated `wandel_audio_tags` MCP tool, and split-pane `AudioTagEditorModal`.
-- **Creator Video & Subtitle Studio (`v5.6` to `v6.5`):** Pure-Rust Reels/TikTok Subtitle Studio with word-by-word Karaoke highlighting, live playback preview, built-in `.srt`/`.vtt` quick-editor & Script-to-SRT generator, Smooth Crossfade Video Merger (`xfade`/`acrossfade`), Broadcast Lower-Third Title Cards, Live Reactive Audio Waveform overlay (`showwaves`), Picture-in-Picture (PiP), 2x2 Multi-Cam Video Grid (`xstack`), Before/After Video Compare, and Animated Progress Bar.
-- **Pro Offline QR Studio & PDF Power Tools (`v6.1` to `v6.5`):** Styled vector/raster QR generator (gradients, center logos, CTA frames, 6 smart templates), offline QR scanner & multi-page PDF QR scanner (`rqrr`), Printable A4 QR Sticker Sheets, Corner QR overlays on Images & Videos, Irreversible Offline PDF Redaction (`wandel pdf-redact`), Offline Multi-Page Visual PDF Diff (`wandel pdf-diff`), Blurred-Background Aspect Pad (`--pad-blur`), and 35mm Film Strip frames.
+- **iMovie-Style Multi-Track Video Editor Studio (`VideoEditorModal`):** Open from the permanent top-header **Editor** button, Command Palette (`⌘K`), or Batch Tools. Add, combine, reorder, split, and trim multiple video clips, still photos (with Ken Burns motion), and title cards with continuous live multi-clip preview.
+- **Top 10 World-Class Transitions + 46 Native Transitions:** Pinned **Top 10** favorites shelf (`Cross Dissolve`, `Dip to Black`, `Dip to White`, `Smooth Push Left/Right`, `Cinema Zoom In`, `Blur Dissolve`, `Iris Circle Open`, `Radial Clock Wipe`, `Diagonal Slash`) plus a searchable **46-transition** library across 6 categories, with **Apply All** and **Randomize**.
+- **Extract Sound & Independent Video/Audio Trimming:** One-click **Extract Sound** detaches audio from any video clip onto Track A1 and mutes the source clip so you can trim, shift, and fade video and sound independently, alongside timed text overlays (Track T1) and per-clip visual crop.
+- **High-Performance GPU Rendering:** Zero-re-encode fast-copy path for clean cuts, parallel `rayon` asset prep, single-pass FFmpeg `filter_complex` DAG, and automatic GPU hardware encoding (Apple VideoToolbox, NVIDIA NVENC, Intel QSV, AMD AMF) with live progress & cancel, plus CLI (`wandel video-transitions`, `wandel video-edit`) and 11th MCP tool (`wandel_video_editor`).
+
+> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.2.0`, `v7.1.0`, `v7.0.0`, `v6.9.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
 
 ---
 
@@ -170,14 +172,14 @@ Package manager manifests:
 
 ## Connect Wandel MCP to AI Agents
 
-Give **Claude, Codex, or Antigravity** local media superpowers. Wandel's MCP server runs strictly through the headless `wandel` CLI (never opens the Desktop UI), supports both local file paths and inline base64 chat attachments (`inputBase64` / `returnBase64`), and exposes **8 batch-first tools** with 100% Rust engine parity and `--allowed-dir` directory sandboxing.
+Give **Claude, Codex, or Antigravity** local media superpowers. Wandel's MCP server runs strictly through the headless `wandel` CLI (never opens the Desktop UI), supports both local file paths and inline base64 chat attachments (`inputBase64` / `returnBase64`), and exposes **11 batch-first tools** with 100% Rust engine parity and `--allowed-dir` directory sandboxing.
 
 | AI Agent / Client | Setup Guide | Transport |
 | :--- | :--- | :--- |
 | **Claude Code & Claude Desktop** | [**Claude Code & Claude Desktop Guide (`docs/mcp/claude-code.md`)**](docs/mcp/claude-code.md) | `stdio` (`claude mcp add` / `claude_desktop_config.json`) |
 | **OpenAI Codex** | [**OpenAI Codex Guide (`docs/mcp/codex.md`)**](docs/mcp/codex.md) | `stdio` (`codex mcp add` / `config.toml`) or Local HTTP |
 | **Google Antigravity** | [**Google Antigravity Guide (`docs/mcp/antigravity.md`)**](docs/mcp/antigravity.md) | `stdio` or Local HTTP (`mcp_config.json`) |
-| **Full MCP Spec & Pipelines** | [**MCP Protocol & Pipeline Reference (`docs/MCP.md`)**](docs/MCP.md) | All 10 tools, `--allowed-dir` sandboxing, `wandel_pipeline` |
+| **Full MCP Spec & Pipelines** | [**MCP Protocol & Pipeline Reference (`docs/MCP.md`)**](docs/MCP.md) | All 11 tools, `--allowed-dir` sandboxing, `wandel_pipeline` |
 
 ---
 
@@ -215,6 +217,10 @@ wandel image-auto-detect-ai ./sd_outputs/*.png
 # Lossless video metadata, AI provenance & YouTube chapter markers (zero re-encoding)
 wandel video-meta-write ./video.mp4 --title "Launch Keynote" --artist "Studio" --chapters-file chapters.txt
 
+# Multi-track video editor & vast transition engine (Top 10 + 46 native transitions)
+wandel video-transitions
+wandel video-edit ./timeline.wandelproj.json -o final_cut.mp4
+
 # Pure-Rust PDF tools: auto-crop margins, reverse pages, Markdown export, offline grep, bookmarks, visual diff & redaction
 wandel pdf-set-bookmarks doc.pdf -o bookmarked.pdf --bookmark "1:Introduction" --bookmark "4:Chapter 1"
 wandel pdf-bookmarks bookmarked.pdf
@@ -247,9 +253,10 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 ## Documentation, Architecture & Specs
 
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
-- [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 10-tool JSON schemas, and `wandel_pipeline` recipes.
+- [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 11-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v7.1.0`.
+- [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md): Full version-by-version release notes (`v7.2.0` and all previous releases).
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v7.2.0`.
 
 ---
 

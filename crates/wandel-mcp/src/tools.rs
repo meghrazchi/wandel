@@ -178,6 +178,7 @@ fn execute_single_tool(
         "wandel_audio_tags" => tool_audio_tags(ctx, args),
         "wandel_image_meta" => tool_image_meta(ctx, args),
         "wandel_video_meta" => tool_video_meta(ctx, args),
+        "wandel_video_editor" => tool_video_editor(ctx, args, cancel),
         other => ToolCallOutcome::err(format!("Unknown Wandel MCP tool: '{}'", other)),
     }
 }
@@ -3590,6 +3591,96 @@ fn tool_video_meta(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
             }
         }
         other => ToolCallOutcome::err(format!("Unknown video meta action '{}'", other)),
+    }
+}
+
+fn tool_video_editor(ctx: &McpContext, args: &Value, cancel: Arc<AtomicBool>) -> ToolCallOutcome {
+    let Some(action) = str_arg(args, "action") else {
+        return ToolCallOutcome::err("'action' is required for wandel_video_editor");
+    };
+
+    match action {
+        "list_transitions" => {
+            let list = wandel_core::list_video_transitions();
+            let top10: Vec<_> = list.iter().filter(|t| t.top10).collect();
+            ToolCallOutcome::ok(json!({
+                "count": list.len(),
+                "top10": top10,
+                "transitions": list
+            }))
+        }
+        "extract_clip_audio" => {
+            let Some(ref ffmpeg) = ctx.ffmpeg_path else {
+                return ToolCallOutcome::err("FFmpeg is required for extract_clip_audio");
+            };
+            let Some(inp) = str_arg(args, "input") else {
+                return ToolCallOutcome::err("'input' video path is required");
+            };
+            let Some(out) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' audio path (.m4a) is required");
+            };
+            if let Err(e) = ctx.validate_path(Path::new(inp)) {
+                return ToolCallOutcome::err(e);
+            }
+            if let Err(e) = ctx.validate_path(Path::new(out)) {
+                return ToolCallOutcome::err(e);
+            }
+            match wandel_core::extract_clip_audio(
+                Path::new(inp),
+                Path::new(out),
+                ffmpeg,
+                ctx.ffprobe_path.as_deref(),
+            ) {
+                Ok((dur, bytes)) => ToolCallOutcome::ok(
+                    json!({ "output": out, "durationSecs": dur, "bytes": bytes }),
+                ),
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        "render_project" => {
+            let Some(ref ffmpeg) = ctx.ffmpeg_path else {
+                return ToolCallOutcome::err("FFmpeg is required for render_project");
+            };
+            let Some(out_str) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' path is required for render_project");
+            };
+            let Some(proj_val) = args.get("project") else {
+                return ToolCallOutcome::err("'project' TimelineProject JSON is required");
+            };
+            let proj: wandel_core::TimelineProject = match serde_json::from_value(proj_val.clone())
+            {
+                Ok(p) => p,
+                Err(e) => return ToolCallOutcome::err(format!("Invalid TimelineProject: {}", e)),
+            };
+            if let Err(e) = ctx.validate_path(Path::new(out_str)) {
+                return ToolCallOutcome::err(e);
+            }
+            let mut check_paths: Vec<PathBuf> = proj
+                .clips
+                .iter()
+                .filter(|c| !c.path.is_empty())
+                .map(|c| PathBuf::from(&c.path))
+                .collect();
+            for at in &proj.audio_tracks {
+                check_paths.push(PathBuf::from(&at.path));
+            }
+            if let Err(e) = ctx.validate_paths(&check_paths) {
+                return ToolCallOutcome::err(e);
+            }
+            match wandel_core::render_timeline_project(
+                &proj,
+                Path::new(out_str),
+                &ctx.hardware,
+                ffmpeg,
+                ctx.ffprobe_path.as_deref(),
+                &cancel,
+                |_, _| {},
+            ) {
+                Ok(res) => ToolCallOutcome::ok(json!(res)),
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        other => ToolCallOutcome::err(format!("Unknown video editor action '{}'", other)),
     }
 }
 

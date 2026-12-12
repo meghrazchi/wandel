@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/meghrazchi/wandel/main/packaging/in
 
 ---
 
-## Exposed Tools (10 Cohesive, Batch-First Tools)
+## Exposed Tools (11 Cohesive, Batch-First Tools)
 
 | Tool | Read-Only | Purpose |
 | :--- | :---: | :--- |
@@ -62,6 +62,7 @@ curl -fsSL https://raw.githubusercontent.com/meghrazchi/wandel/main/packaging/in
 | `wandel_audio_tags` | No | Lossless Kid3-inspired single & bulk audio tag editor powered by `lofty` (`action`: `read`, `write`, `from_filename`, `rename_from_tags`, `extract_cover`, `strip`, `export_csv`, `import_csv`) with tri-state bulk editing, cover art, auto-numbering, and text case cleanup. |
 | `wandel_image_meta` | No | Lossless single & bulk image metadata & IPTC AI provenance editor for JPEG, PNG, and WebP (`action`: `read`, `write`, `strip_gps`, `strip_all`, `export_csv`, `import_csv`, `auto_detect_ai`, `rename_from_meta`) with zero pixel re-encoding, XMP/IPTC `DigitalSourceType`, AI generator/model/prompt/seed fields, and PLUS AI training opt-out. |
 | `wandel_video_meta` | No | Lossless single & bulk video container metadata, AI provenance & YouTube chapter marker editor for MP4, MOV, MKV, and WebM (`action`: `read`, `write`, `set_chapters`, `strip_all`, `export_csv`, `import_csv`) via FFmpeg `-c copy` with zero re-encoding. |
+| `wandel_video_editor` | No | High-performance iMovie-style multi-track video editor & vast transition engine (`action`: `list_transitions`, `render_project`, `extract_clip_audio`) with 46 native FFmpeg `xfade` transitions (including Top 10 World-Class shelf), per-clip trim/crop/speed/color/Ken Burns, independent audio tracks, timed text overlays, and GPU hardware encoding. |
 | `wandel_pipeline` | No | Multi-step composable pipeline executing dependent stages in one call with `"$prev"` and `"$step.N"` output piping. |
 
 ### Resources & Prompts

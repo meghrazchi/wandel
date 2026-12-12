@@ -80,7 +80,7 @@ fn mcp_handshake_and_parallel_tool_calls() {
 
     // Handshake & discovery
     assert_eq!(by_id(1)["result"]["serverInfo"]["name"], "wandel-mcp");
-    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 10);
+    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 11);
     assert!(by_id(3)["result"]["contents"][0]["text"]
         .as_str()
         .unwrap()
@@ -1420,7 +1420,7 @@ fn v69_mcp_image_meta_schema() {
     let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
     let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
     let tools = resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 10);
+    assert_eq!(tools.len(), 11);
 
     let img_meta = tools
         .iter()
@@ -1479,7 +1479,7 @@ fn v70_mcp_schema_and_video_meta_tool() {
     let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
     let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
     let tools = resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 10);
+    assert_eq!(tools.len(), 11);
 
     let vid_meta = tools
         .iter()
@@ -1559,4 +1559,40 @@ fn v71_mcp_schema_checks() {
         .any(|a| a.as_str() == Some("preview_frame_fx")));
     assert!(mprops.contains_key("videoFilter"));
     assert!(mprops.contains_key("cinemaBars"));
+}
+
+#[test]
+fn v72_mcp_video_editor_schema() {
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list"
+    });
+    let server = McpServer::new(None, None);
+    let out_buf = Arc::new(Mutex::new(Vec::new()));
+    server
+        .run_io(
+            Cursor::new(serde_json::to_string(&req).unwrap().into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
+        .unwrap();
+    let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
+    let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
+    let tools = resp["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 11);
+
+    let editor = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_video_editor")
+        .expect("Missing wandel_video_editor tool");
+    let props = editor["inputSchema"]["properties"].as_object().unwrap();
+    let actions = props["action"]["enum"].as_array().unwrap();
+    for expected in ["list_transitions", "render_project", "extract_clip_audio"] {
+        assert!(
+            actions.iter().any(|a| a.as_str() == Some(expected)),
+            "Missing wandel_video_editor action '{}'",
+            expected
+        );
+    }
+    assert!(props.contains_key("project"));
 }

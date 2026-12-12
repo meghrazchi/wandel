@@ -470,6 +470,100 @@ export interface PdfBookmark {
   page: number;
 }
 
+export type ClipKind = "video" | "image" | "title_card";
+export type KenBurnsPreset = "none" | "zoom_in" | "zoom_out" | "pan_left" | "pan_right";
+export type ExportCodec = "h264" | "h265";
+export type ExportQuality = "fast_gpu" | "high" | "master";
+
+export interface TransitionInfo {
+  id: string;
+  label: string;
+  category: string;
+  top10: boolean;
+  description: string;
+}
+
+export interface TimelineClip {
+  id: string;
+  kind: ClipKind;
+  path: string;
+  inSecs: number;
+  outSecs: number;
+  durationSecs: number;
+  speed: number;
+  volume: number;
+  muted: boolean;
+  crop: NormalizedCrop | null;
+  rotate: number;
+  flipH: boolean;
+  flipV: boolean;
+  colorFilter: VideoColorFilter;
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  vignette: boolean;
+  kenBurns: KenBurnsPreset;
+  titleText?: string | null;
+  subtitleText?: string | null;
+  bgHex?: string | null;
+  accentHex?: string | null;
+  /** UI-only helper metadata */
+  fileName?: string;
+  sourceDurationSecs?: number;
+  filmstripUrl?: string | null;
+}
+
+export interface TimelineTransition {
+  kind: string;
+  durationSecs: number;
+}
+
+export interface TimelineAudioTrack {
+  id: string;
+  path: string;
+  label: string;
+  startAtSecs: number;
+  trimInSecs: number;
+  trimOutSecs: number;
+  volume: number;
+  fadeInSecs: number;
+  fadeOutSecs: number;
+  sourceDurationSecs?: number;
+}
+
+export interface TimelineOverlay {
+  id: string;
+  text: string;
+  startSecs: number;
+  endSecs: number;
+}
+
+export interface TimelineProject {
+  width: number;
+  height: number;
+  fps: number;
+  codec: ExportCodec;
+  quality: ExportQuality;
+  useHardwareAccel: boolean;
+  clips: TimelineClip[];
+  transitions: TimelineTransition[];
+  audioTracks: TimelineAudioTrack[];
+  overlays: TimelineOverlay[];
+}
+
+export interface TimelineRenderResult {
+  outputPath: string;
+  outputBytes: number;
+  durationSecs: number;
+  usedFastCopy: boolean;
+  encoderUsed: string;
+}
+
+export interface TimelineProgressEvent {
+  percent: number;
+  stage: string;
+}
+
 export interface PdfLinkHit {
   page: number;
   url: string;

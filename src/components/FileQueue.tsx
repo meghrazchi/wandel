@@ -157,6 +157,7 @@ interface FileQueueProps {
   onEditImageMeta: (item: QueueItem) => void;
   onBulkVideoMeta: () => void;
   onEditVideoMeta: (item: QueueItem) => void;
+  onOpenVideoEditor: () => void;
   onFindDuplicates: () => void;
   onOpenPipeline: () => void;
 }
@@ -256,6 +257,7 @@ export function FileQueue({
   onEditImageMeta,
   onBulkVideoMeta,
   onEditVideoMeta,
+  onOpenVideoEditor,
   onFindDuplicates,
   onOpenPipeline,
 }: FileQueueProps) {
@@ -449,6 +451,7 @@ export function FileQueue({
                   )}
                   <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
                   <MenuRow icon={<Wrench className="h-3.5 w-3.5 text-indigo-500" />} label="Run Multi-Step Pipeline..." onClick={() => { setBatchMenuOpen(false); onOpenPipeline(); }} />
+                  <MenuRow icon={<Film className="h-3.5 w-3.5 text-indigo-400" />} label="Open Video Editor Studio (Timeline)" onClick={() => { setBatchMenuOpen(false); onOpenVideoEditor(); }} />
                   <MenuRow icon={<Film className="h-3.5 w-3.5 text-sky-500" />} label="Create Intro / Outro Title Card" onClick={() => { setBatchMenuOpen(false); onCreateTitleCard(); }} />
                   {rawImageCount >= 1 && (
                     <MenuRow icon={<Camera className="h-3.5 w-3.5 text-emerald-500" />} label={`Photo Metadata & AI Editor (${rawImageCount} photo${rawImageCount === 1 ? "" : "s"})`} onClick={() => { setBatchMenuOpen(false); onBulkImageMeta(); }} />

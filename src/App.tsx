@@ -6,6 +6,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   Camera,
+  Clapperboard,
   Command,
   Cpu,
   HelpCircle,
@@ -38,6 +39,9 @@ const ImageMetaEditorModal = lazy(() =>
 );
 const VideoMetaEditorModal = lazy(() =>
   import("./components/VideoMetaEditorModal").then((m) => ({ default: m.VideoMetaEditorModal }))
+);
+const VideoEditorModal = lazy(() =>
+  import("./components/VideoEditorModal").then((m) => ({ default: m.VideoEditorModal }))
 );
 const DataUrlModal = lazy(() =>
   import("./components/DataUrlModal").then((m) => ({ default: m.DataUrlModal }))
@@ -176,6 +180,7 @@ export default function App() {
     paths: string[];
     initialSelectedPath: string | null;
   } | null>(null);
+  const [videoEditorPaths, setVideoEditorPaths] = useState<string[] | null>(null);
   const [paletteItem, setPaletteItem] = useState<QueueItem | null>(null);
   const [pdfOrganizerItem, setPdfOrganizerItem] = useState<QueueItem | null>(null);
   const [dataUrlItem, setDataUrlItem] = useState<QueueItem | null>(null);
@@ -3243,6 +3248,16 @@ export default function App() {
         },
       },
       {
+        id: "video-editor",
+        label: "Open Video Editor Studio (Multi-Track Timeline & 46 Transitions)",
+        run: () => {
+          const mediaPaths = items
+            .filter((i) => i.mediaKind === "video" || i.mediaKind === "image")
+            .map((i) => i.path);
+          setVideoEditorPaths(mediaPaths);
+        },
+      },
+      {
         id: "qr",
         label: "Open QR Code Generator",
         run: () => setShowQrModal(true),
@@ -3391,6 +3406,21 @@ export default function App() {
           >
             <Tag className="h-3.5 w-3.5 text-violet-500" />
             <span className="hidden md:inline">Tags</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const mediaPaths = items
+                .filter((i) => i.mediaKind === "video" || i.mediaKind === "image")
+                .map((i) => i.path);
+              setVideoEditorPaths(mediaPaths);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-600 transition hover:bg-indigo-500/20 dark:border-indigo-500/40 dark:text-indigo-300 cursor-pointer"
+            title="Video Editor Studio (Timeline, Top 10 + 46 Transitions, Crop, Extract Audio)"
+          >
+            <Clapperboard className="h-3.5 w-3.5 text-indigo-500" />
+            <span className="hidden md:inline">Editor</span>
           </button>
 
           <button
@@ -3648,6 +3678,12 @@ export default function App() {
                   paths: vidPaths.length > 0 ? vidPaths : [item.path],
                   initialSelectedPath: item.path,
                 });
+              }}
+              onOpenVideoEditor={() => {
+                const mediaPaths = items
+                  .filter((i) => i.mediaKind === "video" || i.mediaKind === "image")
+                  .map((i) => i.path);
+                setVideoEditorPaths(mediaPaths);
               }}
               onFindDuplicates={handleFindDuplicates}
               onOpenPipeline={() => setShowPipelineModal(true)}
@@ -3970,6 +4006,14 @@ export default function App() {
           paths={videoMetaModal.paths}
           initialSelectedPath={videoMetaModal.initialSelectedPath}
           onClose={() => setVideoMetaModal(null)}
+          onStatus={(msg) => setBatchSummary(msg)}
+        />
+      )}
+
+      {videoEditorPaths && (
+        <VideoEditorModal
+          initialVideoPaths={videoEditorPaths}
+          onClose={() => setVideoEditorPaths(null)}
           onStatus={(msg) => setBatchSummary(msg)}
         />
       )}

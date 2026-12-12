@@ -1,0 +1,1258 @@
+//! High-performance iMovie-style multi-track video editor & vast transition engine.
+//!
+//! Supports combining multiple video clips, photos (with Ken Burns motion), and title cards,
+//! per-clip trim/split/crop/speed/color/volume, 46 native FFmpeg `xfade` transitions
+//! (with a featured Top 10 World-Class shelf), independent extracted/music audio tracks with
+//! independent trimming & fades, timed text overlays, GPU hardware encoding, and live progress.
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Result, WandelError};
+use crate::image_engine::{render_title_card_png, render_video_caption_png};
+use crate::settings::{NormalizedCrop, VideoColorFilter};
+use crate::video_engine::HardwareCapabilities;
+
+/// Motion preset applied to still photo clips on the timeline.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KenBurnsPreset {
+    #[default]
+    None,
+    ZoomIn,
+    ZoomOut,
+    PanLeft,
+    PanRight,
+}
+
+/// Kind of item on the main video track (V1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipKind {
+    #[default]
+    Video,
+    Image,
+    TitleCard,
+}
+
+/// Output codec for timeline export.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportCodec {
+    #[default]
+    H264,
+    H265,
+}
+
+/// Export speed vs quality tier.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportQuality {
+    FastGpu,
+    #[default]
+    High,
+    Master,
+}
+
+/// Metadata descriptor for each transition in the catalog.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransitionInfo {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub category: &'static str,
+    pub top10: bool,
+    pub description: &'static str,
+}
+
+/// Returns the complete catalog of 46 native FFmpeg `xfade` transitions, including the Top 10 featured shelf.
+pub fn list_video_transitions() -> Vec<TransitionInfo> {
+    vec![
+        // Top 10 World-Class Featured Transitions
+        TransitionInfo {
+            id: "dissolve",
+            label: "Cross Dissolve",
+            category: "Fades & Dissolves",
+            top10: true,
+            description: "Smooth cinema blend between scenes",
+        },
+        TransitionInfo {
+            id: "fadeblack",
+            label: "Dip to Black",
+            category: "Fades & Dissolves",
+            top10: true,
+            description: "Classic theatrical fade through black",
+        },
+        TransitionInfo {
+            id: "fadewhite",
+            label: "Dip to White",
+            category: "Fades & Dissolves",
+            top10: true,
+            description: "Dreamy flash-cut fade through white",
+        },
+        TransitionInfo {
+            id: "smoothleft",
+            label: "Smooth Push Left",
+            category: "Slides & Smooth",
+            top10: true,
+            description: "Silky momentum slide to the left",
+        },
+        TransitionInfo {
+            id: "smoothright",
+            label: "Smooth Push Right",
+            category: "Slides & Smooth",
+            top10: true,
+            description: "Silky momentum slide to the right",
+        },
+        TransitionInfo {
+            id: "zoomin",
+            label: "Cinema Zoom In",
+            category: "Creative & Cinema",
+            top10: true,
+            description: "Dynamic punch-in zoom transition",
+        },
+        TransitionInfo {
+            id: "hblur",
+            label: "Blur Dissolve",
+            category: "Fades & Dissolves",
+            top10: true,
+            description: "Optical focus-pull whip blur blend",
+        },
+        TransitionInfo {
+            id: "circleopen",
+            label: "Iris Circle Open",
+            category: "Geometric & Iris",
+            top10: true,
+            description: "Classic cinema iris circular reveal",
+        },
+        TransitionInfo {
+            id: "radial",
+            label: "Radial Clock Wipe",
+            category: "Geometric & Iris",
+            top10: true,
+            description: "Sweeping 360-degree clock wipe",
+        },
+        TransitionInfo {
+            id: "diagtl",
+            label: "Diagonal Slash",
+            category: "Wipes",
+            top10: true,
+            description: "Energetic top-left diagonal wipe",
+        },
+        // Additional Fades & Dissolves
+        TransitionInfo {
+            id: "fade",
+            label: "Linear Fade",
+            category: "Fades & Dissolves",
+            top10: false,
+            description: "Clean linear alpha crossfade",
+        },
+        TransitionInfo {
+            id: "fadegrays",
+            label: "Fade Grayscale",
+            category: "Fades & Dissolves",
+            top10: false,
+            description: "Desaturate through monochrome gray",
+        },
+        TransitionInfo {
+            id: "distance",
+            label: "Distance Morph",
+            category: "Fades & Dissolves",
+            top10: false,
+            description: "Color-distance blend transition",
+        },
+        // Additional Wipes
+        TransitionInfo {
+            id: "wipeleft",
+            label: "Wipe Left",
+            category: "Wipes",
+            top10: false,
+            description: "Clean horizontal wipe left",
+        },
+        TransitionInfo {
+            id: "wiperight",
+            label: "Wipe Right",
+            category: "Wipes",
+            top10: false,
+            description: "Clean horizontal wipe right",
+        },
+        TransitionInfo {
+            id: "wipeup",
+            label: "Wipe Up",
+            category: "Wipes",
+            top10: false,
+            description: "Clean vertical wipe upward",
+        },
+        TransitionInfo {
+            id: "wipedown",
+            label: "Wipe Down",
+            category: "Wipes",
+            top10: false,
+            description: "Clean vertical wipe downward",
+        },
+        TransitionInfo {
+            id: "wipetl",
+            label: "Corner Wipe TL",
+            category: "Wipes",
+            top10: false,
+            description: "Corner wipe from top-left",
+        },
+        TransitionInfo {
+            id: "wipetr",
+            label: "Corner Wipe TR",
+            category: "Wipes",
+            top10: false,
+            description: "Corner wipe from top-right",
+        },
+        TransitionInfo {
+            id: "wipebl",
+            label: "Corner Wipe BL",
+            category: "Wipes",
+            top10: false,
+            description: "Corner wipe from bottom-left",
+        },
+        TransitionInfo {
+            id: "wipebr",
+            label: "Corner Wipe BR",
+            category: "Wipes",
+            top10: false,
+            description: "Corner wipe from bottom-right",
+        },
+        TransitionInfo {
+            id: "diagtr",
+            label: "Diagonal Slash TR",
+            category: "Wipes",
+            top10: false,
+            description: "Diagonal wipe from top-right",
+        },
+        TransitionInfo {
+            id: "diagbl",
+            label: "Diagonal Slash BL",
+            category: "Wipes",
+            top10: false,
+            description: "Diagonal wipe from bottom-left",
+        },
+        TransitionInfo {
+            id: "diagbr",
+            label: "Diagonal Slash BR",
+            category: "Wipes",
+            top10: false,
+            description: "Diagonal wipe from bottom-right",
+        },
+        // Additional Slides & Smooth Moves
+        TransitionInfo {
+            id: "slideleft",
+            label: "Slide Left",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Hard push slide left",
+        },
+        TransitionInfo {
+            id: "slideright",
+            label: "Slide Right",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Hard push slide right",
+        },
+        TransitionInfo {
+            id: "slideup",
+            label: "Slide Up",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Hard push slide up",
+        },
+        TransitionInfo {
+            id: "slidedown",
+            label: "Slide Down",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Hard push slide down",
+        },
+        TransitionInfo {
+            id: "smoothup",
+            label: "Smooth Push Up",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Soft feathered slide upward",
+        },
+        TransitionInfo {
+            id: "smoothdown",
+            label: "Smooth Push Down",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Soft feathered slide downward",
+        },
+        TransitionInfo {
+            id: "coverleft",
+            label: "Cover Left",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Next clip slides over from right",
+        },
+        TransitionInfo {
+            id: "coverright",
+            label: "Cover Right",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Next clip slides over from left",
+        },
+        TransitionInfo {
+            id: "revealleft",
+            label: "Reveal Left",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Current clip slides away left",
+        },
+        TransitionInfo {
+            id: "revealright",
+            label: "Reveal Right",
+            category: "Slides & Smooth",
+            top10: false,
+            description: "Current clip slides away right",
+        },
+        // Additional Geometric & Iris
+        TransitionInfo {
+            id: "circleclose",
+            label: "Iris Circle Close",
+            category: "Geometric & Iris",
+            top10: false,
+            description: "Closing circular iris",
+        },
+        TransitionInfo {
+            id: "circlecrop",
+            label: "Circle Crop",
+            category: "Geometric & Iris",
+            top10: false,
+            description: "Circular crop shrink and expand",
+        },
+        TransitionInfo {
+            id: "rectcrop",
+            label: "Rectangle Crop",
+            category: "Geometric & Iris",
+            top10: false,
+            description: "Rectangular frame crop cut",
+        },
+        TransitionInfo {
+            id: "horzopen",
+            label: "Curtain Open H",
+            category: "Geometric & Iris",
+            top10: false,
+            description: "Horizontal barn-door open",
+        },
+        TransitionInfo {
+            id: "horzclose",
+            label: "Curtain Close H",
+            category: "Geometric & Iris",
+            top10: false,
+            description: "Horizontal barn-door close",
+        },
+        TransitionInfo {
+            id: "vertopen",
+            label: "Curtain Open V",
+            category: "Geometric & Iris",
+            top10: false,
+            description: "Vertical shutter open",
+        },
+        TransitionInfo {
+            id: "vertclose",
+            label: "Curtain Close V",
+            category: "Geometric & Iris",
+            top10: false,
+            description: "Vertical shutter close",
+        },
+        // Additional Creative & Cinema
+        TransitionInfo {
+            id: "pixelize",
+            label: "Pixelize Mosaic",
+            category: "Creative & Cinema",
+            top10: false,
+            description: "Retro mosaic block dissolve",
+        },
+        TransitionInfo {
+            id: "squeezeh",
+            label: "Squeeze Horizontal",
+            category: "Creative & Cinema",
+            top10: false,
+            description: "Elastic horizontal squeeze",
+        },
+        TransitionInfo {
+            id: "squeezev",
+            label: "Squeeze Vertical",
+            category: "Creative & Cinema",
+            top10: false,
+            description: "Elastic vertical squeeze",
+        },
+        TransitionInfo {
+            id: "hlslice",
+            label: "Horizontal Slice L",
+            category: "Creative & Cinema",
+            top10: false,
+            description: "Venetian blinds slice left",
+        },
+        TransitionInfo {
+            id: "hrslice",
+            label: "Horizontal Slice R",
+            category: "Creative & Cinema",
+            top10: false,
+            description: "Venetian blinds slice right",
+        },
+    ]
+}
+
+fn sanitize_transition_id(id: &str) -> &'static str {
+    let low = id.trim().to_ascii_lowercase();
+    for t in list_video_transitions() {
+        if t.id == low {
+            return t.id;
+        }
+    }
+    "dissolve"
+}
+
+/// A single clip on the main video timeline (V1).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineClip {
+    pub id: String,
+    #[serde(default)]
+    pub kind: ClipKind,
+    /// Source video or image path (unused when `kind == ClipKind::TitleCard`).
+    #[serde(default)]
+    pub path: String,
+    /// Trim start in source media (seconds).
+    #[serde(default)]
+    pub in_secs: f64,
+    /// Trim end in source media (seconds; 0 or <= in_secs means use full duration).
+    #[serde(default)]
+    pub out_secs: f64,
+    /// Explicit duration for still photos or title cards (seconds, default 3.5).
+    #[serde(default = "default_still_duration")]
+    pub duration_secs: f64,
+    /// Playback speed multiplier (`0.25..=4.0`, default `1.0`).
+    #[serde(default = "default_one_f32")]
+    pub speed: f32,
+    /// Clip audio volume (`0.0..=2.0`, default `1.0`).
+    #[serde(default = "default_one_f32")]
+    pub volume: f32,
+    /// Mute clip's original audio (e.g. after extracting sound to Track A1).
+    #[serde(default)]
+    pub muted: bool,
+    /// Optional per-clip normalized crop box (`0.0..=1.0`).
+    #[serde(default)]
+    pub crop: Option<NormalizedCrop>,
+    #[serde(default)]
+    pub rotate: u16,
+    #[serde(default)]
+    pub flip_h: bool,
+    #[serde(default)]
+    pub flip_v: bool,
+    #[serde(default)]
+    pub color_filter: VideoColorFilter,
+    #[serde(default)]
+    pub brightness: f32,
+    #[serde(default = "default_one_f32")]
+    pub contrast: f32,
+    #[serde(default = "default_one_f32")]
+    pub saturation: f32,
+    #[serde(default)]
+    pub vignette: bool,
+    #[serde(default)]
+    pub ken_burns: KenBurnsPreset,
+    /// Title card fields (used when `kind == ClipKind::TitleCard`).
+    #[serde(default)]
+    pub title_text: Option<String>,
+    #[serde(default)]
+    pub subtitle_text: Option<String>,
+    #[serde(default)]
+    pub bg_hex: Option<String>,
+    #[serde(default)]
+    pub accent_hex: Option<String>,
+}
+
+fn default_still_duration() -> f64 {
+    3.5
+}
+fn default_one_f32() -> f32 {
+    1.0
+}
+fn default_width() -> u32 {
+    1920
+}
+fn default_height() -> u32 {
+    1080
+}
+fn default_fps() -> u32 {
+    30
+}
+fn default_true() -> bool {
+    true
+}
+
+/// Transition placed between clip `i` and clip `i + 1`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineTransition {
+    /// Transition id from `list_video_transitions()` (or `"none"` for a hard cut).
+    pub kind: String,
+    /// Overlap duration in seconds (`0.1..=3.0`, default `0.75`).
+    #[serde(default = "default_trans_dur")]
+    pub duration_secs: f64,
+}
+
+fn default_trans_dur() -> f64 {
+    0.75
+}
+
+/// Independent audio clip on Track A1 (extracted video sound, music, or voiceover).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineAudioTrack {
+    pub id: String,
+    pub path: String,
+    #[serde(default)]
+    pub label: String,
+    /// Timeline start offset in seconds.
+    #[serde(default)]
+    pub start_at_secs: f64,
+    /// Trim start inside the audio file (seconds).
+    #[serde(default)]
+    pub trim_in_secs: f64,
+    /// Trim end inside the audio file (0 = full duration).
+    #[serde(default)]
+    pub trim_out_secs: f64,
+    #[serde(default = "default_one_f32")]
+    pub volume: f32,
+    #[serde(default)]
+    pub fade_in_secs: f64,
+    #[serde(default)]
+    pub fade_out_secs: f64,
+}
+
+/// Timed text / title overlay on Track T1.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineOverlay {
+    pub id: String,
+    pub text: String,
+    pub start_secs: f64,
+    pub end_secs: f64,
+}
+
+/// Complete multi-track video editor project ready for rendering or saving as JSON.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineProject {
+    #[serde(default = "default_width")]
+    pub width: u32,
+    #[serde(default = "default_height")]
+    pub height: u32,
+    #[serde(default = "default_fps")]
+    pub fps: u32,
+    #[serde(default)]
+    pub codec: ExportCodec,
+    #[serde(default)]
+    pub quality: ExportQuality,
+    #[serde(default = "default_true")]
+    pub use_hardware_accel: bool,
+    pub clips: Vec<TimelineClip>,
+    #[serde(default)]
+    pub transitions: Vec<TimelineTransition>,
+    #[serde(default)]
+    pub audio_tracks: Vec<TimelineAudioTrack>,
+    #[serde(default)]
+    pub overlays: Vec<TimelineOverlay>,
+}
+
+/// Output summary returned after rendering a `TimelineProject`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineRenderResult {
+    pub output_path: String,
+    pub output_bytes: u64,
+    pub duration_secs: f64,
+    pub used_fast_copy: bool,
+    pub encoder_used: String,
+}
+
+fn hide_window(cmd: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = cmd;
+}
+
+fn probe_media_info(path: &Path, ffprobe_path: Option<&Path>) -> (f64, bool) {
+    let Some(fp) = ffprobe_path else {
+        return (5.0, false);
+    };
+    let mut cmd = Command::new(fp);
+    hide_window(&mut cmd);
+    let Ok(out) = cmd
+        .args([
+            "-v",
+            "quiet",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+        ])
+        .arg(path)
+        .output()
+    else {
+        return (5.0, false);
+    };
+    let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+        return (5.0, false);
+    };
+    let dur = val
+        .get("format")
+        .and_then(|f| f.get("duration"))
+        .and_then(|d| d.as_str())
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(5.0);
+    let has_audio = val
+        .get("streams")
+        .and_then(|s| s.as_array())
+        .map(|arr| {
+            arr.iter()
+                .any(|st| st.get("codec_type").and_then(|c| c.as_str()) == Some("audio"))
+        })
+        .unwrap_or(false);
+    (dur.max(0.1), has_audio)
+}
+
+/// Extract the audio stream from a video clip cleanly to an `.m4a` file so it can be placed
+/// on Track A1 and trimmed/shifted independently from the video clip.
+/// Returns `(duration_secs, output_bytes)`.
+pub fn extract_clip_audio(
+    video_path: &Path,
+    output_audio: &Path,
+    ffmpeg_path: &Path,
+    ffprobe_path: Option<&Path>,
+) -> Result<(f64, u64)> {
+    if let Some(parent) = output_audio.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut cmd = Command::new(ffmpeg_path);
+    hide_window(&mut cmd);
+    let out = cmd
+        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+        .arg(video_path)
+        .args(["-vn", "-c:a", "aac", "-b:a", "192k"])
+        .arg(output_audio)
+        .output()?;
+    if !out.status.success() {
+        return Err(WandelError::FfmpegFailed(format!(
+            "Audio extraction failed (clip may have no audio track): {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    let bytes = std::fs::metadata(output_audio)?.len();
+    let (dur, _) = probe_media_info(output_audio, ffprobe_path);
+    Ok((dur, bytes))
+}
+
+/// Generate a compact horizontal filmstrip PNG data URL (`data:image/png;base64,...`) for a video clip.
+pub fn generate_clip_filmstrip(
+    video_path: &Path,
+    frames: u32,
+    ffmpeg_path: &Path,
+    ffprobe_path: Option<&Path>,
+) -> Result<String> {
+    use base64::Engine;
+    let count = frames.clamp(2, 10);
+    let (dur, _) = probe_media_info(video_path, ffprobe_path);
+    let fps = (f64::from(count) / dur.max(0.5)).max(0.05);
+    let vf = format!(
+        "fps={fps:.4},scale=96:54:force_original_aspect_ratio=increase,crop=96:54,tile={count}x1"
+    );
+
+    let mut cmd = Command::new(ffmpeg_path);
+    hide_window(&mut cmd);
+    let out = cmd
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(video_path)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            &vf,
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "png",
+            "pipe:1",
+        ])
+        .output()?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err(WandelError::FfmpegFailed(
+            "Filmstrip thumbnail generation failed".into(),
+        ));
+    }
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&out.stdout)
+    ))
+}
+
+fn pick_video_encoder(
+    project: &TimelineProject,
+    hw: &HardwareCapabilities,
+) -> (String, Vec<String>) {
+    let mut args = Vec::new();
+    let enc = if project.use_hardware_accel {
+        match project.codec {
+            ExportCodec::H264 => hw
+                .h264_hw_encoder
+                .clone()
+                .unwrap_or_else(|| "libx264".into()),
+            ExportCodec::H265 => hw
+                .h265_hw_encoder
+                .clone()
+                .unwrap_or_else(|| "libx265".into()),
+        }
+    } else {
+        match project.codec {
+            ExportCodec::H264 => "libx264".into(),
+            ExportCodec::H265 => "libx265".into(),
+        }
+    };
+
+    if enc.contains("videotoolbox") {
+        let q = match project.quality {
+            ExportQuality::FastGpu => "65",
+            ExportQuality::High => "75",
+            ExportQuality::Master => "88",
+        };
+        args.extend(["-q:v".into(), q.into()]);
+    } else if enc.contains("nvenc") {
+        let (cq, preset) = match project.quality {
+            ExportQuality::FastGpu => ("23", "p4"),
+            ExportQuality::High => ("18", "p6"),
+            ExportQuality::Master => ("14", "p7"),
+        };
+        args.extend([
+            "-rc".into(),
+            "vbr".into(),
+            "-cq".into(),
+            cq.into(),
+            "-preset".into(),
+            preset.into(),
+        ]);
+    } else if enc == "libx264" || enc == "libx265" {
+        let (crf, preset) = match project.quality {
+            ExportQuality::FastGpu => ("22", "veryfast"),
+            ExportQuality::High => ("18", "medium"),
+            ExportQuality::Master => ("14", "slow"),
+        };
+        args.extend(["-crf".into(), crf.into(), "-preset".into(), preset.into()]);
+    } else {
+        let br = match project.quality {
+            ExportQuality::FastGpu => "6M",
+            ExportQuality::High => "12M",
+            ExportQuality::Master => "24M",
+        };
+        args.extend(["-b:v".into(), br.into()]);
+    }
+    (enc, args)
+}
+
+fn can_use_fast_copy(project: &TimelineProject) -> bool {
+    if project.clips.is_empty() || !project.audio_tracks.is_empty() || !project.overlays.is_empty()
+    {
+        return false;
+    }
+    if project
+        .transitions
+        .iter()
+        .any(|t| !t.kind.eq_ignore_ascii_case("none") && t.duration_secs > 0.01)
+    {
+        return false;
+    }
+    project.clips.iter().all(|c| {
+        c.kind == ClipKind::Video
+            && c.in_secs <= 0.01
+            && c.out_secs <= 0.01
+            && (c.speed - 1.0).abs() < 0.01
+            && (c.volume - 1.0).abs() < 0.01
+            && !c.muted
+            && c.crop.is_none()
+            && c.rotate % 360 == 0
+            && !c.flip_h
+            && !c.flip_v
+            && c.color_filter == VideoColorFilter::None
+            && c.brightness.abs() < 0.01
+            && (c.contrast - 1.0).abs() < 0.01
+            && (c.saturation - 1.0).abs() < 0.01
+            && !c.vignette
+    })
+}
+
+struct TempWorkDir(PathBuf);
+
+impl TempWorkDir {
+    fn new() -> Result<Self> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("wandel_editor_{}_{}", std::process::id(), nanos));
+        std::fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempWorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Renders a multi-track `TimelineProject` to `output` with GPU hardware acceleration,
+/// live progress reporting (`0.0..=100.0`), and cancellation support.
+pub fn render_timeline_project<F>(
+    project: &TimelineProject,
+    output: &Path,
+    hw: &HardwareCapabilities,
+    ffmpeg_path: &Path,
+    ffprobe_path: Option<&Path>,
+    cancel: &AtomicBool,
+    mut on_progress: F,
+) -> Result<TimelineRenderResult>
+where
+    F: FnMut(f32, &str),
+{
+    if project.clips.is_empty() {
+        return Err(WandelError::FfmpegFailed(
+            "Timeline has no clips to render".into(),
+        ));
+    }
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    on_progress(2.0, "Preparing timeline assets...");
+
+    // Fast-path 1: Zero-re-encode lossless concat when clips are clean video cuts
+    if can_use_fast_copy(project) {
+        let tmp_dir = TempWorkDir::new()?;
+        let list_path = tmp_dir.path().join("concat.txt");
+        let mut list_txt = String::new();
+        let mut total_dur = 0.0f64;
+        for c in &project.clips {
+            let p = Path::new(&c.path);
+            let (d, _) = probe_media_info(p, ffprobe_path);
+            total_dur += d;
+            let escaped = c.path.replace('\'', "'\\''");
+            list_txt.push_str(&format!("file '{}'\n", escaped));
+        }
+        std::fs::write(&list_path, list_txt)?;
+
+        let mut cmd = Command::new(ffmpeg_path);
+        hide_window(&mut cmd);
+        let out = cmd
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+            ])
+            .arg(&list_path)
+            .args(["-c", "copy", "-movflags", "+faststart"])
+            .arg(output)
+            .output()?;
+        if out.status.success() {
+            on_progress(100.0, "Completed (Lossless Fast-Copy)");
+            let bytes = std::fs::metadata(output)?.len();
+            return Ok(TimelineRenderResult {
+                output_path: output.to_string_lossy().into_owned(),
+                output_bytes: bytes,
+                duration_secs: total_dur,
+                used_fast_copy: true,
+                encoder_used: "copy".into(),
+            });
+        }
+        // If codecs mismatched, fall through cleanly to full normalized GPU render!
+    }
+
+    let w = (project.width.clamp(320, 3840) / 2) * 2;
+    let h = (project.height.clamp(240, 2160) / 2) * 2;
+    let fps = project.fps.clamp(15, 60);
+    let tmp_dir = TempWorkDir::new()?;
+
+    // Parallel asset preparation: render title cards & overlay PNGs + probe video clips
+    let prepared_clips: Vec<(PathBuf, f64, bool, bool)> = project
+        .clips
+        .par_iter()
+        .enumerate()
+        .map(|(i, clip)| -> Result<(PathBuf, f64, bool, bool)> {
+            match clip.kind {
+                ClipKind::TitleCard => {
+                    let p = tmp_dir.path().join(format!("title_{i}.png"));
+                    render_title_card_png(
+                        clip.title_text.as_deref().unwrap_or("Title"),
+                        clip.subtitle_text.as_deref(),
+                        clip.bg_hex.as_deref().unwrap_or("#0f172a"),
+                        clip.accent_hex.as_deref().unwrap_or("#6366f1"),
+                        w,
+                        h,
+                        &p,
+                    )?;
+                    Ok((p, clip.duration_secs.clamp(0.5, 30.0), false, true))
+                }
+                ClipKind::Image => {
+                    let p = PathBuf::from(&clip.path);
+                    Ok((p, clip.duration_secs.clamp(0.5, 30.0), false, true))
+                }
+                ClipKind::Video => {
+                    let p = PathBuf::from(&clip.path);
+                    let (src_dur, has_audio) = probe_media_info(&p, ffprobe_path);
+                    let start = clip.in_secs.clamp(0.0, (src_dur - 0.1).max(0.0));
+                    let end = if clip.out_secs > start + 0.05 {
+                        clip.out_secs.min(src_dur)
+                    } else {
+                        src_dur
+                    };
+                    let speed = f64::from(clip.speed.clamp(0.25, 4.0));
+                    let eff_dur = ((end - start).max(0.1)) / speed;
+                    Ok((p, eff_dur, has_audio && !clip.muted, false))
+                }
+            }
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    let prepared_overlays: Vec<(PathBuf, f64, f64)> = project
+        .overlays
+        .par_iter()
+        .enumerate()
+        .filter(|(_, o)| !o.text.trim().is_empty() && o.end_secs > o.start_secs)
+        .map(|(i, ov)| -> Result<(PathBuf, f64, f64)> {
+            let p = tmp_dir.path().join(format!("overlay_{i}.png"));
+            render_video_caption_png(w, h, &ov.text, &p)?;
+            Ok((p, ov.start_secs.max(0.0), ov.end_secs))
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    if cancel.load(Ordering::Relaxed) {
+        return Err(WandelError::Cancelled);
+    }
+
+    on_progress(8.0, "Building GPU render graph...");
+
+    let mut cmd = Command::new(ffmpeg_path);
+    hide_window(&mut cmd);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+
+    // Register inputs: 0..N clips, then overlays, then audio tracks
+    let clip_count = prepared_clips.len();
+    for (i, (path, eff_dur, _, is_still)) in prepared_clips.iter().enumerate() {
+        let clip = &project.clips[i];
+        if *is_still {
+            cmd.args([
+                "-loop",
+                "1",
+                "-t",
+                &format!("{:.3}", eff_dur),
+                "-framerate",
+                &fps.to_string(),
+                "-i",
+            ])
+            .arg(path);
+        } else {
+            if clip.in_secs > 0.01 {
+                cmd.args(["-ss", &format!("{:.3}", clip.in_secs)]);
+            }
+            if clip.out_secs > clip.in_secs + 0.05 {
+                cmd.args(["-t", &format!("{:.3}", clip.out_secs - clip.in_secs)]);
+            }
+            cmd.arg("-i").arg(path);
+        }
+    }
+
+    let overlay_start_idx = clip_count;
+    for (ov_path, _, _) in &prepared_overlays {
+        cmd.arg("-i").arg(ov_path);
+    }
+
+    let audio_start_idx = overlay_start_idx + prepared_overlays.len();
+    for at in &project.audio_tracks {
+        if at.trim_in_secs > 0.01 {
+            cmd.args(["-ss", &format!("{:.3}", at.trim_in_secs)]);
+        }
+        if at.trim_out_secs > at.trim_in_secs + 0.05 {
+            cmd.args(["-t", &format!("{:.3}", at.trim_out_secs - at.trim_in_secs)]);
+        }
+        cmd.arg("-i").arg(&at.path);
+    }
+
+    let mut filters: Vec<String> = Vec::new();
+
+    // Per-clip video & audio normalization
+    for (i, (_, eff_dur, has_audio, is_still)) in prepared_clips.iter().enumerate() {
+        let clip = &project.clips[i];
+        let mut vf: Vec<String> = Vec::new();
+
+        if let Some(crop) = clip.crop.as_ref() {
+            let x = crop.x.clamp(0.0, 0.98);
+            let y = crop.y.clamp(0.0, 0.98);
+            let cw = crop.width.clamp(0.02, 1.0 - x);
+            let ch = crop.height.clamp(0.02, 1.0 - y);
+            vf.push(format!(
+                "crop=trunc(iw*{cw:.5}/2)*2:trunc(ih*{ch:.5}/2)*2:trunc(iw*{x:.5}/2)*2:trunc(ih*{y:.5}/2)*2"
+            ));
+        }
+        match clip.rotate % 360 {
+            90 => vf.push("transpose=1".into()),
+            180 => vf.push("hflip,vflip".into()),
+            270 => vf.push("transpose=2".into()),
+            _ => {}
+        }
+        if clip.flip_h {
+            vf.push("hflip".into());
+        }
+        if clip.flip_v {
+            vf.push("vflip".into());
+        }
+        if let Some(cf) = clip.color_filter.ffmpeg_filter() {
+            vf.push(cf.to_string());
+        }
+        if clip.brightness.abs() > 0.01
+            || (clip.contrast - 1.0).abs() > 0.01
+            || (clip.saturation - 1.0).abs() > 0.01
+        {
+            vf.push(format!(
+                "eq=brightness={:.2}:contrast={:.2}:saturation={:.2}",
+                clip.brightness.clamp(-1.0, 1.0),
+                clip.contrast.clamp(0.2, 2.0),
+                clip.saturation.clamp(0.0, 3.0)
+            ));
+        }
+        if clip.vignette {
+            vf.push("vignette=angle=PI/4".into());
+        }
+
+        if *is_still && clip.ken_burns != KenBurnsPreset::None {
+            let total_frames = ((eff_dur * f64::from(fps)).round() as u32).max(2);
+            let zp = match clip.ken_burns {
+                KenBurnsPreset::ZoomIn => format!(
+                    "scale=2*{w}:2*{h}:force_original_aspect_ratio=increase,crop=2*{w}:2*{h},zoompan=z='min(1.18,1+0.18*on/{total_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s={w}x{h}:fps={fps}"
+                ),
+                KenBurnsPreset::ZoomOut => format!(
+                    "scale=2*{w}:2*{h}:force_original_aspect_ratio=increase,crop=2*{w}:2*{h},zoompan=z='max(1.0,1.18-0.18*on/{total_frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={total_frames}:s={w}x{h}:fps={fps}"
+                ),
+                KenBurnsPreset::PanLeft => format!(
+                    "scale=2*{w}:2*{h}:force_original_aspect_ratio=increase,crop=2*{w}:2*{h},zoompan=z=1.12:x='(iw-iw/zoom)*(1-on/{total_frames})':y='ih/2-(ih/zoom/2)':d={total_frames}:s={w}x{h}:fps={fps}"
+                ),
+                KenBurnsPreset::PanRight => format!(
+                    "scale=2*{w}:2*{h}:force_original_aspect_ratio=increase,crop=2*{w}:2*{h},zoompan=z=1.12:x='(iw-iw/zoom)*(on/{total_frames})':y='ih/2-(ih/zoom/2)':d={total_frames}:s={w}x{h}:fps={fps}"
+                ),
+                KenBurnsPreset::None => String::new(),
+            };
+            vf.push(zp);
+        } else {
+            vf.push(format!(
+                "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black"
+            ));
+        }
+
+        if !*is_still && (clip.speed - 1.0).abs() > 0.01 {
+            let spd = f64::from(clip.speed.clamp(0.25, 4.0));
+            vf.push(format!("setpts=PTS/{spd:.4}"));
+        }
+        vf.push(format!(
+            "fps={fps},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS"
+        ));
+        filters.push(format!("[{i}:v]{}[v{i}]", vf.join(",")));
+
+        // Normalized stereo 48kHz audio per clip (silent track if photo/title/muted)
+        if *has_audio {
+            let mut af: Vec<String> = vec![
+                "aresample=48000".into(),
+                "aformat=sample_fmts=fltp:channel_layouts=stereo".into(),
+            ];
+            let spd = clip.speed.clamp(0.25, 4.0);
+            if (spd - 1.0).abs() > 0.01 {
+                if spd < 0.5 {
+                    af.push(format!("atempo=0.5,atempo={:.4}", spd / 0.5));
+                } else if spd > 2.0 {
+                    af.push(format!("atempo=2.0,atempo={:.4}", spd / 2.0));
+                } else {
+                    af.push(format!("atempo={:.4}", spd));
+                }
+            }
+            if (clip.volume - 1.0).abs() > 0.01 {
+                af.push(format!("volume={:.3}", clip.volume.clamp(0.0, 2.0)));
+            }
+            af.push("asetpts=PTS-STARTPTS".into());
+            filters.push(format!("[{i}:a]{}[a{i}]", af.join(",")));
+        } else {
+            filters.push(format!(
+                "anullsrc=channel_layout=stereo:sample_rate=48000,atrim=0:{eff_dur:.3},asetpts=PTS-STARTPTS[a{i}]"
+            ));
+        }
+    }
+
+    // Chain clips with per-cut transitions (xfade + acrossfade) or hard cuts
+    let mut cur_v = "[v0]".to_string();
+    let mut cur_a = "[a0]".to_string();
+    let mut running_dur = prepared_clips[0].1;
+
+    for (i, (_, next_dur, _, _)) in prepared_clips.iter().enumerate().skip(1) {
+        let next_dur = *next_dur;
+        let trans = project.transitions.get(i - 1);
+        let raw_kind = trans.map(|t| t.kind.as_str()).unwrap_or("none");
+        let is_hard_cut = raw_kind.eq_ignore_ascii_case("none")
+            || trans.map(|t| t.duration_secs <= 0.05).unwrap_or(true);
+
+        let out_v = format!("[vx{i}]");
+        let out_a = format!("[ax{i}]");
+
+        if is_hard_cut {
+            filters.push(format!("{cur_v}[v{i}]concat=n=2:v=1:a=0{out_v}"));
+            filters.push(format!("{cur_a}[a{i}]concat=n=2:v=0:a=1{out_a}"));
+            running_dur += next_dur;
+        } else {
+            let td_req = trans.map(|t| t.duration_secs).unwrap_or(0.75);
+            let max_td = (running_dur.min(next_dur) * 0.45).max(0.05);
+            let td = td_req.clamp(0.1, max_td);
+            let offset = (running_dur - td).max(0.0);
+            let t_id = sanitize_transition_id(raw_kind);
+            filters.push(format!(
+                "{cur_v}[v{i}]xfade=transition={t_id}:duration={td:.3}:offset={offset:.3}{out_v}"
+            ));
+            filters.push(format!(
+                "{cur_a}[a{i}]acrossfade=d={td:.3}:c1=tri:c2=tri{out_a}"
+            ));
+            running_dur = offset + next_dur;
+        }
+
+        cur_v = out_v;
+        cur_a = out_a;
+    }
+
+    // Timed Text Overlays (Track T1)
+    for (idx, (_, st, en)) in prepared_overlays.iter().enumerate() {
+        let in_idx = overlay_start_idx + idx;
+        let next_v = format!("[vov{idx}]");
+        filters.push(format!(
+            "{cur_v}[{in_idx}:v]overlay=0:0:enable='between(t,{st:.3},{en:.3})'{next_v}"
+        ));
+        cur_v = next_v;
+    }
+
+    // Independent Extracted / Music Audio Tracks (Track A1)
+    if !project.audio_tracks.is_empty() {
+        let mut mix_inputs = vec![cur_a.clone()];
+        for (idx, at) in project.audio_tracks.iter().enumerate() {
+            let in_idx = audio_start_idx + idx;
+            let mut af: Vec<String> = vec![
+                "aresample=48000".into(),
+                "aformat=sample_fmts=fltp:channel_layouts=stereo".into(),
+            ];
+            if (at.volume - 1.0).abs() > 0.01 {
+                af.push(format!("volume={:.3}", at.volume.clamp(0.0, 2.0)));
+            }
+            if at.fade_in_secs > 0.05 {
+                af.push(format!("afade=t=in:st=0:d={:.3}", at.fade_in_secs));
+            }
+            if at.fade_out_secs > 0.05 && at.trim_out_secs > at.trim_in_secs + at.fade_out_secs {
+                let dur = at.trim_out_secs - at.trim_in_secs;
+                let st = (dur - at.fade_out_secs).max(0.0);
+                af.push(format!("afade=t=out:st={st:.3}:d={:.3}", at.fade_out_secs));
+            }
+            let delay_ms = (at.start_at_secs.max(0.0) * 1000.0).round() as u64;
+            if delay_ms > 0 {
+                af.push(format!("adelay={delay_ms}|{delay_ms}"));
+            }
+            let lbl = format!("[amx{idx}]");
+            filters.push(format!("[{in_idx}:a]{}{lbl}", af.join(",")));
+            mix_inputs.push(lbl);
+        }
+        filters.push(format!(
+            "{}amix=inputs={}:duration=first:dropout_transition=2:normalize=0[afinal]",
+            mix_inputs.join(""),
+            mix_inputs.len()
+        ));
+        cur_a = "[afinal]".to_string();
+    }
+
+    let (encoder_used, enc_args) = pick_video_encoder(project, hw);
+    cmd.args(["-filter_complex", &filters.join(";")])
+        .args(["-map", &cur_v, "-map", &cur_a])
+        .args(["-c:v", &encoder_used])
+        .args(&enc_args)
+        .args([
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            "-progress",
+            "pipe:1",
+            "-nostats",
+        ])
+        .arg(output)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd.spawn()?;
+    let total_us = running_dur.max(0.1) * 1_000_000.0;
+    if let Some(stdout) = child.stdout.take() {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(std::result::Result::ok) {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(output);
+                return Err(WandelError::Cancelled);
+            }
+            if let Some(us_str) = line.strip_prefix("out_time_us=") {
+                if let Ok(us) = us_str.trim().parse::<f64>() {
+                    let pct = (10.0 + (us / total_us) * 89.0).clamp(10.0, 99.0) as f32;
+                    on_progress(pct, &format!("Rendering with {}...", encoder_used));
+                }
+            }
+        }
+    }
+
+    let out = child.wait_with_output()?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(WandelError::FfmpegFailed(format!(
+            "Timeline render failed: {}",
+            stderr.trim()
+        )));
+    }
+
+    on_progress(100.0, "Export complete");
+    let bytes = std::fs::metadata(output)?.len();
+    Ok(TimelineRenderResult {
+        output_path: output.to_string_lossy().into_owned(),
+        output_bytes: bytes,
+        duration_secs: running_dur,
+        used_fast_copy: false,
+        encoder_used,
+    })
+}

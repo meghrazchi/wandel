@@ -1,0 +1,94 @@
+# Changelog
+
+All notable changes to **Wandel** are documented in this file.
+
+---
+
+## [v7.2.0] - 2026-12-12
+
+### High-Performance iMovie-Style Video Editor Studio & Vast Transition Engine
+- **Multi-Track Video Editor Engine (`crates/wandel-core/src/video_editor.rs`):**
+  - Combine multiple video clips, still photos (with Ken Burns motion: `zoom_in`, `zoom_out`, `pan_left`, `pan_right`), and title cards on a visual timeline.
+  - **Featured Top 10 World-Class Transitions** (`Cross Dissolve`, `Dip to Black`, `Dip to White`, `Smooth Push Left`, `Smooth Push Right`, `Cinema Zoom In`, `Blur Dissolve`, `Iris Circle Open`, `Radial Clock Wipe`, `Diagonal Slash`) plus **46 native FFmpeg `xfade` transitions** across 6 categories (`list_video_transitions`).
+  - **One-Click Extract Sound to Audio Track (`extract_clip_audio`):** Detaches audio from any video clip to `.m4a` onto Track A1 and mutes the source clip so video and sound can be trimmed, shifted, and faded completely independently.
+  - Per-clip Trim In/Out, Split at Playhead, Visual Crop (`InteractiveCropOverlay`), Speed (`0.25x..4x`), Volume/Mute, Color Look, Brightness/Contrast/Saturation, Vignette, and Timed Text Overlays (Track T1).
+  - Zero-re-encode fast-copy concat path for clean cuts, parallel `rayon` asset prep, single-pass FFmpeg `filter_complex` DAG, automatic GPU hardware encoding (Apple VideoToolbox, NVIDIA NVENC, Intel QSV, AMD AMF), live progress streaming, and instant cancellation.
+- **Desktop UI (`VideoEditorModal.tsx`):** Permanent top-header **Editor** button, Command Palette (`⌘K`), and Batch Tools entry, featuring continuous live multi-clip preview, synchronized Track A1 audio preview, filmstrip timeline cards, Top 10 + 46 searchable transition picker with **Apply All** and **Mix**, and `1080p` / `4K` / `9:16` / `1:1` / `4:5` export presets.
+- **CLI & MCP Parity:** `wandel video-transitions`, `wandel video-edit <project.json> -o out.mp4`, and 11th MCP tool `wandel_video_editor` (`list_transitions`, `render_project`, `extract_clip_audio`).
+
+---
+
+## [v7.1.0] - 2026-12-12
+
+### Real-Time 60fps Video & Audio FX Preview Studio
+- **Live 60fps Video FX Preview (`VideoPreviewModal.tsx`, `src/videoFilterPreview.ts`):**
+  - GPU-composited real-time CSS filter & transform chain synced to `VideoSettings` while playing (`colorFilter`, `brightness`, `contrast`, `saturation`, `videoGamma`, `videoHueDeg`, `videoTemperature`, `videoGrayscale`, `videoNoir`, `videoNegate`, `videoBlur`, `videoVignette`, `cinemaBars`, `rotate`, `flip`, and `speed`).
+  - Interactive **Live FX** drawer inside `VideoPreviewModal` auto-synced to Video Settings.
+  - Real-time **Split A/B** Before/After comparison wipe while playing.
+  - One-click **Exact Frame** FFmpeg single-frame verifier (`preview_video_frame_fx` across Core, CLI `wandel video-frame-preview`, MCP `wandel_media_tools` action `preview_frame_fx`, and Tauri).
+- **Real-Time Web Audio FX Preview (`AudioPreviewModal.tsx`):**
+  - Live Web Audio API mastering chain (EQ presets, gain, 80 Hz rumble cut, compressor, muffle, speed) with a 60fps 48-bar live frequency spectrum visualizer (`AnalyserNode`) and **Dry (Bypassed) / Live FX On** A/B toggle.
+
+---
+
+## [v7.0.0] - 2026-12-11
+
+### Lossless Video Metadata & Chapters Studio, PNG AI Prompt Auto-Detect, Cinema Filters & PDF Bookmarks
+- **Lossless Video Metadata & Chapters Studio (`video_meta.rs`, `VideoMetaEditorModal.tsx`):**
+  - Completes the lossless Audio / Photo / Video metadata trifecta across MP4, MOV, MKV, and WebM via `ffprobe` + `ffmpeg -c copy` + `FFMETADATA1` (zero re-encoding).
+  - Tri-state bulk editing, AI provenance tags, YouTube timestamp chapter parsing/embedding (`00:00 Intro`), full strip, CSV Export/Import, CLI (`video-meta-read|write|export|import`), and 10th MCP tool (`wandel_video_meta`).
+- **Photo Metadata Studio Pro (`image_meta.rs`):**
+  - Pure-Rust **Auto-Detect PNG AI Prompt** (`tEXt` chunks from Stable Diffusion / A1111 / ComfyUI / Midjourney -> standardized IPTC XMP) and batch **Rename from Meta** (`{date}_{creator}_{title}`).
+- **Cinema Photo Filters & PDF Bookmarks:**
+  - Pure-Rust Black **Pro-Mist Diffusion** (`--mist`) & **Adaptive Detail Enhance** (`--detail-enhance`) filters.
+  - Lossless PDF Bookmarks (Outline / TOC) extractor & writer (`wandel pdf-bookmarks`, `wandel pdf-set-bookmarks`, MCP `extract_bookmarks` / `set_bookmarks`, Desktop UI).
+
+---
+
+## [v6.9.0] - 2026-12-11
+
+### Single & Bulk Lossless Photo Metadata & AI Provenance Tag Editor Studio
+- Pure-Rust zero-pixel-re-encode container readers & writers (`image_meta.rs`) for JPEG (`APP1`), PNG (`iTXt`/`eXIf`), and WebP (`RIFF XMP`/`VP8X`).
+- Full IPTC `DigitalSourceType` AI-Generated Content disclosure (`trainedAlgorithmicMedia`, `compositeWithTrainedAlgorithmicMedia`, `digitalCapture`, `digitalArt`), PLUS `DataMining` AI training opt-out, AI generator/model/prompt/seed fields, GPS-only strip, full strip, and CSV Export/Import.
+- CLI (`image-meta-read|write|export|import`), 9th MCP tool (`wandel_image_meta`), and Desktop `ImageMetaEditorModal` (permanent top-header **Photo Meta** button).
+
+---
+
+## [v6.8.0] - 2026-12-11
+
+### Audio Tag Studio Pro, Intro/Outro Title Cards, Highlight Bloom / 3D Tilt & PDF Link Extractor
+- Permanent top-header **Tags** button, Command Palette entry, in-modal Add Files, and CSV spreadsheet Export/Import for audio tags (`audio-tags-export|import`, MCP `export_csv|import_csv`).
+- Fade-In/Out Intro & Outro Title Card MP4 generator (`create_title_card_video`, `wandel video-title-card`, MCP `title_card`).
+- Pure-Rust Cinematic Highlight Bloom (`--bloom`) & 3D Perspective Tilt (`--perspective-tilt`).
+- Offline PDF Link & URL Extractor (`extract_pdf_links`, `wandel pdf-links`, MCP `extract_links`).
+
+---
+
+## [v6.7.0] - 2026-12-10
+
+### Engine & UI Performance Overhaul
+- Shared single-parse `HayroPdf` + per-thread `RenderCache` via Rayon `map_init` across all 15 parallel PDF pipelines.
+- Zero-temp-PNG in-memory JPEG PDF assembly in `compare_pdfs` and `redact_pdf_boxes`.
+- 30x faster downscaled `pad_blur`, corner-only rounded corners, parallel gradient fills, deduplicated parallel FFmpeg probing, `requestAnimationFrame` progress coalescing, and `React.lazy` code-split modals.
+
+---
+
+## [v6.6.0] - 2026-12-10
+
+### Kid3-Inspired Single & Bulk Lossless Audio Tag Editor Studio
+- Pure-Rust zero-re-encode audio tagger powered by `lofty` for MP3 (ID3v1/ID3v2), FLAC, M4A/MP4, OGG, Opus, WAV, and AIFF.
+- Tri-state bulk editing (`Keep`/`Set`/`Clear` with `<Multiple Values>`), album cover embedding/extraction, sequential Auto-Numbering (`1..N`), text case cleanup, bidirectional **Tag <-> Filename** templates with live dry-run preview, CLI (`audio-tags-read|write|from-name`, `audio-rename-from-tags`), `wandel_audio_tags` MCP tool, and `AudioTagEditorModal`.
+
+---
+
+## [v5.6.0 - v6.5.0] - Creator Video, Subtitle, QR & PDF Power Suites
+- **v6.5.0:** Smooth `xfade`/`acrossfade` Video Merger, Broadcast Lower-Third Title Cards, Blurred-Background Aspect Pad (`--pad-blur`), 35mm Film Strip frame, and Irreversible Offline PDF Redaction (`pdf-redact`).
+- **v6.4.0:** Live Reactive Audio Waveform video overlay (`--audio-wave`), 2x2 Multi-Cam Video Grid (`video-grid`), Radial Lens Distortion & Glossy Reflection, and Offline Multi-Page Visual PDF Diff (`pdf-diff`).
+- **v6.3.0:** Corner Scannable QR Overlays on Images & Videos, Picture-in-Picture (PiP) Video Compositor (`video-pip`), Auto White Balance, 35mm Light Leak, and Multi-Page Offline PDF QR Scanner (`pdf-qr-scan`).
+- **v6.2.0:** Printable A4 QR Sticker Sheet PDFs (`qr-sheet`), Before/After Video Comparison (`video-compare`), CRT Scanlines & RGB Channel Swap, and PDF to Single Long Scrolling Image (`pdf-long-image`).
+- **v6.1.0:** Pro Offline QR Code Studio (styled modules/eyes, gradients, brand logos, CTA frames, 6 smart templates, offline decoder `qr-scan`, and parallel batch CSV-to-QR `qr-batch`).
+- **v5.6.0 - v6.0.0:** Pure-Rust Instagram Reels & TikTok Subtitle Studio (zero-`libass` `resvg` cue renderer, Karaoke word highlighting, live playback preview, `.srt`/`.vtt` quick-editor, Script-to-SRT generator, viral progress bar, background music mixer, and PDF cover page / chunk splitter / 4-Up / blank-page inserter).
+
+---
+
+For the complete milestone log back to `v1.0.0`, see [docs/PLANS.md](docs/PLANS.md).
