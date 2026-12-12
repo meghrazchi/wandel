@@ -2219,3 +2219,23 @@ pub async fn set_pdf_bookmarks(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn preview_video_frame_fx(
+    path: String,
+    timestamp_secs: f64,
+    settings: wandel_core::VideoSettings,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let input = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::preview_video_frame_fx_data_url(&input, timestamp_secs, &settings, &ffmpeg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}

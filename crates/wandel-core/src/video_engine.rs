@@ -2717,6 +2717,156 @@ pub fn extract_video_poster(
     Ok(size)
 }
 
+/// Renders a single exact FFmpeg preview frame (PNG bytes) at `timestamp_secs` with the active
+/// `VideoSettings` color grading, LUT, blur, vignette, noir, negate, edge-detect, RGB shift,
+/// pixelate, cinema bars, crop, rotate, and flip filters applied.
+pub fn preview_video_frame_fx(
+    input: &Path,
+    timestamp_secs: f64,
+    settings: &VideoSettings,
+    ffmpeg_path: &Path,
+) -> Result<Vec<u8>> {
+    let mut vfilters: Vec<String> = Vec::new();
+
+    if let Some(crop) = settings.custom_crop.as_ref() {
+        let x = crop.x.clamp(0.0, 0.98);
+        let y = crop.y.clamp(0.0, 0.98);
+        let w = crop.width.clamp(0.02, 1.0 - x);
+        let h = crop.height.clamp(0.02, 1.0 - y);
+        vfilters.push(format!(
+            "crop=trunc(iw*{w:.5}/2)*2:trunc(ih*{h:.5}/2)*2:trunc(iw*{x:.5}/2)*2:trunc(ih*{y:.5}/2)*2"
+        ));
+    }
+    match settings.rotate % 360 {
+        90 => vfilters.push("transpose=1".into()),
+        180 => vfilters.push("hflip,vflip".into()),
+        270 => vfilters.push("transpose=2".into()),
+        _ => {}
+    }
+    if settings.flip_horizontal {
+        vfilters.push("hflip".into());
+    }
+    if settings.flip_vertical {
+        vfilters.push("vflip".into());
+    }
+    if settings.video_grayscale {
+        vfilters.push("format=gray".into());
+    }
+    if settings.video_noir {
+        vfilters.push("format=gray,curves=preset=strong_contrast".into());
+    }
+    if settings.video_negate {
+        vfilters.push("negate".into());
+    }
+    if settings.video_edge_detect {
+        vfilters.push("edgedetect=low=0.1:high=0.4".into());
+    }
+    if let Some(color_vf) = settings.color_filter.ffmpeg_filter() {
+        vfilters.push(color_vf.to_string());
+    }
+    if settings.brightness.abs() > 0.01
+        || (settings.contrast - 1.0).abs() > 0.01
+        || (settings.saturation - 1.0).abs() > 0.01
+        || (settings.video_gamma - 1.0).abs() > 0.01
+    {
+        vfilters.push(format!(
+            "eq=brightness={:.2}:contrast={:.2}:saturation={:.2}:gamma={:.2}",
+            settings.brightness.clamp(-1.0, 1.0),
+            settings.contrast.clamp(0.2, 2.0),
+            settings.saturation.clamp(0.0, 3.0),
+            settings.video_gamma.clamp(0.2, 3.0)
+        ));
+    }
+    if settings.video_hue_deg.abs() > 0.5 {
+        vfilters.push(format!(
+            "hue=h={:.1}",
+            settings.video_hue_deg.clamp(-180.0, 180.0)
+        ));
+    }
+    if settings.video_temperature.abs() > 0.02 {
+        let t = settings.video_temperature.clamp(-1.0, 1.0);
+        let rs = (t * 0.22).clamp(-0.3, 0.3);
+        let bs = (-t * 0.22).clamp(-0.3, 0.3);
+        vfilters.push(format!("colorbalance=rs={:.2}:bs={:.2}", rs, bs));
+    }
+    if let Some(lut_path) = settings.lut_path.as_ref().filter(|p| p.is_file()) {
+        let escaped = lut_path
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace(':', "\\:")
+            .replace('\'', "\\'");
+        vfilters.push(format!("lut3d=file='{}'", escaped));
+    }
+    if settings.video_blur > 0.1 {
+        vfilters.push(format!(
+            "gblur=sigma={:.2}",
+            settings.video_blur.clamp(0.1, 20.0)
+        ));
+    }
+    if settings.video_pixelate >= 2 {
+        let b = settings.video_pixelate.min(48);
+        vfilters.push(format!(
+            "scale=max(2\\,iw/{b}):max(2\\,ih/{b}):flags=neighbor,scale=iw*{b}:ih*{b}:flags=neighbor"
+        ));
+    }
+    if settings.video_rgb_shift >= 1 {
+        let px = settings.video_rgb_shift.min(20);
+        vfilters.push(format!("rgbashift=rh={px}:bh=-{px}"));
+    }
+    if settings.video_vignette {
+        vfilters.push("vignette=angle=PI/4".into());
+    }
+    if settings.cinema_bars {
+        vfilters.push(
+            "drawbox=x=0:y=0:w=iw:h=ih*0.12:color=black@1.0:t=fill,drawbox=x=0:y=ih*0.88:w=iw:h=ih*0.12:color=black@1.0:t=fill".into(),
+        );
+    }
+    // Cap preview width to 1280px for instant <150ms response
+    vfilters.push("scale='min(1280,iw)':-2".into());
+
+    let ts = timestamp_secs.max(0.0);
+    let mut cmd = Command::new(ffmpeg_path);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        &format!("{:.3}", ts),
+        "-i",
+    ])
+    .arg(input)
+    .args(["-frames:v", "1", "-vf", &vfilters.join(",")])
+    .args(["-f", "image2pipe", "-vcodec", "png", "pipe:1"]);
+
+    let out = cmd.output()?;
+    if !out.status.success() {
+        return Err(WandelError::FfmpegFailed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    if out.stdout.is_empty() {
+        return Err(WandelError::FfmpegFailed(
+            "FFmpeg frame preview returned empty PNG".into(),
+        ));
+    }
+    Ok(out.stdout)
+}
+
+/// Convenience wrapper returning `preview_video_frame_fx` as a `data:image/png;base64,...` URL.
+pub fn preview_video_frame_fx_data_url(
+    input: &Path,
+    timestamp_secs: f64,
+    settings: &VideoSettings,
+    ffmpeg_path: &Path,
+) -> Result<String> {
+    use base64::Engine;
+    let png = preview_video_frame_fx(input, timestamp_secs, settings, ffmpeg_path)?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&png)
+    ))
+}
+
 /// Composites two videos side-by-side (`hstack`) or stacked vertically (`vstack`) for
 /// Before/After visual comparisons, normalizing resolutions automatically via `scale2ref`.
 pub fn create_comparison_video(

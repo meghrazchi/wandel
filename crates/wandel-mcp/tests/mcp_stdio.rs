@@ -1526,3 +1526,37 @@ fn v70_mcp_schema_and_video_meta_tool() {
         .iter()
         .any(|a| a.as_str() == Some("set_bookmarks")));
 }
+
+#[test]
+fn v71_mcp_schema_checks() {
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list"
+    });
+    let server = McpServer::new(None, None);
+    let out_buf = Arc::new(Mutex::new(Vec::new()));
+    server
+        .run_io(
+            Cursor::new(serde_json::to_string(&req).unwrap().into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
+        .unwrap();
+    let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
+    let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
+    let tools = resp["result"]["tools"].as_array().unwrap();
+
+    let media_tools = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_media_tools")
+        .unwrap();
+    let mprops = media_tools["inputSchema"]["properties"]
+        .as_object()
+        .unwrap();
+    let mactions = mprops["action"]["enum"].as_array().unwrap();
+    assert!(mactions
+        .iter()
+        .any(|a| a.as_str() == Some("preview_frame_fx")));
+    assert!(mprops.contains_key("videoFilter"));
+    assert!(mprops.contains_key("cinemaBars"));
+}

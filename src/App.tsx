@@ -3777,6 +3777,13 @@ export default function App() {
           item={previewItem}
           trimStartSecs={settings.video.trimStartSecs}
           trimEndSecs={settings.video.trimEndSecs}
+          audioSettings={settings.video}
+          onUpdateAudioSettings={(patch) =>
+            setSettings((prev) => ({
+              ...prev,
+              video: { ...prev.video, ...patch },
+            }))
+          }
           onApplyTrim={(start, end) =>
             setSettings((prev) => ({
               ...prev,
@@ -3832,6 +3839,13 @@ export default function App() {
           progressBarHex={settings.video.progressBarHex}
           watermarkStartSecs={settings.video.watermarkStartSecs}
           watermarkEndSecs={settings.video.watermarkEndSecs}
+          videoSettings={settings.video}
+          onUpdateVideoSettings={(patch) =>
+            setSettings((prev) => ({
+              ...prev,
+              video: { ...prev.video, ...patch },
+            }))
+          }
           onApplyVideoCrop={(customCrop) =>
             setSettings((prev) => ({
               ...prev,

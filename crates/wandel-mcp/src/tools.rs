@@ -2893,6 +2893,57 @@ fn tool_media_tools(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 .map(|bytes| json!({ "output": output_str, "bytes": bytes }))
                 .map_err(|e| e.to_string())
         }
+        "preview_frame_fx" => {
+            let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
+                return ToolCallOutcome::err("'input' video path is required");
+            };
+            let at = args.get("seconds").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let mut vs = VideoSettings {
+                brightness: args
+                    .get("videoBrightness")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32,
+                contrast: args
+                    .get("videoContrast")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.0) as f32,
+                saturation: args
+                    .get("videoSaturation")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.0) as f32,
+                video_noir: args
+                    .get("videoNoir")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                cinema_bars: args
+                    .get("cinemaBars")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                ..Default::default()
+            };
+            if let Some(vf) = str_arg(args, "videoFilter") {
+                vs.color_filter = match vf {
+                    "cinematic" => wandel_core::VideoColorFilter::Cinematic,
+                    "vintage" => wandel_core::VideoColorFilter::Vintage,
+                    "vivid" => wandel_core::VideoColorFilter::Vivid,
+                    "warm" => wandel_core::VideoColorFilter::Warm,
+                    "cool" => wandel_core::VideoColorFilter::Cool,
+                    "bw_tonal" => wandel_core::VideoColorFilter::BwTonal,
+                    "super8" => wandel_core::VideoColorFilter::Super8,
+                    _ => wandel_core::VideoColorFilter::None,
+                };
+            }
+            wandel_core::preview_video_frame_fx(&input, at, &vs, ffmpeg)
+                .and_then(|png_bytes| {
+                    if let Some(parent) = output.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(&output, &png_bytes)?;
+                    Ok(png_bytes.len() as u64)
+                })
+                .map(|bytes| json!({ "output": output_str, "bytes": bytes, "seconds": at }))
+                .map_err(|e| e.to_string())
+        }
         "convert_subtitles" => {
             let Some(input) = str_arg(args, "input").map(PathBuf::from) else {
                 return ToolCallOutcome::err("'input' subtitle path is required");

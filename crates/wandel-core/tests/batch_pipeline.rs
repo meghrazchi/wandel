@@ -6655,3 +6655,49 @@ fn v70_video_meta_chapters_ai_png_autodetect_cinema_filters_and_pdf_bookmarks() 
     assert!(stripped.title.is_none());
     assert!(stripped.chapters.is_empty());
 }
+
+#[test]
+fn v71_video_frame_fx_preview() {
+    use wandel_core::{preview_video_frame_fx, VideoColorFilter};
+
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let dir = tempdir().unwrap();
+    let vid = dir.path().join("fx_src.mp4");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1.5:size=160x120:rate=15",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&vid)
+        .status()
+        .unwrap()
+        .success());
+
+    let vs = VideoSettings {
+        color_filter: VideoColorFilter::Cinematic,
+        brightness: 0.1,
+        contrast: 1.2,
+        saturation: 1.15,
+        video_vignette: true,
+        cinema_bars: true,
+        ..Default::default()
+    };
+    let png_bytes = preview_video_frame_fx(&vid, 0.5, &vs, &ffmpeg).unwrap();
+    assert!(png_bytes.len() > 200);
+    assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let decoded = image::load_from_memory(&png_bytes).unwrap();
+    assert_eq!(decoded.width(), 160);
+    assert_eq!(decoded.height(), 120);
+}

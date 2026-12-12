@@ -1,18 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Camera, Check, Crop, Move, Pause, Play, RotateCcw, Scissors, Smartphone, X } from "lucide-react";
 import {
+  Camera,
+  Check,
+  Columns2,
+  Crop,
+  Loader2,
+  Move,
+  Pause,
+  Play,
+  RotateCcw,
+  Scissors,
+  SlidersHorizontal,
+  Smartphone,
+  Sparkles,
+  X,
+} from "lucide-react";
+import {
+  DEFAULT_SETTINGS,
   NormalizedCrop,
   QueueItem,
   SubtitleCue,
   SubtitlePosition,
   SubtitleStyle,
   TextWatermarkSettings,
+  VideoColorFilter,
+  VideoSettings,
   WatermarkPosition,
   WatermarkSettings,
   formatDuration,
 } from "../types";
+import {
+  buildVideoCssFilter,
+  buildVideoTransformCss,
+  clampSplitPercent,
+  hasActiveVideoFx,
+} from "../videoFilterPreview";
 import {
   CropAspectLock,
   CropGuideMode,
@@ -39,6 +63,8 @@ interface VideoPreviewModalProps {
   progressBarHex?: string | null;
   watermarkStartSecs?: number | null;
   watermarkEndSecs?: number | null;
+  videoSettings?: VideoSettings;
+  onUpdateVideoSettings?: (patch: Partial<VideoSettings>) => void;
   onUpdateWatermarkPos?: (kind: "logo" | "text", x: number, y: number) => void;
   onApplyVideoCrop?: (crop: NormalizedCrop | null) => void;
   onApplyTrim: (start: number | null, end: number | null) => void;
@@ -100,14 +126,25 @@ export function VideoPreviewModal({
   progressBarHex = null,
   watermarkStartSecs,
   watermarkEndSecs,
+  videoSettings,
+  onUpdateVideoSettings,
   onUpdateWatermarkPos,
   onApplyVideoCrop,
   onApplyTrim,
   onClose,
 }: VideoPreviewModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const origVideoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const draggingWmRef = useRef(false);
+  const [liveFx, setLiveFx] = useState<VideoSettings>(
+    () => videoSettings ?? DEFAULT_SETTINGS.video
+  );
+  const [showLiveFx, setShowLiveFx] = useState(false);
+  const [splitCompare, setSplitCompare] = useState(false);
+  const [splitPct, setSplitPct] = useState(50);
+  const [exactFrameUrl, setExactFrameUrl] = useState<string | null>(null);
+  const [renderingExact, setRenderingExact] = useState(false);
   const [duration, setDuration] = useState<number>(item.durationSecs ?? 0);
   const [currentTime, setCurrentTime] = useState<number>(trimStartSecs ?? 0);
   const [cropMode, setCropMode] = useState(initialCropMode);
@@ -132,6 +169,51 @@ export function VideoPreviewModal({
   const [snapshotStatus, setSnapshotStatus] = useState<string | null>(null);
 
   const srcUrl = convertFileSrc(item.path);
+  const cssFilter = buildVideoCssFilter(liveFx);
+  const cssTransform = buildVideoTransformCss(liveFx);
+  const fxActive = hasActiveVideoFx(liveFx);
+
+  useEffect(() => {
+    const rate = Math.min(4, Math.max(0.25, liveFx.speed || 1));
+    if (videoRef.current) videoRef.current.playbackRate = rate;
+    if (origVideoRef.current) origVideoRef.current.playbackRate = rate;
+  }, [liveFx.speed, splitCompare]);
+
+  useEffect(() => {
+    if (!splitCompare || !videoRef.current || !origVideoRef.current) return;
+    origVideoRef.current.currentTime = videoRef.current.currentTime;
+    if (!videoRef.current.paused) {
+      void origVideoRef.current.play();
+    } else {
+      origVideoRef.current.pause();
+    }
+  }, [splitCompare, isPlaying]);
+
+  const updateLiveFx = (patch: Partial<VideoSettings>) => {
+    setLiveFx((prev) => {
+      const next = { ...prev, ...patch };
+      onUpdateVideoSettings?.(patch);
+      return next;
+    });
+    setExactFrameUrl(null);
+  };
+
+  const handleExactFfmpegPreview = async () => {
+    setRenderingExact(true);
+    setSnapshotStatus(null);
+    try {
+      const dataUrl = await invoke<string>("preview_video_frame_fx", {
+        path: item.path,
+        timestampSecs: currentTime,
+        settings: liveFx,
+      });
+      setExactFrameUrl(dataUrl);
+    } catch (err) {
+      setSnapshotStatus(`Exact preview failed: ${String(err)}`);
+    } finally {
+      setRenderingExact(false);
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -291,6 +373,46 @@ export function VideoPreviewModal({
               )}
             <button
               type="button"
+              onClick={() => setShowLiveFx((v) => !v)}
+              title="Real-time 60fps color grading & video FX controls"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                showLiveFx || fxActive
+                  ? "border-violet-500 bg-violet-600 text-white"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Live FX
+            </button>
+            <button
+              type="button"
+              onClick={() => setSplitCompare((v) => !v)}
+              title="Toggle real-time Before/After split-screen comparison while playing"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                splitCompare
+                  ? "border-sky-500 bg-sky-600 text-white"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              }`}
+            >
+              <Columns2 className="h-3.5 w-3.5" />
+              Split A/B
+            </button>
+            <button
+              type="button"
+              disabled={renderingExact}
+              onClick={() => void handleExactFfmpegPreview()}
+              title="Render exact single-frame FFmpeg output at current playhead (supports LUTs, edge-detect, pixelate)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              {renderingExact ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-500" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-violet-500" />
+              )}
+              Exact Frame
+            </button>
+            <button
+              type="button"
               onClick={() => setShowSafeZone((v) => !v)}
               title="Overlay Instagram Reels / TikTok UI safe-zone margins"
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
@@ -354,13 +476,110 @@ export function VideoPreviewModal({
               ref={videoRef}
               src={srcUrl}
               onLoadedMetadata={handleLoadedMetadata}
-              onTimeUpdate={handleTimeUpdate}
-              onEnded={() => setIsPlaying(false)}
+              onTimeUpdate={() => {
+                handleTimeUpdate();
+                if (
+                  splitCompare &&
+                  videoRef.current &&
+                  origVideoRef.current &&
+                  Math.abs(origVideoRef.current.currentTime - videoRef.current.currentTime) > 0.12
+                ) {
+                  origVideoRef.current.currentTime = videoRef.current.currentTime;
+                }
+              }}
+              onPlay={() => {
+                setIsPlaying(true);
+                if (splitCompare && origVideoRef.current && videoRef.current) {
+                  origVideoRef.current.currentTime = videoRef.current.currentTime;
+                  void origVideoRef.current.play();
+                }
+              }}
+              onPause={() => {
+                setIsPlaying(false);
+                origVideoRef.current?.pause();
+              }}
+              onEnded={() => {
+                setIsPlaying(false);
+                origVideoRef.current?.pause();
+              }}
               onClick={dragWmMode || cropMode ? undefined : togglePlay}
-              className={`max-h-[54vh] max-w-full rounded-lg ${
+              style={{
+                filter: cssFilter === "none" ? undefined : cssFilter,
+                transform: cssTransform === "none" ? undefined : cssTransform,
+              }}
+              className={`max-h-[54vh] max-w-full rounded-lg transition-[filter] duration-75 ${
                 dragWmMode || cropMode ? "cursor-crosshair" : "cursor-pointer"
               }`}
             />
+            {splitCompare && (
+              <>
+                <video
+                  ref={origVideoRef}
+                  src={srcUrl}
+                  muted
+                  playsInline
+                  style={{
+                    clipPath: `inset(0 ${100 - splitPct}% 0 0)`,
+                  }}
+                  className="pointer-events-none absolute inset-0 h-full w-full rounded-lg object-contain"
+                />
+                <div
+                  className="pointer-events-none absolute inset-y-0 z-20 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.85)]"
+                  style={{ left: `${splitPct}%` }}
+                >
+                  <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-violet-300">
+                    Live FX
+                  </span>
+                  <span className="absolute right-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-200">
+                    Original
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={95}
+                  value={splitPct}
+                  onChange={(e) => setSplitPct(clampSplitPercent(Number(e.target.value)))}
+                  aria-label="Before/After split wipe"
+                  className="absolute inset-x-0 bottom-2 z-30 mx-auto w-48 accent-sky-400 cursor-ew-resize"
+                />
+              </>
+            )}
+            {liveFx.videoVignette && (
+              <div
+                className="pointer-events-none absolute inset-0 z-10 rounded-lg"
+                style={{
+                  background:
+                    "radial-gradient(circle, rgba(0,0,0,0) 48%, rgba(0,0,0,0.68) 100%)",
+                }}
+              />
+            )}
+            {liveFx.cinemaBars && (
+              <>
+                <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[12%] bg-black" />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[12%] bg-black" />
+              </>
+            )}
+            {exactFrameUrl && (
+              <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/90 rounded-lg">
+                <img
+                  src={exactFrameUrl}
+                  alt="Exact FFmpeg FX preview frame"
+                  className="max-h-full max-w-full rounded-lg object-contain"
+                />
+                <button
+                  type="button"
+                  onClick={() => setExactFrameUrl(null)}
+                  className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-lg bg-zinc-900/90 border border-zinc-700 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                  Back to Live Video
+                </button>
+                <span className="absolute left-2 top-2 rounded bg-violet-600/90 px-2 py-0.5 text-[10px] font-semibold text-white">
+                  Exact FFmpeg Frame @ {currentTime.toFixed(2)}s
+                </span>
+              </div>
+            )}
             {showSafeZone && (
               <div className="pointer-events-none absolute inset-0 z-10">
                 <div className="absolute inset-x-0 top-0 h-[12%] border-b border-dashed border-rose-400/70 bg-rose-500/20 flex items-center justify-center">
@@ -556,6 +775,179 @@ export function VideoPreviewModal({
             )}
           </div>
         </div>
+
+        {/* Interactive Live FX Grading Drawer */}
+        {showLiveFx && (
+          <div className="border-t border-zinc-200 bg-zinc-100/90 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/95">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-violet-500">
+                Real-Time 60fps Color & FX Preview (auto-synced to Video Settings)
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  updateLiveFx({
+                    colorFilter: "none",
+                    brightness: 0,
+                    contrast: 1,
+                    saturation: 1,
+                    videoGamma: 1,
+                    videoHueDeg: 0,
+                    videoTemperature: 0,
+                    videoBlur: 0,
+                    videoVignette: false,
+                    videoNoir: false,
+                    videoNegate: false,
+                    cinemaBars: false,
+                    speed: 1,
+                  })
+                }
+                className="text-[11px] text-zinc-500 hover:text-zinc-200 cursor-pointer"
+              >
+                Reset FX
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-[11px]">
+              <label className="flex flex-col gap-0.5">
+                <span className="text-zinc-400">Color Look</span>
+                <select
+                  value={liveFx.colorFilter ?? "none"}
+                  onChange={(e) =>
+                    updateLiveFx({ colorFilter: e.target.value as VideoColorFilter })
+                  }
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-100"
+                >
+                  <option value="none">None</option>
+                  <option value="cinematic">Cinematic</option>
+                  <option value="vintage">Vintage</option>
+                  <option value="vivid">Vivid</option>
+                  <option value="warm">Warm</option>
+                  <option value="cool">Cool</option>
+                  <option value="bw_tonal">B&amp;W Tonal</option>
+                  <option value="super8">Super 8</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-zinc-400">Brightness ({(liveFx.brightness ?? 0).toFixed(2)})</span>
+                <input
+                  type="range"
+                  min={-0.6}
+                  max={0.6}
+                  step={0.05}
+                  value={liveFx.brightness ?? 0}
+                  onChange={(e) => updateLiveFx({ brightness: Number(e.target.value) })}
+                  className="accent-violet-500"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-zinc-400">Contrast ({(liveFx.contrast ?? 1).toFixed(2)})</span>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={1.8}
+                  step={0.05}
+                  value={liveFx.contrast ?? 1}
+                  onChange={(e) => updateLiveFx({ contrast: Number(e.target.value) })}
+                  className="accent-violet-500"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-zinc-400">Saturation ({(liveFx.saturation ?? 1).toFixed(2)})</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={2.4}
+                  step={0.05}
+                  value={liveFx.saturation ?? 1}
+                  onChange={(e) => updateLiveFx({ saturation: Number(e.target.value) })}
+                  className="accent-violet-500"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-zinc-400">Temp ({(liveFx.videoTemperature ?? 0).toFixed(2)})</span>
+                <input
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={liveFx.videoTemperature ?? 0}
+                  onChange={(e) => updateLiveFx({ videoTemperature: Number(e.target.value) })}
+                  className="accent-violet-500"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-zinc-400">Hue ({Math.round(liveFx.videoHueDeg ?? 0)}deg)</span>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={5}
+                  value={liveFx.videoHueDeg ?? 0}
+                  onChange={(e) => updateLiveFx({ videoHueDeg: Number(e.target.value) })}
+                  className="accent-violet-500"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-zinc-400">Blur ({(liveFx.videoBlur ?? 0).toFixed(1)}px)</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={12}
+                  step={0.5}
+                  value={liveFx.videoBlur ?? 0}
+                  onChange={(e) => updateLiveFx({ videoBlur: Number(e.target.value) })}
+                  className="accent-violet-500"
+                />
+              </label>
+              <label className="flex flex-col gap-0.5">
+                <span className="text-zinc-400">Speed ({(liveFx.speed ?? 1).toFixed(2)}x)</span>
+                <input
+                  type="range"
+                  min={0.25}
+                  max={2.5}
+                  step={0.05}
+                  value={liveFx.speed ?? 1}
+                  onChange={(e) => updateLiveFx({ speed: Number(e.target.value) })}
+                  className="accent-violet-500"
+                />
+              </label>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-300">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(liveFx.videoVignette)}
+                  onChange={(e) => updateLiveFx({ videoVignette: e.target.checked })}
+                />
+                Vignette
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(liveFx.cinemaBars)}
+                  onChange={(e) => updateLiveFx({ cinemaBars: e.target.checked })}
+                />
+                Cinema Bars (2.39:1)
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(liveFx.videoNoir)}
+                  onChange={(e) => updateLiveFx({ videoNoir: e.target.checked })}
+                />
+                Film Noir
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(liveFx.videoNegate)}
+                  onChange={(e) => updateLiveFx({ videoNegate: e.target.checked })}
+                />
+                Negative Invert
+              </label>
+            </div>
+          </div>
+        )}
 
         {/* Interactive Visual Trim Controls */}
         <div className="space-y-3 border-t border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-900/80">

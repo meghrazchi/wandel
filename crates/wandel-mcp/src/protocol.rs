@@ -744,7 +744,8 @@ pub fn tool_definitions() -> Value {
                             "pip_video",
                             "video_grid",
                             "xfade_videos",
-                            "title_card"
+                            "title_card",
+                            "preview_frame_fx"
                         ]
                     },
                     "input": { "type": "string" },
@@ -775,7 +776,13 @@ pub fn tool_definitions() -> Value {
                     "width": { "type": "integer", "minimum": 160, "default": 1280 },
                     "height": { "type": "integer", "minimum": 80, "default": 720 },
                     "colorHex": { "type": "string", "default": "#6366f1" },
-                    "bgHex": { "type": "string", "default": "#18181b" }
+                    "bgHex": { "type": "string", "default": "#18181b" },
+                    "videoFilter": { "type": "string", "enum": ["none", "cinematic", "vintage", "vivid", "warm", "cool", "bw_tonal", "super8"], "default": "none" },
+                    "videoBrightness": { "type": "number", "minimum": -1.0, "maximum": 1.0, "default": 0.0 },
+                    "videoContrast": { "type": "number", "minimum": 0.2, "maximum": 2.0, "default": 1.0 },
+                    "videoSaturation": { "type": "number", "minimum": 0.0, "maximum": 3.0, "default": 1.0 },
+                    "videoNoir": { "type": "boolean", "default": false },
+                    "cinemaBars": { "type": "boolean", "default": false }
                 },
                 "required": ["action", "output"],
                 "additionalProperties": false

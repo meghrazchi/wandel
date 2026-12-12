@@ -71,7 +71,8 @@ pub use video_engine::{
     create_audio_waveform, create_comparison_video, create_crossfade_video, create_pip_video,
     create_podcast_video, create_slideshow_video, create_title_card_video, create_video_grid,
     create_video_storyboard, extract_video_frames, extract_video_poster, merge_audio, merge_videos,
-    probe_hardware, split_media_segments, HardwareCapabilities,
+    preview_video_frame_fx, preview_video_frame_fx_data_url, probe_hardware, split_media_segments,
+    HardwareCapabilities,
 };
 pub use video_meta::{
     export_video_meta_csv, format_youtube_chapters, import_video_meta_csv, parse_youtube_chapters,

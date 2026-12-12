@@ -1932,6 +1932,28 @@ enum Commands {
         bookmarks: Vec<String>,
     },
 
+    /// Render a single exact FFmpeg preview PNG frame at a timestamp with live color/FX filters
+    VideoFramePreview {
+        input: PathBuf,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Timestamp in seconds (default 0.0)
+        #[arg(long, default_value_t = 0.0)]
+        at: f64,
+        #[arg(long)]
+        video_filter: Option<String>,
+        #[arg(long, allow_hyphen_values = true, default_value_t = 0.0)]
+        brightness: f32,
+        #[arg(long, default_value_t = 1.0)]
+        contrast: f32,
+        #[arg(long, default_value_t = 1.0)]
+        saturation: f32,
+        #[arg(long)]
+        noir: bool,
+        #[arg(long)]
+        cinema_bars: bool,
+    },
+
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
     Mcp {
         /// Optional sandbox root directory (repeatable; restricts all MCP file access)
@@ -4510,6 +4532,63 @@ fn run() {
                 ),
                 Err(e) => {
                     eprintln!("PDF set bookmarks failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::VideoFramePreview {
+            input,
+            output,
+            at,
+            video_filter,
+            brightness,
+            contrast,
+            saturation,
+            noir,
+            cinema_bars,
+        } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            let mut vs = VideoSettings {
+                brightness: brightness.clamp(-1.0, 1.0),
+                contrast: contrast.clamp(0.2, 2.0),
+                saturation: saturation.clamp(0.0, 3.0),
+                video_noir: noir,
+                cinema_bars,
+                ..Default::default()
+            };
+            if let Some(vf) = video_filter.as_deref() {
+                vs.color_filter = match vf.to_ascii_lowercase().as_str() {
+                    "cinematic" => wandel_core::VideoColorFilter::Cinematic,
+                    "vintage" => wandel_core::VideoColorFilter::Vintage,
+                    "vivid" => wandel_core::VideoColorFilter::Vivid,
+                    "warm" => wandel_core::VideoColorFilter::Warm,
+                    "cool" => wandel_core::VideoColorFilter::Cool,
+                    "bw_tonal" | "bw" => wandel_core::VideoColorFilter::BwTonal,
+                    "super8" => wandel_core::VideoColorFilter::Super8,
+                    _ => wandel_core::VideoColorFilter::None,
+                };
+            }
+            match wandel_core::preview_video_frame_fx(&input, at, &vs, ff) {
+                Ok(png_bytes) => {
+                    if let Some(parent) = output.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if let Err(e) = std::fs::write(&output, &png_bytes) {
+                        eprintln!("Failed to save preview PNG: {}", e);
+                        std::process::exit(1);
+                    }
+                    println!(
+                        "Rendered FX preview frame ({:.2}s) -> {} ({:.1} KB)",
+                        at,
+                        output.display(),
+                        png_bytes.len() as f64 / 1024.0
+                    );
+                }
+                Err(e) => {
+                    eprintln!("Video frame preview failed: {}", e);
                     std::process::exit(1);
                 }
             }
