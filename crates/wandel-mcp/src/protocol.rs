@@ -978,7 +978,7 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "wandel_video_editor",
-            "description": "High-performance iMovie-style multi-track video editor & vast transition engine (46 native FFmpeg xfade transitions including Top 10 World-Class shelf, per-clip trim/crop/speed/color/Ken Burns, independent extracted/music audio tracks, timed text overlays, and GPU hardware-accelerated rendering).",
+            "description": "High-performance multi-track video editor & vast transition engine (46 native FFmpeg xfade transitions including Top 10 World-Class shelf, per-clip trim/crop/speed/color/Ken Burns, independent extracted/music audio tracks, timed text overlays, and GPU hardware-accelerated rendering).",
             "inputSchema": {
                 "type": "object",
                 "properties": {

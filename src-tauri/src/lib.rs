@@ -310,6 +310,10 @@ pub fn run() {
             commands::generate_clip_filmstrip,
             commands::render_timeline_project,
             commands::cancel_timeline_render,
+            commands::detach_clip_audio_inline,
+            commands::extract_audio_peaks,
+            commands::save_timeline_project_file,
+            commands::load_timeline_project_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

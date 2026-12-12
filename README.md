@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v7.2.0](#whats-new-in-wandel-v720)
+- [What's New in Wandel v7.3.0](#whats-new-in-wandel-v730)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,14 +57,14 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v7.2.0
+## What's New in Wandel v7.3.0
 
-- **iMovie-Style Multi-Track Video Editor Studio (`VideoEditorModal`):** Open from the permanent top-header **Editor** button, Command Palette (`⌘K`), or Batch Tools. Add, combine, reorder, split, and trim multiple video clips, still photos (with Ken Burns motion), and title cards with continuous live multi-clip preview.
-- **Top 10 World-Class Transitions + 46 Native Transitions:** Pinned **Top 10** favorites shelf (`Cross Dissolve`, `Dip to Black`, `Dip to White`, `Smooth Push Left/Right`, `Cinema Zoom In`, `Blur Dissolve`, `Iris Circle Open`, `Radial Clock Wipe`, `Diagonal Slash`) plus a searchable **46-transition** library across 6 categories, with **Apply All** and **Randomize**.
-- **Extract Sound & Independent Video/Audio Trimming:** One-click **Extract Sound** detaches audio from any video clip onto Track A1 and mutes the source clip so you can trim, shift, and fade video and sound independently, alongside timed text overlays (Track T1) and per-clip visual crop.
-- **High-Performance GPU Rendering:** Zero-re-encode fast-copy path for clean cuts, parallel `rayon` asset prep, single-pass FFmpeg `filter_complex` DAG, and automatic GPU hardware encoding (Apple VideoToolbox, NVIDIA NVENC, Intel QSV, AMD AMF) with live progress & cancel, plus CLI (`wandel video-transitions`, `wandel video-edit`) and 11th MCP tool (`wandel_video_editor`).
+- **Precision Proportional Multi-Track Timeline (`VideoEditorModal`):** Calibrated **Time Ruler Bar** with zoom (`20..120 px/s` + **Fit**), full-height **Draggable Playhead Cursor** with floating timecode badge (`00:12.45`), live **Hover Skimmer**, and continuous **small-video filmstrip thumbnails** across every clip on Track V1.
+- **Zero-Dialog Inline Detach Audio & Real Waveform Bars:** Press `D` or click **Detach Audio** on any video clip to immediately extract its sound onto Track A1 as a green waveform strip with **80 real RMS amplitude peak bars**, then drag its edges to trim or drag the bar to slide independently from the video (plus Split `S` for both video and audio).
+- **Flexible Direct-Drag Crop Studio:** Switch between **Fit**, **Crop to Fill** (full 8-handle direct-drag + `CropToolbar` aspect locks, composition guides, exact pixel inputs, and arrow nudging), and **Ken Burns** (custom dragged green Start & red End crop boxes with Swap).
+- **Complete Editor Workflow:** **Undo / Redo** (`⌘Z` / `⌘⇧Z`), **Save & Open `.wandelproj.json`**, keyboard shortcuts (`Space`, `S`, `D`, `C`, `Left/Right`), Top 10 World-Class Transitions + 46 native transitions, and GPU hardware-accelerated export.
 
-> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.2.0`, `v7.1.0`, `v7.0.0`, `v6.9.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
+> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.3.0`, `v7.2.0`, `v7.1.0`, `v7.0.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
 
 ---
 
@@ -255,8 +255,8 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 11-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md): Full version-by-version release notes (`v7.2.0` and all previous releases).
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v7.2.0`.
+- [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md): Full version-by-version release notes (`v7.3.0` and all previous releases).
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v7.3.0`.
 
 ---
 

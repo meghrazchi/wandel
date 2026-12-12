@@ -4,9 +4,25 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.3.0] - 2026-12-12
+
+### Precision Multi-Track Timeline, Inline Detach Audio, Scrubber Cursor & Direct-Drag Crop Studio
+- **Zero-Dialog Inline Detach Audio & Real Waveform Bars (`detach_clip_audio_cached`, `extract_audio_peaks`):**
+  - Press `D` or click **Detach Audio** on any video clip to immediately extract its audio into Wandel's cache, compute 80 real RMS amplitude peak bars, mute the source clip, and drop a linked green audio waveform strip directly onto Track A1.
+  - Deleting a detached strip automatically restores the source clip's audio.
+- **Calibrated Time Bar, Playhead Cursor & Continuous Small-Video Filmstrips (`src/timelineUtils.ts`, `VideoEditorModal.tsx`):**
+  - Proportional time-scaled timeline (`20..120 px/s` zoom slider + **Fit** button) with calibrated Time Ruler ticks, full-height draggable red Playhead Cursor + floating timecode badge (`00:12.45`), and live Hover Skimmer.
+  - Continuous 10-frame small-video filmstrip tiling across every clip on Track V1.
+  - Direct-drag left/right edge trim handles on BOTH Track V1 video clips and Track A1 audio clips, plus direct-drag horizontal sliding on Track A1 audio clips and Playhead Split (`S`) for both video and audio.
+- **Flexible Direct-Drag Crop Studio:**
+  - 3 modes directly on the live monitor: **Fit**, **Crop to Fill** (full `CropToolbar` + `InteractiveCropOverlay` aspect locks, composition guides, exact pixel inputs, and arrow nudging), and **Ken Burns** (custom dragged green Start & red End crop boxes with Swap, rendered smoothly on both photos and videos).
+- **Complete Editor Ergonomics:** Full **Undo / Redo** (`⌘Z` / `⌘⇧Z`), **Save & Open `.wandelproj.json`**, and keyboard shortcuts (`Space`, `S`, `D`, `C`, `Left/Right`).
+
+---
+
 ## [v7.2.0] - 2026-12-12
 
-### High-Performance iMovie-Style Video Editor Studio & Vast Transition Engine
+### High-Performance Multi-Track Video Editor Studio & Vast Transition Engine
 - **Multi-Track Video Editor Engine (`crates/wandel-core/src/video_editor.rs`):**
   - Combine multiple video clips, still photos (with Ken Burns motion: `zoom_in`, `zoom_out`, `pan_left`, `pan_right`), and title cards on a visual timeline.
   - **Featured Top 10 World-Class Transitions** (`Cross Dissolve`, `Dip to Black`, `Dip to White`, `Smooth Push Left`, `Smooth Push Right`, `Cinema Zoom In`, `Blur Dissolve`, `Iris Circle Open`, `Radial Clock Wipe`, `Diagonal Slash`) plus **46 native FFmpeg `xfade` transitions** across 6 categories (`list_video_transitions`).

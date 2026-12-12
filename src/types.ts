@@ -503,6 +503,8 @@ export interface TimelineClip {
   saturation: number;
   vignette: boolean;
   kenBurns: KenBurnsPreset;
+  kenBurnsStart?: NormalizedCrop | null;
+  kenBurnsEnd?: NormalizedCrop | null;
   titleText?: string | null;
   subtitleText?: string | null;
   bgHex?: string | null;
@@ -529,6 +531,16 @@ export interface TimelineAudioTrack {
   fadeInSecs: number;
   fadeOutSecs: number;
   sourceDurationSecs?: number;
+  /** UI-only normalized waveform peak bars (0..1) */
+  peaks?: number[];
+  /** Optional clip ID this audio was detached from */
+  linkedClipId?: string;
+}
+
+export interface DetachedAudioResult {
+  path: string;
+  durationSecs: number;
+  peaks: number[];
 }
 
 export interface TimelineOverlay {

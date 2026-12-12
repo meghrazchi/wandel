@@ -2345,3 +2345,74 @@ pub fn cancel_timeline_render(state: State<'_, AppState>) {
         }
     }
 }
+
+#[tauri::command]
+pub async fn detach_clip_audio_inline(
+    video_path: String,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::DetachedAudioResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let ffprobe = state.ffprobe_path.clone();
+    let inp = PathBuf::from(video_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::detach_clip_audio_cached(&inp, &ffmpeg, ffprobe.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn extract_audio_peaks(
+    media_path: String,
+    bins: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<f32>, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not found".to_string())?;
+    let inp = PathBuf::from(media_path);
+    let count = bins.unwrap_or(80);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::extract_audio_peaks(&inp, count, &ffmpeg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_timeline_project_file(
+    path: String,
+    project: wandel_core::TimelineProject,
+) -> Result<u64, String> {
+    let json = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
+    let out = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || -> std::io::Result<u64> {
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&out, json.as_bytes())?;
+        Ok(json.len() as u64)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn load_timeline_project_file(
+    path: String,
+) -> Result<wandel_core::TimelineProject, String> {
+    let inp = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || -> Result<wandel_core::TimelineProject, String> {
+        let raw = std::fs::read_to_string(&inp).map_err(|e| e.to_string())?;
+        serde_json::from_str(&raw).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

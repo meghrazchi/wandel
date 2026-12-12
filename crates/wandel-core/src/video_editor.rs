@@ -1,4 +1,4 @@
-//! High-performance iMovie-style multi-track video editor & vast transition engine.
+//! High-performance multi-track video editor & vast transition engine.
 //!
 //! Supports combining multiple video clips, photos (with Ken Burns motion), and title cards,
 //! per-clip trim/split/crop/speed/color/volume, 46 native FFmpeg `xfade` transitions
@@ -463,6 +463,12 @@ pub struct TimelineClip {
     pub vignette: bool,
     #[serde(default)]
     pub ken_burns: KenBurnsPreset,
+    /// Optional custom Start crop box for interactive Ken Burns animation.
+    #[serde(default)]
+    pub ken_burns_start: Option<NormalizedCrop>,
+    /// Optional custom End crop box for interactive Ken Burns animation.
+    #[serde(default)]
+    pub ken_burns_end: Option<NormalizedCrop>,
     /// Title card fields (used when `kind == ClipKind::TitleCard`).
     #[serde(default)]
     pub title_text: Option<String>,
@@ -661,6 +667,96 @@ pub fn extract_clip_audio(
     Ok((dur, bytes))
 }
 
+/// Result returned by inline zero-dialog audio detachment (`detach_clip_audio_cached`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetachedAudioResult {
+    pub path: String,
+    pub duration_secs: f64,
+    pub peaks: Vec<f32>,
+}
+
+/// Extracts `bins` normalized (`0.0..=1.0`) RMS amplitude waveform peaks from any audio or video
+/// file using a fast single-pass 8 kHz mono `s16le` FFmpeg pipe (~40ms).
+pub fn extract_audio_peaks(media_path: &Path, bins: usize, ffmpeg_path: &Path) -> Result<Vec<f32>> {
+    let target_bins = bins.clamp(16, 240);
+    let mut cmd = Command::new(ffmpeg_path);
+    hide_window(&mut cmd);
+    let out = cmd
+        .args(["-hide_banner", "-loglevel", "error", "-i"])
+        .arg(media_path)
+        .args(["-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"])
+        .output()?;
+    if !out.status.success() || out.stdout.len() < 4 {
+        return Ok(vec![0.15; target_bins]);
+    }
+
+    let samples: Vec<i16> = out
+        .stdout
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .collect();
+    if samples.is_empty() {
+        return Ok(vec![0.15; target_bins]);
+    }
+
+    let chunk_len = (samples.len() / target_bins).max(1);
+    let mut raw_peaks = Vec::with_capacity(target_bins);
+    let mut max_val = 0.001f32;
+    for i in 0..target_bins {
+        let start = i * chunk_len;
+        if start >= samples.len() {
+            raw_peaks.push(0.0);
+            continue;
+        }
+        let end = ((i + 1) * chunk_len).min(samples.len());
+        let mut sum_sq = 0.0f64;
+        for &s in &samples[start..end] {
+            let v = f64::from(s) / 32768.0;
+            sum_sq += v * v;
+        }
+        let rms = (sum_sq / (end - start) as f64).sqrt() as f32;
+        if rms > max_val {
+            max_val = rms;
+        }
+        raw_peaks.push(rms);
+    }
+
+    Ok(raw_peaks
+        .into_iter()
+        .map(|p| (p / max_val).clamp(0.05, 1.0))
+        .collect())
+}
+
+/// Immediately detaches audio from a video clip into a managed cache file (zero save dialog)
+/// and computes normalized waveform peak bars for timeline display.
+pub fn detach_clip_audio_cached(
+    video_path: &Path,
+    ffmpeg_path: &Path,
+    ffprobe_path: Option<&Path>,
+) -> Result<DetachedAudioResult> {
+    let cache_dir = std::env::temp_dir().join("wandel_editor_audio_cache");
+    std::fs::create_dir_all(&cache_dir)?;
+    let stem = video_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("clip");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dest = cache_dir.join(format!("{}_{}.m4a", stem, nanos));
+    let (dur, _) = extract_clip_audio(video_path, &dest, ffmpeg_path, ffprobe_path)?;
+    let peaks = extract_audio_peaks(&dest, 80, ffmpeg_path).unwrap_or_else(|_| vec![0.3; 80]);
+    Ok(DetachedAudioResult {
+        path: dest.to_string_lossy().into_owned(),
+        duration_secs: dur,
+        peaks,
+    })
+}
+
 /// Generate a compact horizontal filmstrip PNG data URL (`data:image/png;base64,...`) for a video clip.
 pub fn generate_clip_filmstrip(
     video_path: &Path,
@@ -669,7 +765,7 @@ pub fn generate_clip_filmstrip(
     ffprobe_path: Option<&Path>,
 ) -> Result<String> {
     use base64::Engine;
-    let count = frames.clamp(2, 10);
+    let count = frames.clamp(2, 16);
     let (dur, _) = probe_media_info(video_path, ffprobe_path);
     let fps = (f64::from(count) / dur.max(0.5)).max(0.05);
     let vf = format!(
@@ -1050,7 +1146,27 @@ where
             vf.push("vignette=angle=PI/4".into());
         }
 
-        if *is_still && clip.ken_burns != KenBurnsPreset::None {
+        if let (Some(kb_start), Some(kb_end)) =
+            (clip.ken_burns_start.as_ref(), clip.ken_burns_end.as_ref())
+        {
+            // Smooth animated Start -> End crop/zoom (works for both photos & videos)
+            let d = eff_dur.max(0.2);
+            let sx = kb_start.x.clamp(0.0, 0.95);
+            let sy = kb_start.y.clamp(0.0, 0.95);
+            let sw = kb_start.width.clamp(0.05, 1.0 - sx);
+            let sh = kb_start.height.clamp(0.05, 1.0 - sy);
+            let ex = kb_end.x.clamp(0.0, 0.95);
+            let ey = kb_end.y.clamp(0.0, 0.95);
+            let ew = kb_end.width.clamp(0.05, 1.0 - ex);
+            let eh = kb_end.height.clamp(0.05, 1.0 - ey);
+            let total_frames = ((d * f64::from(fps)).round() as u32).max(2);
+            let z0 = (1.0 / sw.min(sh)).clamp(1.0, 4.0);
+            let z1 = (1.0 / ew.min(eh)).clamp(1.0, 4.0);
+            let d_frames = if *is_still { total_frames } else { 1 };
+            vf.push(format!(
+                "scale=2*{w}:2*{h}:force_original_aspect_ratio=increase,crop=2*{w}:2*{h},zoompan=z='{z0:.3}+({z1:.3}-{z0:.3})*min(1,on/{total_frames})':x='iw*({sx:.4}+({ex:.4}-{sx:.4})*min(1,on/{total_frames}))':y='ih*({sy:.4}+({ey:.4}-{sy:.4})*min(1,on/{total_frames}))':d={d_frames}:s={w}x{h}:fps={fps}"
+            ));
+        } else if *is_still && clip.ken_burns != KenBurnsPreset::None {
             let total_frames = ((eff_dur * f64::from(fps)).round() as u32).max(2);
             let zp = match clip.ken_burns {
                 KenBurnsPreset::ZoomIn => format!(

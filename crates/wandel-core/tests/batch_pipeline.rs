@@ -6793,6 +6793,8 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
                 saturation: 1.0,
                 vignette: false,
                 ken_burns: KenBurnsPreset::None,
+                ken_burns_start: None,
+                ken_burns_end: None,
                 title_text: None,
                 subtitle_text: None,
                 bg_hex: None,
@@ -6818,6 +6820,8 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
                 saturation: 1.1,
                 vignette: true,
                 ken_burns: KenBurnsPreset::None,
+                ken_burns_start: None,
+                ken_burns_end: None,
                 title_text: None,
                 subtitle_text: None,
                 bg_hex: None,
@@ -6863,4 +6867,124 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
     assert!(out_mp4.exists());
     assert!(res.output_bytes > 1000);
     assert!(res.duration_secs > 1.8);
+}
+
+#[test]
+fn v73_inline_detach_audio_peaks_and_custom_ken_burns() {
+    use wandel_core::{
+        detach_clip_audio_cached, extract_audio_peaks, probe_hardware, render_timeline_project,
+        ClipKind, ExportCodec, ExportQuality, KenBurnsPreset, NormalizedCrop, TimelineClip,
+        TimelineProject, VideoColorFilter,
+    };
+
+    let (Some(ffmpeg), Some(ffprobe)) = (find_bin("ffmpeg"), find_bin("ffprobe")) else {
+        return;
+    };
+    let dir = tempdir().unwrap();
+
+    let clip = dir.path().join("demo.mp4");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1.6:size=320x180:rate=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=520:duration=1.6",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(&clip)
+        .status()
+        .unwrap()
+        .success());
+
+    // 1. Inline zero-dialog audio detach + 80 normalized waveform peaks
+    let detached = detach_clip_audio_cached(&clip, &ffmpeg, Some(&ffprobe)).unwrap();
+    assert!(Path::new(&detached.path).exists());
+    assert!(detached.duration_secs > 1.0);
+    assert_eq!(detached.peaks.len(), 80);
+    assert!(detached.peaks.iter().all(|&p| (0.0..=1.0).contains(&p)));
+
+    // 2. Direct extract_audio_peaks helper
+    let peaks_40 = extract_audio_peaks(Path::new(&detached.path), 40, &ffmpeg).unwrap();
+    assert_eq!(peaks_40.len(), 40);
+    let _ = std::fs::remove_file(&detached.path);
+
+    // 3. Render custom Ken Burns Start -> End crop boxes on video
+    let proj = TimelineProject {
+        width: 320,
+        height: 180,
+        fps: 24,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::FastGpu,
+        use_hardware_accel: false,
+        clips: vec![TimelineClip {
+            id: "kb1".into(),
+            kind: ClipKind::Video,
+            path: clip.to_string_lossy().into_owned(),
+            in_secs: 0.0,
+            out_secs: 1.2,
+            duration_secs: 1.2,
+            speed: 1.0,
+            volume: 1.0,
+            muted: false,
+            crop: None,
+            rotate: 0,
+            flip_h: false,
+            flip_v: false,
+            color_filter: VideoColorFilter::None,
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            vignette: false,
+            ken_burns: KenBurnsPreset::None,
+            ken_burns_start: Some(NormalizedCrop {
+                x: 0.02,
+                y: 0.02,
+                width: 0.96,
+                height: 0.96,
+            }),
+            ken_burns_end: Some(NormalizedCrop {
+                x: 0.2,
+                y: 0.2,
+                width: 0.6,
+                height: 0.6,
+            }),
+            title_text: None,
+            subtitle_text: None,
+            bg_hex: None,
+            accent_hex: None,
+        }],
+        transitions: vec![],
+        audio_tracks: vec![],
+        overlays: vec![],
+    };
+
+    let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
+    let cancel = AtomicBool::new(false);
+    let out_mp4 = dir.path().join("kb_out.mp4");
+    let res = render_timeline_project(
+        &proj,
+        &out_mp4,
+        &hw,
+        &ffmpeg,
+        Some(&ffprobe),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(out_mp4.exists());
+    assert!(res.output_bytes > 1000);
 }
