@@ -6776,6 +6776,7 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
                 out_secs: 1.5,
                 duration_secs: 1.3,
                 speed: 1.0,
+                reverse: false,
                 volume: 1.0,
                 muted: true,
                 crop: Some(NormalizedCrop {
@@ -6808,6 +6809,7 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
                 out_secs: 1.5,
                 duration_secs: 1.5,
                 speed: 1.0,
+                reverse: false,
                 volume: 0.8,
                 muted: false,
                 crop: None,
@@ -6842,13 +6844,20 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
             volume: 0.9,
             fade_in_secs: 0.1,
             fade_out_secs: 0.1,
+            duck_under_video: false,
         }],
         overlays: vec![TimelineOverlay {
             id: "ov1".into(),
             text: "Wandel Studio".into(),
             start_secs: 0.2,
             end_secs: 1.6,
+            position: None,
+            font_size: None,
+            color_hex: None,
+            bg_hex: None,
+            opacity: None,
         }],
+        media_overlays: vec![],
     };
 
     let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
@@ -6938,6 +6947,7 @@ fn v73_inline_detach_audio_peaks_and_custom_ken_burns() {
             out_secs: 1.2,
             duration_secs: 1.2,
             speed: 1.0,
+            reverse: false,
             volume: 1.0,
             muted: false,
             crop: None,
@@ -6970,6 +6980,7 @@ fn v73_inline_detach_audio_peaks_and_custom_ken_burns() {
         transitions: vec![],
         audio_tracks: vec![],
         overlays: vec![],
+        media_overlays: vec![],
     };
 
     let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
@@ -6985,6 +6996,173 @@ fn v73_inline_detach_audio_peaks_and_custom_ken_burns() {
         |_, _| {},
     )
     .unwrap();
+    assert!(out_mp4.exists());
+    assert!(res.output_bytes > 1000);
+}
+
+#[test]
+fn v74_video_editor_broll_styled_titles_reverse_and_ducking() {
+    use image::Rgba;
+    use wandel_core::{
+        capture_freeze_frame_cached, probe_hardware, render_timeline_project, ClipKind,
+        ExportCodec, ExportQuality, KenBurnsPreset, TimelineAudioTrack, TimelineClip,
+        TimelineMediaOverlay, TimelineOverlay, TimelineProject, VideoColorFilter,
+    };
+
+    let (Some(ffmpeg), Some(ffprobe)) = (find_bin("ffmpeg"), find_bin("ffprobe")) else {
+        return;
+    };
+    let dir = tempdir().unwrap();
+
+    // 1. Create synthetic speech video clip + background music audio clip
+    let vid = dir.path().join("speech.mp4");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1.5:size=320x180:rate=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1.5",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(&vid)
+        .status()
+        .unwrap()
+        .success());
+
+    let music = dir.path().join("music.m4a");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=220:duration=1.5",
+            "-c:a",
+            "aac",
+        ])
+        .arg(&music)
+        .status()
+        .unwrap()
+        .success());
+
+    // 2. Capture Freeze Frame PNG at 0.5s
+    let freeze_png = capture_freeze_frame_cached(&vid, 0.5, &ffmpeg).unwrap();
+    assert!(Path::new(&freeze_png).exists());
+    let freeze_img = image::open(&freeze_png).unwrap();
+    assert_eq!(freeze_img.width(), 320);
+    assert_eq!(freeze_img.height(), 180);
+
+    // 3. Create Logo PNG for Track V2 Picture-in-Picture overlay
+    let logo_png = dir.path().join("logo.png");
+    DynamicImage::ImageRgba8(ImageBuffer::from_pixel(64, 64, Rgba([250, 204, 21, 255])))
+        .save(&logo_png)
+        .unwrap();
+
+    // 4. Render project combining Reverse Clip + Track V2 Logo + Styled T1 Lower Third + Ducked Music A1
+    let proj = TimelineProject {
+        width: 320,
+        height: 180,
+        fps: 24,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::FastGpu,
+        use_hardware_accel: false,
+        clips: vec![TimelineClip {
+            id: "rev1".into(),
+            kind: ClipKind::Video,
+            path: vid.to_string_lossy().into_owned(),
+            in_secs: 0.0,
+            out_secs: 1.2,
+            duration_secs: 1.2,
+            speed: 1.0,
+            reverse: true,
+            volume: 1.0,
+            muted: false,
+            crop: None,
+            rotate: 0,
+            flip_h: true,
+            flip_v: false,
+            color_filter: VideoColorFilter::None,
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            vignette: false,
+            ken_burns: KenBurnsPreset::None,
+            ken_burns_start: None,
+            ken_burns_end: None,
+            title_text: None,
+            subtitle_text: None,
+            bg_hex: None,
+            accent_hex: None,
+        }],
+        transitions: vec![],
+        audio_tracks: vec![TimelineAudioTrack {
+            id: "bgm".into(),
+            path: music.to_string_lossy().into_owned(),
+            label: "BGM".into(),
+            start_at_secs: 0.0,
+            trim_in_secs: 0.0,
+            trim_out_secs: 1.2,
+            volume: 0.8,
+            fade_in_secs: 0.1,
+            fade_out_secs: 0.1,
+            duck_under_video: true,
+        }],
+        overlays: vec![TimelineOverlay {
+            id: "lt1".into(),
+            text: "Speaker Name".into(),
+            start_secs: 0.1,
+            end_secs: 1.0,
+            position: Some("lower_third".into()),
+            font_size: Some(32),
+            color_hex: Some("#ffffff".into()),
+            bg_hex: Some("#1e293b".into()),
+            opacity: Some(0.92),
+        }],
+        media_overlays: vec![TimelineMediaOverlay {
+            id: "logo1".into(),
+            kind: "image".into(),
+            path: logo_png.to_string_lossy().into_owned(),
+            start_secs: 0.1,
+            end_secs: 1.1,
+            x: 0.7,
+            y: 0.05,
+            scale_percent: 25.0,
+            opacity: 0.9,
+            muted: true,
+        }],
+    };
+
+    let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
+    let cancel = AtomicBool::new(false);
+    let out_mp4 = dir.path().join("v74_out.mp4");
+    let res = render_timeline_project(
+        &proj,
+        &out_mp4,
+        &hw,
+        &ffmpeg,
+        Some(&ffprobe),
+        &cancel,
+        |_, _| {},
+    )
+    .unwrap();
+    let _ = std::fs::remove_file(&freeze_png);
     assert!(out_mp4.exists());
     assert!(res.output_bytes > 1000);
 }

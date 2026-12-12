@@ -498,6 +498,7 @@ export interface TimelineClip {
   flipH: boolean;
   flipV: boolean;
   colorFilter: VideoColorFilter;
+  reverse?: boolean;
   brightness: number;
   contrast: number;
   saturation: number;
@@ -530,6 +531,7 @@ export interface TimelineAudioTrack {
   volume: number;
   fadeInSecs: number;
   fadeOutSecs: number;
+  duckUnderVideo?: boolean;
   sourceDurationSecs?: number;
   /** UI-only normalized waveform peak bars (0..1) */
   peaks?: number[];
@@ -543,11 +545,33 @@ export interface DetachedAudioResult {
   peaks: number[];
 }
 
+export type OverlayPosition = "bottom" | "top" | "center" | "lower_third";
+
 export interface TimelineOverlay {
   id: string;
   text: string;
   startSecs: number;
   endSecs: number;
+  position?: OverlayPosition;
+  fontSize?: number;
+  colorHex?: string;
+  bgHex?: string;
+  opacity?: number;
+}
+
+export interface TimelineMediaOverlay {
+  id: string;
+  kind: "image" | "video";
+  path: string;
+  startSecs: number;
+  endSecs: number;
+  x: number;
+  y: number;
+  scalePercent: number;
+  opacity: number;
+  muted: boolean;
+  /** UI-only helper metadata */
+  fileName?: string;
 }
 
 export interface TimelineProject {
@@ -561,6 +585,7 @@ export interface TimelineProject {
   transitions: TimelineTransition[];
   audioTracks: TimelineAudioTrack[];
   overlays: TimelineOverlay[];
+  mediaOverlays?: TimelineMediaOverlay[];
 }
 
 export interface TimelineRenderResult {

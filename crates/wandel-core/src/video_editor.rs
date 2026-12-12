@@ -14,7 +14,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, WandelError};
-use crate::image_engine::{render_title_card_png, render_video_caption_png};
+use crate::image_engine::{render_styled_overlay_png, render_title_card_png};
 use crate::settings::{NormalizedCrop, VideoColorFilter};
 use crate::video_engine::HardwareCapabilities;
 
@@ -436,6 +436,9 @@ pub struct TimelineClip {
     /// Playback speed multiplier (`0.25..=4.0`, default `1.0`).
     #[serde(default = "default_one_f32")]
     pub speed: f32,
+    /// Play video clip (and its audio) in reverse.
+    #[serde(default)]
+    pub reverse: bool,
     /// Clip audio volume (`0.0..=2.0`, default `1.0`).
     #[serde(default = "default_one_f32")]
     pub volume: f32,
@@ -537,6 +540,9 @@ pub struct TimelineAudioTrack {
     pub fade_in_secs: f64,
     #[serde(default)]
     pub fade_out_secs: f64,
+    /// Automatically duck this track's volume when main video track audio is active.
+    #[serde(default)]
+    pub duck_under_video: bool,
 }
 
 /// Timed text / title overlay on Track T1.
@@ -547,6 +553,62 @@ pub struct TimelineOverlay {
     pub text: String,
     pub start_secs: f64,
     pub end_secs: f64,
+    /// Placement preset: `"bottom"`, `"top"`, `"center"`, or `"lower_third"`.
+    #[serde(default)]
+    pub position: Option<String>,
+    /// Base font size in px at 720p (`14..=96`, default `36`).
+    #[serde(default)]
+    pub font_size: Option<u32>,
+    /// Text foreground color hex (default `"#ffffff"`).
+    #[serde(default)]
+    pub color_hex: Option<String>,
+    /// Pill background color hex (default `"#0f172a"`).
+    #[serde(default)]
+    pub bg_hex: Option<String>,
+    /// Overall opacity (`0.1..=1.0`, default `0.92`).
+    #[serde(default)]
+    pub opacity: Option<f32>,
+}
+
+fn default_media_overlay_kind() -> String {
+    "image".into()
+}
+fn default_overlay_x() -> f32 {
+    0.68
+}
+fn default_overlay_y() -> f32 {
+    0.06
+}
+fn default_overlay_scale() -> f32 {
+    28.0
+}
+
+/// Picture-in-Picture, B-Roll video, or Logo overlay on Track V2.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineMediaOverlay {
+    pub id: String,
+    /// `"image"` or `"video"`.
+    #[serde(default = "default_media_overlay_kind")]
+    pub kind: String,
+    pub path: String,
+    pub start_secs: f64,
+    pub end_secs: f64,
+    /// Normalized top-left X coordinate (`0.0..=1.0`).
+    #[serde(default = "default_overlay_x")]
+    pub x: f32,
+    /// Normalized top-left Y coordinate (`0.0..=1.0`).
+    #[serde(default = "default_overlay_y")]
+    pub y: f32,
+    /// Overlay width as percentage of output canvas width (`10.0..=100.0`).
+    #[serde(default = "default_overlay_scale")]
+    pub scale_percent: f32,
+    /// Overlay opacity (`0.0..=1.0`).
+    #[serde(default = "default_one_f32")]
+    pub opacity: f32,
+    /// Mute audio from B-Roll video overlay (default `true`).
+    #[serde(default = "default_true")]
+    pub muted: bool,
 }
 
 /// Complete multi-track video editor project ready for rendering or saving as JSON.
@@ -572,6 +634,8 @@ pub struct TimelineProject {
     pub audio_tracks: Vec<TimelineAudioTrack>,
     #[serde(default)]
     pub overlays: Vec<TimelineOverlay>,
+    #[serde(default)]
+    pub media_overlays: Vec<TimelineMediaOverlay>,
 }
 
 /// Output summary returned after rendering a `TimelineProject`.
@@ -757,6 +821,50 @@ pub fn detach_clip_audio_cached(
     })
 }
 
+/// Captures a single still PNG frame from `video_path` at `time_secs` into a managed cache file
+/// for instant Freeze Frame insertion on Track V1.
+pub fn capture_freeze_frame_cached(
+    video_path: &Path,
+    time_secs: f64,
+    ffmpeg_path: &Path,
+) -> Result<String> {
+    let cache_dir = std::env::temp_dir().join("wandel_editor_freeze_cache");
+    std::fs::create_dir_all(&cache_dir)?;
+    let stem = video_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("frame");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dest = cache_dir.join(format!("{}_{}.png", stem, nanos));
+
+    let mut cmd = Command::new(ffmpeg_path);
+    hide_window(&mut cmd);
+    let out = cmd
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            &format!("{:.3}", time_secs.max(0.0)),
+            "-i",
+        ])
+        .arg(video_path)
+        .args(["-frames:v", "1", "-q:v", "2"])
+        .arg(&dest)
+        .output()?;
+    if !out.status.success() || !dest.exists() {
+        return Err(WandelError::FfmpegFailed(format!(
+            "Freeze frame capture failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(dest.to_string_lossy().into_owned())
+}
+
 /// Generate a compact horizontal filmstrip PNG data URL (`data:image/png;base64,...`) for a video clip.
 pub fn generate_clip_filmstrip(
     video_path: &Path,
@@ -863,7 +971,10 @@ fn pick_video_encoder(
 }
 
 fn can_use_fast_copy(project: &TimelineProject) -> bool {
-    if project.clips.is_empty() || !project.audio_tracks.is_empty() || !project.overlays.is_empty()
+    if project.clips.is_empty()
+        || !project.audio_tracks.is_empty()
+        || !project.overlays.is_empty()
+        || !project.media_overlays.is_empty()
     {
         return false;
     }
@@ -879,9 +990,12 @@ fn can_use_fast_copy(project: &TimelineProject) -> bool {
             && c.in_secs <= 0.01
             && c.out_secs <= 0.01
             && (c.speed - 1.0).abs() < 0.01
+            && !c.reverse
             && (c.volume - 1.0).abs() < 0.01
             && !c.muted
             && c.crop.is_none()
+            && c.ken_burns_start.is_none()
+            && c.ken_burns_end.is_none()
             && c.rotate % 360 == 0
             && !c.flip_h
             && !c.flip_v
@@ -1043,10 +1157,35 @@ where
         .filter(|(_, o)| !o.text.trim().is_empty() && o.end_secs > o.start_secs)
         .map(|(i, ov)| -> Result<(PathBuf, f64, f64)> {
             let p = tmp_dir.path().join(format!("overlay_{i}.png"));
-            render_video_caption_png(w, h, &ov.text, &p)?;
+            render_styled_overlay_png(
+                w,
+                h,
+                &ov.text,
+                ov.position.as_deref().unwrap_or("bottom"),
+                ov.font_size.unwrap_or(36),
+                ov.color_hex.as_deref().unwrap_or("#ffffff"),
+                ov.bg_hex.as_deref().unwrap_or("#0f172a"),
+                ov.opacity.unwrap_or(0.92),
+                &p,
+            )?;
             Ok((p, ov.start_secs.max(0.0), ov.end_secs))
         })
         .collect::<Result<Vec<_>>>()?;
+
+    let active_media_overlays: Vec<(&TimelineMediaOverlay, bool)> = project
+        .media_overlays
+        .iter()
+        .filter(|m| !m.path.trim().is_empty() && m.end_secs > m.start_secs + 0.05)
+        .map(|m| {
+            let is_video = m.kind.eq_ignore_ascii_case("video");
+            let has_audio = if is_video && !m.muted {
+                probe_media_info(Path::new(&m.path), ffprobe_path).1
+            } else {
+                false
+            };
+            (m, has_audio)
+        })
+        .collect();
 
     if cancel.load(Ordering::Relaxed) {
         return Err(WandelError::Cancelled);
@@ -1089,7 +1228,26 @@ where
         cmd.arg("-i").arg(ov_path);
     }
 
-    let audio_start_idx = overlay_start_idx + prepared_overlays.len();
+    let media_overlay_start_idx = overlay_start_idx + prepared_overlays.len();
+    for (mo, _) in &active_media_overlays {
+        let dur = (mo.end_secs - mo.start_secs).max(0.1);
+        if mo.kind.eq_ignore_ascii_case("video") {
+            cmd.args(["-t", &format!("{dur:.3}"), "-i"]).arg(&mo.path);
+        } else {
+            cmd.args([
+                "-loop",
+                "1",
+                "-t",
+                &format!("{dur:.3}"),
+                "-framerate",
+                &fps.to_string(),
+                "-i",
+            ])
+            .arg(&mo.path);
+        }
+    }
+
+    let audio_start_idx = media_overlay_start_idx + active_media_overlays.len();
     for at in &project.audio_tracks {
         if at.trim_in_secs > 0.01 {
             cmd.args(["-ss", &format!("{:.3}", at.trim_in_secs)]);
@@ -1194,6 +1352,9 @@ where
             let spd = f64::from(clip.speed.clamp(0.25, 4.0));
             vf.push(format!("setpts=PTS/{spd:.4}"));
         }
+        if !*is_still && clip.reverse {
+            vf.push("reverse".into());
+        }
         vf.push(format!(
             "fps={fps},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS"
         ));
@@ -1217,6 +1378,9 @@ where
             }
             if (clip.volume - 1.0).abs() > 0.01 {
                 af.push(format!("volume={:.3}", clip.volume.clamp(0.0, 2.0)));
+            }
+            if clip.reverse {
+                af.push("areverse".into());
             }
             af.push("asetpts=PTS-STARTPTS".into());
             filters.push(format!("[{i}:a]{}[a{i}]", af.join(",")));
@@ -1265,6 +1429,50 @@ where
         cur_a = out_a;
     }
 
+    // Track V2: Picture-in-Picture, B-Roll Video & Logo Overlays
+    let mut media_overlay_audio_labels: Vec<String> = Vec::new();
+    for (idx, (mo, has_audio)) in active_media_overlays.iter().enumerate() {
+        let in_idx = media_overlay_start_idx + idx;
+        let target_w = ((f64::from(w) * f64::from(mo.scale_percent.clamp(10.0, 100.0)) / 100.0)
+            .round() as u32
+            / 2
+            * 2)
+        .max(16);
+        let px = ((f64::from(w) * f64::from(mo.x.clamp(0.0, 0.95))).round() as i32).max(0);
+        let py = ((f64::from(h) * f64::from(mo.y.clamp(0.0, 0.95))).round() as i32).max(0);
+        let st = mo.start_secs.max(0.0);
+        let en = mo.end_secs.max(st + 0.05);
+        let op = mo.opacity.clamp(0.05, 1.0);
+
+        let mut ov_vf = vec![format!("scale={target_w}:-2"), "format=rgba".into()];
+        if op < 0.99 {
+            ov_vf.push(format!("colorchannelmixer=aa={op:.3}"));
+        }
+        ov_vf.push(format!("setpts=PTS-STARTPTS+{st:.3}/TB"));
+        let prep_lbl = format!("[v2p{idx}]");
+        filters.push(format!("[{in_idx}:v]{}{prep_lbl}", ov_vf.join(",")));
+
+        let next_v = format!("[v2m{idx}]");
+        filters.push(format!(
+            "{cur_v}{prep_lbl}overlay={px}:{py}:enable='between(t,{st:.3},{en:.3})':eof_action=pass{next_v}"
+        ));
+        cur_v = next_v;
+
+        if *has_audio {
+            let delay_ms = (st * 1000.0).round() as u64;
+            let mut af = vec![
+                "aresample=48000".into(),
+                "aformat=sample_fmts=fltp:channel_layouts=stereo".into(),
+            ];
+            if delay_ms > 0 {
+                af.push(format!("adelay={delay_ms}|{delay_ms}"));
+            }
+            let albl = format!("[a2m{idx}]");
+            filters.push(format!("[{in_idx}:a]{}{albl}", af.join(",")));
+            media_overlay_audio_labels.push(albl);
+        }
+    }
+
     // Timed Text Overlays (Track T1)
     for (idx, (_, st, en)) in prepared_overlays.iter().enumerate() {
         let in_idx = overlay_start_idx + idx;
@@ -1275,9 +1483,34 @@ where
         cur_v = next_v;
     }
 
-    // Independent Extracted / Music Audio Tracks (Track A1)
-    if !project.audio_tracks.is_empty() {
-        let mut mix_inputs = vec![cur_a.clone()];
+    // Independent Extracted / Music Audio Tracks (Track A1) + optional B-Roll audio & Auto-Ducking
+    if !project.audio_tracks.is_empty() || !media_overlay_audio_labels.is_empty() {
+        let duck_count = project
+            .audio_tracks
+            .iter()
+            .filter(|t| t.duck_under_video)
+            .count();
+        let (main_a_lbl, mut sidechain_lbls) = if duck_count > 0 {
+            let total_splits = duck_count + 1;
+            let mut split_outs = vec!["[amain]".to_string()];
+            let mut scs = Vec::with_capacity(duck_count);
+            for k in 0..duck_count {
+                let sc = format!("[asc{k}]");
+                split_outs.push(sc.clone());
+                scs.push(sc);
+            }
+            filters.push(format!(
+                "{cur_a}asplit={total_splits}{}",
+                split_outs.join("")
+            ));
+            ("[amain]".to_string(), scs)
+        } else {
+            (cur_a.clone(), Vec::new())
+        };
+
+        let mut mix_inputs = vec![main_a_lbl];
+        mix_inputs.extend(media_overlay_audio_labels);
+
         for (idx, at) in project.audio_tracks.iter().enumerate() {
             let in_idx = audio_start_idx + idx;
             let mut af: Vec<String> = vec![
@@ -1301,6 +1534,16 @@ where
             }
             let lbl = format!("[amx{idx}]");
             filters.push(format!("[{in_idx}:a]{}{lbl}", af.join(",")));
+            if at.duck_under_video {
+                if let Some(sc_lbl) = sidechain_lbls.pop() {
+                    let duck_lbl = format!("[aduck{idx}]");
+                    filters.push(format!(
+                        "{lbl}{sc_lbl}sidechaincompress=threshold=0.03:ratio=4:attack=30:release=300{duck_lbl}"
+                    ));
+                    mix_inputs.push(duck_lbl);
+                    continue;
+                }
+            }
             mix_inputs.push(lbl);
         }
         filters.push(format!(

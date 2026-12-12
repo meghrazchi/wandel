@@ -2416,3 +2416,22 @@ pub async fn load_timeline_project_file(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn capture_freeze_frame_inline(
+    state: State<'_, AppState>,
+    video_path: String,
+    time_secs: f64,
+) -> Result<String, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not available".to_string())?;
+    let inp = PathBuf::from(video_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::capture_freeze_frame_cached(&inp, time_secs, &ffmpeg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}

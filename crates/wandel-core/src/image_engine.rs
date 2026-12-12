@@ -4262,6 +4262,139 @@ pub fn render_lower_third_png(
     Ok(())
 }
 
+/// Renders a styled timed title/caption overlay (`top`, `center`, `bottom`, `lower_third`)
+/// onto a transparent `width x height` PNG using pure-Rust `resvg` + cached system fonts.
+#[allow(clippy::too_many_arguments)]
+pub fn render_styled_overlay_png(
+    width: u32,
+    height: u32,
+    text: &str,
+    position: &str,
+    font_size: u32,
+    color_hex: &str,
+    bg_hex: &str,
+    opacity: f32,
+    dest_png: &Path,
+) -> Result<()> {
+    let w = width.clamp(160, 3840);
+    let h = height.clamp(90, 2160);
+    let scale = (h as f32 / 720.0).clamp(0.4, 3.0);
+    let fs = (font_size.clamp(14, 96) as f32 * scale).clamp(14.0, 140.0);
+    let op = opacity.clamp(0.1, 1.0);
+    let escaped = text
+        .trim()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+
+    let pad_x = (fs * 0.7).round();
+    let pad_y = (fs * 0.42).round();
+    let est_w =
+        ((escaped.chars().count().max(1) as f32) * fs * 0.58 + pad_x * 2.0).min(w as f32 * 0.9);
+    let box_h = fs + pad_y * 2.0;
+
+    let (rx, ry, tx, anchor) = match position {
+        "top" => (
+            (w as f32 - est_w) / 2.0,
+            h as f32 * 0.08,
+            w as f32 / 2.0,
+            "middle",
+        ),
+        "center" => (
+            (w as f32 - est_w) / 2.0,
+            (h as f32 - box_h) / 2.0,
+            w as f32 / 2.0,
+            "middle",
+        ),
+        "lower_third" => (
+            w as f32 * 0.05,
+            h as f32 * 0.78,
+            w as f32 * 0.05 + pad_x,
+            "start",
+        ),
+        _ => (
+            (w as f32 - est_w) / 2.0,
+            h as f32 - box_h - h as f32 * 0.06,
+            w as f32 / 2.0,
+            "middle",
+        ),
+    };
+    let ty = ry + (box_h + fs * 0.72) / 2.0;
+    let accent_bar = if position == "lower_third" {
+        format!(
+            r##"<rect x="{rx:.1}" y="{ry:.1}" width="6" height="{box_h:.1}" rx="3" fill="#6366f1" fill-opacity="{op:.2}"/>"##
+        )
+    } else {
+        String::new()
+    };
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">
+            <rect x="{rx:.1}" y="{ry:.1}" width="{est_w:.1}" height="{box_h:.1}" rx="12" fill="{bg}" fill-opacity="{bg_op:.2}"/>
+            {accent}
+            <text x="{tx:.1}" y="{ty:.1}" text-anchor="{anchor}" font-family="sans-serif" font-weight="700" font-size="{fs:.1}" fill="{fg}" fill-opacity="{op:.2}">{text}</text>
+        </svg>"##,
+        w = w,
+        h = h,
+        rx = rx,
+        ry = ry,
+        est_w = est_w,
+        box_h = box_h,
+        bg = bg_hex,
+        bg_op = op * 0.78,
+        accent = accent_bar,
+        tx = tx,
+        ty = ty,
+        anchor = anchor,
+        fs = fs,
+        fg = color_hex,
+        op = op,
+        text = escaped,
+    );
+
+    let opt = resvg::usvg::Options {
+        fontdb: cached_fontdb(),
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_str(&svg, &opt)
+        .map_err(|e| WandelError::ImageEncode(format!("Styled overlay SVG error: {}", e)))?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h)
+        .ok_or_else(|| WandelError::ImageEncode("Failed to allocate overlay pixmap".into()))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    for (dst, src) in rgba
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(pixmap.data().as_chunks::<4>().0.iter())
+    {
+        let a = src[3];
+        if a == 0 {
+            continue;
+        }
+        let af = f32::from(a) / 255.0;
+        dst[0] = (f32::from(src[0]) / af).clamp(0.0, 255.0) as u8;
+        dst[1] = (f32::from(src[1]) / af).clamp(0.0, 255.0) as u8;
+        dst[2] = (f32::from(src[2]) / af).clamp(0.0, 255.0) as u8;
+        dst[3] = a;
+    }
+
+    if let Some(parent) = dest_png.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let img = image::RgbaImage::from_raw(w, h, rgba)
+        .ok_or_else(|| WandelError::ImageEncode("Styled overlay buffer mismatch".into()))?;
+    img.save(dest_png)
+        .map_err(|e| WandelError::ImageEncode(format!("Failed to save overlay PNG: {}", e)))?;
+    Ok(())
+}
+
 /// Renders a crisp translucent bottom caption banner onto a transparent `width x height` PNG
 /// using pure-Rust `resvg` + cached system fonts for cross-platform video caption overlays.
 pub fn render_video_caption_png(

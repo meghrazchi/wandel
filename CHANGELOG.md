@@ -4,6 +4,27 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.4.0] - 2026-12-12
+
+### Complete Multi-Track Video Editor Studio (Track V2 B-Roll/PiP, Styled Track T1 Titles, Freeze Frame, Reverse & Auto-Ducking)
+- **Track V2 (B-Roll, Picture-in-Picture & Logo Overlays):**
+  - Added `TimelineMediaOverlay` (`image` or `video`) on `TimelineProject.media_overlays` with normalized `x`/`y`, `scalePercent`, `opacity`, and `muted` controls.
+  - Dedicated **Track V2** lane above V1 with direct-drag slide & edge trimming, live monitor overlay preview, corner & fullscreen B-Roll presets, and full V2 Inspector.
+- **First-Class Track T1 (Styled Titles, Captions & Lower-Thirds):**
+  - Added pure-Rust `resvg` renderer `render_styled_overlay_png` supporting `bottom`, `top`, `center`, and `lower_third` placements, custom font size, foreground/pill colors, and opacity.
+  - Upgraded Track T1 strips with direct-drag move & left/right edge trim handles and a full Title Inspector.
+- **Clip & Audio Completeness:**
+  - **Freeze Frame at Playhead (`F`):** Instant PNG frame capture (`capture_freeze_frame_cached` / `capture_freeze_frame_inline`) inserting a 2.5s still hold clip on Track V1.
+  - **Duplicate Clip (`⌘D`):** One-click clone of any selected clip on Track V1.
+  - **Reverse Clip (`reverse: bool`):** Full video (`reverse`) + audio (`areverse`) reversal with `REV` timeline badge.
+  - **Transform Controls:** Direct **Rotate 90°**, **Flip H**, and **Flip V** buttons in the Clip Inspector.
+  - **Auto-Duck Music Under Speech (`duckUnderVideo: bool`):** Automatic FFmpeg `sidechaincompress` ducking on export plus live audio fade & speech-ducking gain preview (`computeAudioTrackLiveGain`) in the monitor.
+- **Live Monitor & Timeline Ergonomics:**
+  - **Magnetic Snapping (`snapTimelineTime`):** Toggleable `Snap` button snapping drags to the playhead and clip boundaries.
+  - **Live Transition Style Preview, 9:16 Safe-Zone Guide & Snapshot (.png):** Style-aware transition cut previews, Reels/TikTok/Shorts safe-zone overlay toggle, and one-click current-frame PNG capture.
+
+---
+
 ## [v7.3.0] - 2026-12-12
 
 ### Precision Multi-Track Timeline, Inline Detach Audio, Scrubber Cursor & Direct-Drag Crop Studio

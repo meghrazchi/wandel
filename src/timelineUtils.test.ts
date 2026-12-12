@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { TimelineClip } from "./types";
 import {
   chooseRulerStep,
+  computeAudioTrackLiveGain,
   computeTimelineLayout,
   effectiveClipDuration,
   formatTimecode,
   locateTimelinePosition,
   pxToTime,
+  snapTimelineTime,
   timeToPx,
 } from "./timelineUtils";
 
@@ -68,5 +70,18 @@ describe("timelineUtils", () => {
     expect(formatTimecode(0)).toBe("00:00.00");
     expect(formatTimecode(72.34)).toBe("01:12.34");
     expect(formatTimecode(Number.NaN)).toBe("00:00.00");
+  });
+
+  it("snaps timeline positions magnetically when enabled", () => {
+    expect(snapTimelineTime(4.92, [0, 5, 10], 0.15, true)).toBe(5);
+    expect(snapTimelineTime(4.7, [0, 5, 10], 0.15, true)).toBe(4.7);
+    expect(snapTimelineTime(4.92, [0, 5, 10], 0.15, false)).toBe(4.92);
+  });
+
+  it("computes live audio fade-in, fade-out, and speech ducking gain", () => {
+    expect(computeAudioTrackLiveGain(1, 0.5, 10, 1, 1, false, false)).toBeCloseTo(0.5);
+    expect(computeAudioTrackLiveGain(1, 9.5, 10, 1, 1, false, false)).toBeCloseTo(0.5);
+    expect(computeAudioTrackLiveGain(1, 5, 10, 1, 1, true, true)).toBeCloseTo(0.3);
+    expect(computeAudioTrackLiveGain(1, 5, 10, 1, 1, true, false)).toBeCloseTo(1);
   });
 });

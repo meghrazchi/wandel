@@ -76,3 +76,55 @@ export function formatTimecode(secs: number): string {
     hundredths
   ).padStart(2, "0")}`;
 }
+
+/**
+ * Snaps `targetSecs` to the nearest anchor in `anchors` within `thresholdSecs` when `enabled` is true.
+ */
+export function snapTimelineTime(
+  targetSecs: number,
+  anchors: number[],
+  thresholdSecs: number,
+  enabled: boolean
+): number {
+  const clamped = Math.max(0, targetSecs);
+  if (!enabled || thresholdSecs <= 0 || anchors.length === 0) return clamped;
+  let best = clamped;
+  let bestDist = thresholdSecs;
+  for (const a of anchors) {
+    const dist = Math.abs(clamped - a);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = a;
+    }
+  }
+  return Math.max(0, best);
+}
+
+/**
+ * Computes effective live monitor audio gain (0..1) for a Track A1 audio clip at `localTrackSecs`,
+ * applying fade-in, fade-out, and optional ducking when the main video clip has unmuted audio.
+ */
+export function computeAudioTrackLiveGain(
+  baseVolume: number,
+  localTrackSecs: number,
+  trackDurationSecs: number,
+  fadeInSecs: number,
+  fadeOutSecs: number,
+  duckUnderVideo: boolean,
+  mainVideoHasActiveAudio: boolean
+): number {
+  let gain = Math.max(0, Math.min(1, baseVolume));
+  if (fadeInSecs > 0.01 && localTrackSecs < fadeInSecs) {
+    gain *= Math.max(0, localTrackSecs / fadeInSecs);
+  }
+  if (fadeOutSecs > 0.01 && trackDurationSecs > fadeOutSecs) {
+    const rem = trackDurationSecs - localTrackSecs;
+    if (rem < fadeOutSecs) {
+      gain *= Math.max(0, rem / fadeOutSecs);
+    }
+  }
+  if (duckUnderVideo && mainVideoHasActiveAudio) {
+    gain *= 0.3;
+  }
+  return Math.max(0, Math.min(1, gain));
+}
