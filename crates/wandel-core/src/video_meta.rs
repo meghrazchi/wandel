@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::audio_tags::FieldPatch;
 use crate::error::{Result, WandelError};
 use crate::image_meta::DigitalSourceType;
+use crate::settings::CustomMetadataTag;
 
 /// A clickable chapter marker inside a video container.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,6 +49,8 @@ pub struct VideoMetaInfo {
     pub ai_model: Option<String>,
     pub ai_prompt: Option<String>,
     pub chapters: Vec<VideoChapter>,
+    #[serde(default)]
+    pub custom_tags: Vec<CustomMetadataTag>,
 }
 
 /// Tri-state metadata & chapter patch applied losslessly to 1 or N videos in parallel.
@@ -80,6 +83,8 @@ pub struct VideoMetaPatch {
     pub ai_prompt: FieldPatch<String>,
     #[serde(default)]
     pub chapters: FieldPatch<Vec<VideoChapter>>,
+    #[serde(default)]
+    pub custom_tags: FieldPatch<Vec<CustomMetadataTag>>,
 }
 
 /// Result summary for batch video metadata mutations.
@@ -306,6 +311,45 @@ pub fn read_video_meta(path: &Path, ffprobe_path: &Path) -> Result<VideoMetaInfo
         .map(|s| DigitalSourceType::from_iptc_uri(&s))
         .unwrap_or(DigitalSourceType::Unspecified);
 
+    const STANDARD_KEYS: &[&str] = &[
+        "title",
+        "artist",
+        "author",
+        "album",
+        "show",
+        "date",
+        "year",
+        "creation_time",
+        "genre",
+        "comment",
+        "description",
+        "synopsis",
+        "copyright",
+        "encoder",
+        "major_brand",
+        "minor_version",
+        "compatible_brands",
+        "digital_source_type",
+        "ai_source_type",
+        "ai_generator",
+        "ai_model",
+        "ai_prompt",
+    ];
+    let mut custom_tags: Vec<CustomMetadataTag> = tags
+        .iter()
+        .filter(|(k, v)| {
+            !v.trim().is_empty()
+                && !STANDARD_KEYS
+                    .iter()
+                    .any(|std_k| k.eq_ignore_ascii_case(std_k))
+        })
+        .map(|(k, v)| CustomMetadataTag {
+            key: k.clone(),
+            value: v.trim().to_string(),
+        })
+        .collect();
+    custom_tags.sort_by(|a, b| a.key.cmp(&b.key));
+
     Ok(VideoMetaInfo {
         path: path.to_string_lossy().into_owned(),
         file_name,
@@ -328,6 +372,7 @@ pub fn read_video_meta(path: &Path, ffprobe_path: &Path) -> Result<VideoMetaInfo
         ai_model: lookup_ci(&tags, &["ai_model"]),
         ai_prompt: lookup_ci(&tags, &["ai_prompt"]),
         chapters,
+        custom_tags,
     })
 }
 
@@ -386,6 +431,16 @@ fn build_ffmetadata_file(info: &VideoMetaInfo) -> String {
     push_opt(&mut out, "ai_generator", &info.ai_generator);
     push_opt(&mut out, "ai_model", &info.ai_model);
     push_opt(&mut out, "ai_prompt", &info.ai_prompt);
+    for ct in &info.custom_tags {
+        let k = ct.key.trim();
+        let v = ct.value.trim();
+        if !k.is_empty() && !v.is_empty() {
+            out.push_str(&escape_ffmetadata(k));
+            out.push('=');
+            out.push_str(&escape_ffmetadata(v));
+            out.push('\n');
+        }
+    }
 
     for ch in &info.chapters {
         let start_ms = (ch.start_secs.max(0.0) * 1000.0).round() as i64;
@@ -440,6 +495,17 @@ fn write_single_video_meta(
         FieldPatch::Keep => {}
         FieldPatch::Clear => info.chapters.clear(),
         FieldPatch::Set(list) => info.chapters = list.clone(),
+    }
+    match &patch.custom_tags {
+        FieldPatch::Keep => {}
+        FieldPatch::Clear => info.custom_tags.clear(),
+        FieldPatch::Set(list) => {
+            info.custom_tags = list
+                .iter()
+                .filter(|t| !t.key.trim().is_empty() && !t.value.trim().is_empty())
+                .cloned()
+                .collect();
+        }
     }
 
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
@@ -727,6 +793,7 @@ pub fn import_video_meta_csv(
             ai_model: to_patch(get("ai_model")),
             ai_prompt: to_patch(get("ai_prompt")),
             chapters: FieldPatch::Keep,
+            custom_tags: FieldPatch::Keep,
         };
         match write_single_video_meta(&path, &patch, ffmpeg_path, ffprobe_path) {
             Ok(()) => updated += 1,

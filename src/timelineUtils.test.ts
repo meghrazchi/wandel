@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { TimelineClip } from "./types";
+import { TimelineAudioTrack, TimelineClip } from "./types";
 import {
+  assignAudioLanes,
   chooseRulerStep,
   computeAudioTrackLiveGain,
+  computeMediaTimeForClip,
+  computeProjectTotalDuration,
   computeTimelineLayout,
+  effectiveAudioDuration,
   effectiveClipDuration,
   formatTimecode,
   locateTimelinePosition,
   pxToTime,
+  reorderClipsWithTransitions,
   snapTimelineTime,
   timeToPx,
+  trimClipRangeAtLocalTime,
+  VOICE_EQ_BANDS,
+  VOICE_EQ_PRESETS,
 } from "./timelineUtils";
 
 function makeClip(overrides: Partial<TimelineClip> = {}): TimelineClip {
@@ -83,5 +91,69 @@ describe("timelineUtils", () => {
     expect(computeAudioTrackLiveGain(1, 9.5, 10, 1, 1, false, false)).toBeCloseTo(0.5);
     expect(computeAudioTrackLiveGain(1, 5, 10, 1, 1, true, true)).toBeCloseTo(0.3);
     expect(computeAudioTrackLiveGain(1, 5, 10, 1, 1, true, false)).toBeCloseTo(1);
+  });
+
+  it("packs overlapping audio tracks into stacked lanes and trims clips accurately", () => {
+    const mkAudio = (id: string, startAtSecs: number, dur: number): TimelineAudioTrack => ({
+      id,
+      path: `/tmp/${id}.m4a`,
+      label: id,
+      startAtSecs,
+      trimInSecs: 0,
+      trimOutSecs: dur,
+      sourceDurationSecs: dur,
+      volume: 1,
+      fadeInSecs: 0,
+      fadeOutSecs: 0,
+    });
+    const a1 = mkAudio("a1", 0, 5);
+    const a2 = mkAudio("a2", 2, 4);
+    const a3 = mkAudio("a3", 5.5, 2);
+    expect(effectiveAudioDuration(a1)).toBe(5);
+    const packed = assignAudioLanes([a1, a2, a3]);
+    expect(packed.laneCount).toBe(2);
+    expect(packed.lanes["a1"]).toBe(0);
+    expect(packed.lanes["a2"]).toBe(1);
+    expect(packed.lanes["a3"]).toBe(0);
+
+    const clip = makeClip({ inSecs: 1, outSecs: 9, sourceDurationSecs: 10, speed: 2 });
+    expect(computeMediaTimeForClip(clip, 1.5)).toBe(4);
+    expect(trimClipRangeAtLocalTime(clip, 1.5, "start")).toEqual({ inSecs: 4 });
+    expect(trimClipRangeAtLocalTime(clip, 1.5, "end")).toEqual({ outSecs: 4 });
+    expect(trimClipRangeAtLocalTime(clip, 3.99, "start")).toBeNull();
+  });
+
+  it("computes combined project duration, reorders clips cleanly, and exposes 5-band voice EQ presets", () => {
+    const a1: TimelineAudioTrack = {
+      id: "a1",
+      path: "/tmp/a1.m4a",
+      label: "BGM",
+      startAtSecs: 4,
+      trimInSecs: 0,
+      trimOutSecs: 10,
+      sourceDurationSecs: 10,
+      volume: 1,
+      fadeInSecs: 0,
+      fadeOutSecs: 0,
+    };
+    expect(computeProjectTotalDuration(8, [a1])).toBe(14);
+    expect(computeProjectTotalDuration(20, [a1])).toBe(20);
+
+    const c1 = makeClip({ id: "c1" });
+    const c2 = makeClip({ id: "c2" });
+    const c3 = makeClip({ id: "c3" });
+    const reordered = reorderClipsWithTransitions(
+      [c1, c2, c3],
+      [
+        { kind: "dissolve", durationSecs: 0.5 },
+        { kind: "smoothleft", durationSecs: 0.5 },
+      ],
+      0,
+      2
+    );
+    expect(reordered.clips.map((c) => c.id)).toEqual(["c2", "c3", "c1"]);
+    expect(reordered.transitions).toHaveLength(2);
+    expect(VOICE_EQ_BANDS).toHaveLength(5);
+    expect(VOICE_EQ_PRESETS.length).toBeGreaterThanOrEqual(5);
   });
 });

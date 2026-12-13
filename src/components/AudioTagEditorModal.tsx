@@ -26,11 +26,13 @@ import {
   AudioTagPatch,
   BatchTagWriteResult,
   CoverPatch,
+  CustomMetadataTag,
   FieldPatch,
   RenameFromTagsPreview,
   TagFromFilenamePreview,
   TagTextTransform,
 } from "../types";
+import { CustomTagsEditor } from "./CustomTagsEditor";
 
 interface AudioTagEditorModalProps {
   paths: string[];
@@ -50,7 +52,9 @@ type EditableStringKey =
   | "genre"
   | "composer"
   | "comment"
-  | "lyrics";
+  | "lyrics"
+  | "copyright"
+  | "encodedBy";
 
 type EditableNumKey =
   | "year"
@@ -63,6 +67,7 @@ type EditableNumKey =
 type DraftState = {
   strings: Record<EditableStringKey, FieldPatch<string>>;
   nums: Record<EditableNumKey, FieldPatch<number>>;
+  customTags: FieldPatch<CustomMetadataTag[]>;
   cover: CoverPatch;
   textTransform: TagTextTransform;
 };
@@ -77,6 +82,8 @@ const EMPTY_DRAFT = (): DraftState => ({
     composer: { op: "keep" },
     comment: { op: "keep" },
     lyrics: { op: "keep" },
+    copyright: { op: "keep" },
+    encodedBy: { op: "keep" },
   },
   nums: {
     year: { op: "keep" },
@@ -86,6 +93,7 @@ const EMPTY_DRAFT = (): DraftState => ({
     discTotal: { op: "keep" },
     bpm: { op: "keep" },
   },
+  customTags: { op: "keep" },
   cover: { op: "keep" },
   textTransform: "none",
 });
@@ -238,6 +246,7 @@ export function AudioTagEditorModal({
     if (autoNumber) return true;
     if (draft.textTransform !== "none") return true;
     if (draft.cover.op !== "keep") return true;
+    if (draft.customTags.op !== "keep") return true;
     for (const v of Object.values(draft.strings)) {
       if (v.op !== "keep") return true;
     }
@@ -255,6 +264,7 @@ export function AudioTagEditorModal({
       const patch: AudioTagPatch = {
         ...draft.strings,
         ...draft.nums,
+        customTags: draft.customTags,
         cover: draft.cover,
         textTransform: draft.textTransform,
       };
@@ -915,7 +925,50 @@ export function AudioTagEditorModal({
                       {renderStringInput("albumArtist", "Album Artist")}
                       {renderStringInput("genre", "Genre")}
                       {renderStringInput("composer", "Composer")}
+                      {renderStringInput("copyright", "Copyright")}
+                      {renderStringInput("encodedBy", "Encoded By / Software")}
                     </div>
+                  </div>
+
+                  {/* Wandel Branding + Custom Audio Tags */}
+                  <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-indigo-400">
+                        Wandel Branding &amp; Custom Audio Tags
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            strings: {
+                              ...prev.strings,
+                              copyright: { op: "set", value: "© Wandel" },
+                              encodedBy: { op: "set", value: "Wandel" },
+                              comment: { op: "set", value: "Created with Wandel" },
+                            },
+                          }))
+                        }
+                        className="rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-2.5 py-1 text-[10px] font-semibold text-indigo-400 hover:bg-indigo-600/30 cursor-pointer"
+                      >
+                        Stamp Wandel Branding
+                      </button>
+                    </div>
+                    <CustomTagsEditor
+                      tags={
+                        draft.customTags.op === "set"
+                          ? draft.customTags.value
+                          : draft.customTags.op === "clear"
+                          ? []
+                          : selectedTracks[0]?.customTags ?? []
+                      }
+                      onChange={(next) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          customTags: next.length === 0 ? { op: "clear" } : { op: "set", value: next },
+                        }))
+                      }
+                    />
                   </div>
 
                   {/* Numeric Frames */}

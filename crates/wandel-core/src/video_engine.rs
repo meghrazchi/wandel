@@ -938,6 +938,34 @@ fn build_ffmpeg_args(
     if settings.strip_metadata {
         args.extend(["-map_metadata".into(), "-1".into()]);
     }
+    if settings.branding.embed_wandel_branding {
+        if !settings.branding.creator_name.trim().is_empty() {
+            args.extend([
+                "-metadata".into(),
+                format!("artist={}", settings.branding.creator_name.trim()),
+            ]);
+        }
+        if !settings.branding.copyright.trim().is_empty() {
+            args.extend([
+                "-metadata".into(),
+                format!("copyright={}", settings.branding.copyright.trim()),
+            ]);
+        }
+        if !settings.branding.credit.trim().is_empty() {
+            args.extend([
+                "-metadata".into(),
+                format!("comment={}", settings.branding.credit.trim()),
+            ]);
+        }
+        args.extend(["-metadata".into(), "encoder=Wandel".into()]);
+        for ct in &settings.branding.custom_tags {
+            let k = ct.key.trim();
+            let v = ct.value.trim();
+            if !k.is_empty() && !v.is_empty() {
+                args.extend(["-metadata".into(), format!("{k}={v}")]);
+            }
+        }
+    }
 
     let q = settings.quality.clamp(1, 100);
     // Map quality 100..1 to CRF 16..38
@@ -1635,7 +1663,7 @@ fn build_ffmpeg_args(
                     video_fmt,
                     VideoFormat::Mp4H264 | VideoFormat::Mp4H265 | VideoFormat::Mov
                 ) {
-                    args.extend(["-movflags".into(), "+faststart".into()]);
+                    args.extend(["-movflags".into(), "+faststart+use_metadata_tags".into()]);
                 }
             } else {
                 match video_fmt {
@@ -1679,7 +1707,10 @@ fn build_ffmpeg_args(
                         args.extend(["-pix_fmt".into(), "yuv420p".into()]);
                         push_audio(&mut args, "aac");
                         if matches!(video_fmt, VideoFormat::Mp4H264 | VideoFormat::Mov) {
-                            args.extend(["-movflags".into(), "+faststart".into()]);
+                            args.extend([
+                                "-movflags".into(),
+                                "+faststart+use_metadata_tags".into(),
+                            ]);
                         }
                     }
                     VideoFormat::Mp4H265 => {
@@ -1726,7 +1757,7 @@ fn build_ffmpeg_args(
                         }
                         args.extend(["-pix_fmt".into(), "yuv420p".into()]);
                         push_audio(&mut args, "aac");
-                        args.extend(["-movflags".into(), "+faststart".into()]);
+                        args.extend(["-movflags".into(), "+faststart+use_metadata_tags".into()]);
                     }
                     VideoFormat::WebmVp9 => {
                         let vp9_crf = (42.0 - (q as f32 / 100.0) * 24.0).round() as u32;

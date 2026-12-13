@@ -1,4 +1,4 @@
-import { TimelineClip, TimelineTransition } from "./types";
+import { TimelineAudioTrack, TimelineClip, TimelineTransition } from "./types";
 
 export interface TimelineClipLayout {
   index: number;
@@ -127,4 +127,149 @@ export function computeAudioTrackLiveGain(
     gain *= 0.3;
   }
   return Math.max(0, Math.min(1, gain));
+}
+
+export function effectiveAudioDuration(at: TimelineAudioTrack): number {
+  const end =
+    at.trimOutSecs > at.trimInSecs + 0.05
+      ? at.trimOutSecs
+      : at.sourceDurationSecs ?? 10;
+  return Math.max(0.2, end - Math.max(0, at.trimInSecs));
+}
+
+/**
+ * Packs audio tracks into stacked lanes (A1, A2, A3...) so overlapping audio tracks
+ * playing simultaneously remain clearly visible and independently editable.
+ */
+export function assignAudioLanes(tracks: TimelineAudioTrack[]): {
+  laneCount: number;
+  lanes: Record<string, number>;
+} {
+  const laneEnds: number[] = [];
+  const lanes: Record<string, number> = {};
+  const sorted = [...tracks].sort((a, b) => a.startAtSecs - b.startAtSecs);
+  for (const t of sorted) {
+    const start = Math.max(0, t.startAtSecs);
+    const end = start + effectiveAudioDuration(t);
+    let placed = -1;
+    for (let i = 0; i < laneEnds.length; i++) {
+      if (laneEnds[i] <= start + 0.02) {
+        placed = i;
+        laneEnds[i] = end;
+        break;
+      }
+    }
+    if (placed === -1) {
+      placed = laneEnds.length;
+      laneEnds.push(end);
+    }
+    lanes[t.id] = placed;
+  }
+  return { laneCount: Math.max(1, laneEnds.length), lanes };
+}
+
+/**
+ * Computes clamped source media timestamp for a video clip at a given local timeline offset.
+ */
+export function computeMediaTimeForClip(clip: TimelineClip, localSecs: number): number {
+  const startT = Math.max(0, clip.inSecs || 0);
+  const src = clip.sourceDurationSecs || clip.durationSecs || 5;
+  const endT = clip.outSecs > startT + 0.05 ? Math.min(clip.outSecs, src) : src;
+  const raw = startT + Math.max(0, localSecs) * Math.max(0.25, clip.speed || 1);
+  return Math.max(startT, Math.min(endT, raw));
+}
+
+/**
+ * Computes a trim patch for a clip's start or end edge at `localSecs` inside the clip.
+ * Returns null if the trim point would leave less than 0.2s of clip duration.
+ */
+export function trimClipRangeAtLocalTime(
+  clip: TimelineClip,
+  localSecs: number,
+  edge: "start" | "end"
+): Partial<TimelineClip> | null {
+  if (clip.kind !== "video") {
+    if (edge === "end") {
+      const nextDur = Number(Math.max(0.5, Math.min(30, localSecs)).toFixed(2));
+      return { durationSecs: nextDur };
+    }
+    const rem = (clip.durationSecs || 3.5) - localSecs;
+    if (rem < 0.5) return null;
+    return { durationSecs: Number(rem.toFixed(2)) };
+  }
+  const startT = Math.max(0, clip.inSecs || 0);
+  const src = clip.sourceDurationSecs || clip.durationSecs || 5;
+  const endT = clip.outSecs > startT + 0.05 ? Math.min(clip.outSecs, src) : src;
+  const mediaT = computeMediaTimeForClip(clip, localSecs);
+  if (edge === "start") {
+    if (mediaT >= endT - 0.2) return null;
+    return { inSecs: Number(mediaT.toFixed(2)) };
+  }
+  if (mediaT <= startT + 0.2) return null;
+  return { outSecs: Number(mediaT.toFixed(2)) };
+}
+
+export const VOICE_EQ_BANDS = [
+  { freq: 80, label: "80 Hz", role: "Bass" },
+  { freq: 250, label: "250 Hz", role: "Warmth" },
+  { freq: 1000, label: "1 kHz", role: "Voice" },
+  { freq: 4000, label: "4 kHz", role: "Clarity" },
+  { freq: 12000, label: "12 kHz", role: "Air" },
+] as const;
+
+export const VOICE_EQ_PRESETS: {
+  id: string;
+  label: string;
+  bands: [number, number, number, number, number];
+}[] = [
+  { id: "flat", label: "Flat", bands: [0, 0, 0, 0, 0] },
+  { id: "voice", label: "Voice Clarity", bands: [-3, -1, 2, 5, 3] },
+  { id: "podcast", label: "Podcast", bands: [-4, 2, 3, 4, 2] },
+  { id: "warm", label: "Warm", bands: [3, 4, 1, -1, -2] },
+  { id: "bass", label: "Bass Boost", bands: [6, 3, 0, 0, 1] },
+  { id: "broadcast", label: "Broadcast", bands: [-2, 1, 4, 5, 4] },
+];
+
+/**
+ * Computes the total playable project duration across both the Video Line (V1) and Audio Line (A1..An).
+ */
+export function computeProjectTotalDuration(
+  videoTotalSecs: number,
+  audioTracks: TimelineAudioTrack[]
+): number {
+  let maxEnd = Math.max(0, videoTotalSecs);
+  for (const at of audioTracks) {
+    const end = Math.max(0, at.startAtSecs) + effectiveAudioDuration(at);
+    if (end > maxEnd) maxEnd = end;
+  }
+  return maxEnd;
+}
+
+/**
+ * Reorders a clip from `fromIdx` to `toIdx` on Track V1 while preserving transitions length.
+ */
+export function reorderClipsWithTransitions(
+  clips: TimelineClip[],
+  transitions: TimelineTransition[],
+  fromIdx: number,
+  toIdx: number
+): { clips: TimelineClip[]; transitions: TimelineTransition[] } {
+  if (
+    fromIdx === toIdx ||
+    fromIdx < 0 ||
+    toIdx < 0 ||
+    fromIdx >= clips.length ||
+    toIdx >= clips.length
+  ) {
+    return { clips, transitions };
+  }
+  const nextClips = [...clips];
+  const [moved] = nextClips.splice(fromIdx, 1);
+  nextClips.splice(toIdx, 0, moved);
+  const needed = Math.max(0, nextClips.length - 1);
+  const nextTrans = [...transitions];
+  while (nextTrans.length < needed) {
+    nextTrans.push({ kind: "dissolve", durationSecs: 0.75 });
+  }
+  return { clips: nextClips, transitions: nextTrans.slice(0, needed) };
 }

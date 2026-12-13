@@ -315,6 +315,7 @@ pub fn run() {
             commands::save_timeline_project_file,
             commands::load_timeline_project_file,
             commands::capture_freeze_frame_inline,
+            commands::combine_audio_tracks_inline,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

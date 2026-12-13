@@ -261,6 +261,18 @@ pub fn run_batch<F>(
                                     emit_ref(ProgressEvent::FileCancelled { id: job.id.clone() });
                                     return;
                                 }
+                                if settings.branding.embed_wandel_branding {
+                                    let _ = crate::image_meta::stamp_image_branding(
+                                        &out_path,
+                                        &settings.branding,
+                                    );
+                                    for (ep, _) in &extra_done {
+                                        let _ = crate::image_meta::stamp_image_branding(
+                                            ep,
+                                            &settings.branding,
+                                        );
+                                    }
+                                }
                                 if !extra_done.is_empty() {
                                     if let Ok(mut guard) = outputs_ref.lock() {
                                         for (ep, _) in &extra_done {
@@ -432,10 +444,12 @@ pub fn run_batch<F>(
                         });
 
                         let mut last_emit = Instant::now();
+                        let mut vid_settings_owned = vid_settings.clone();
+                        vid_settings_owned.branding = settings.branding.clone();
                         let res = convert_video(
                             &job.path,
                             &out_path,
-                            vid_settings,
+                            &vid_settings_owned,
                             job.duration_secs,
                             hw,
                             ffmpeg,

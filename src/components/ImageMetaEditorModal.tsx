@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   BatchMetaWriteResult,
+  CustomMetadataTag,
   DigitalSourceType,
   FieldPatch,
   ImageMetaInfo,
@@ -28,6 +29,7 @@ import {
   ImageRenamePreview,
   formatBytes,
 } from "../types";
+import { CustomTagsEditor } from "./CustomTagsEditor";
 
 interface ImageMetaEditorModalProps {
   paths: string[];
@@ -61,6 +63,7 @@ type DraftState = {
   rating: FieldPatch<number>;
   digitalSourceType: FieldPatch<DigitalSourceType>;
   allowAiTraining: FieldPatch<boolean>;
+  customTags: FieldPatch<CustomMetadataTag[]>;
   stripExifGps: boolean;
 };
 
@@ -85,6 +88,7 @@ const EMPTY_DRAFT = (): DraftState => ({
   rating: { op: "keep" },
   digitalSourceType: { op: "keep" },
   allowAiTraining: { op: "keep" },
+  customTags: { op: "keep" },
   stripExifGps: false,
 });
 
@@ -291,6 +295,7 @@ export function ImageMetaEditorModal({
       draft.rating.op !== "keep" ||
       draft.digitalSourceType.op !== "keep" ||
       draft.allowAiTraining.op !== "keep" ||
+      draft.customTags.op !== "keep" ||
       draft.stripExifGps
     );
   }, [draft]);
@@ -328,6 +333,7 @@ export function ImageMetaEditorModal({
         rating: draft.rating,
         digitalSourceType: draft.digitalSourceType,
         allowAiTraining: draft.allowAiTraining,
+        customTags: draft.customTags,
         stripExifGps: draft.stripExifGps,
       };
       const res = await invoke<BatchMetaWriteResult>("write_image_meta_batch", {
@@ -993,6 +999,48 @@ export function ImageMetaEditorModal({
                       "License URL (xmpRights:WebStatement)",
                       "https://..."
                     )}
+                  </div>
+
+                  {/* Quick Wandel Branding Preset + Custom Key-Value Tags */}
+                  <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-indigo-300">
+                        Wandel Attribution &amp; Custom XMP Tags
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            strings: {
+                              ...prev.strings,
+                              creator: { op: "set", value: "Wandel" },
+                              copyright: { op: "set", value: "© Wandel" },
+                              credit: { op: "set", value: "Created with Wandel" },
+                              software: { op: "set", value: "Wandel" },
+                            },
+                          }))
+                        }
+                        className="rounded-lg border border-indigo-500/40 bg-indigo-600/25 px-2.5 py-1 text-[10px] font-semibold text-indigo-200 hover:bg-indigo-600/40 cursor-pointer"
+                      >
+                        Stamp Wandel Branding
+                      </button>
+                    </div>
+                    <CustomTagsEditor
+                      tags={
+                        draft.customTags.op === "set"
+                          ? draft.customTags.value
+                          : draft.customTags.op === "clear"
+                          ? []
+                          : selectedImages[0]?.customTags ?? []
+                      }
+                      onChange={(next) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          customTags: next.length === 0 ? { op: "clear" } : { op: "set", value: next },
+                        }))
+                      }
+                    />
                   </div>
                 </>
               ) : tab === "ai" ? (

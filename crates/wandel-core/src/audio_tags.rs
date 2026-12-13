@@ -16,6 +16,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, WandelError};
+use crate::settings::CustomMetadataTag;
 
 /// Full metadata + technical summary of a single audio file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +44,12 @@ pub struct AudioTagInfo {
     pub comment: Option<String>,
     pub bpm: Option<u32>,
     pub lyrics: Option<String>,
+    #[serde(default)]
+    pub copyright: Option<String>,
+    #[serde(default)]
+    pub encoded_by: Option<String>,
+    #[serde(default)]
+    pub custom_tags: Vec<CustomMetadataTag>,
     pub has_cover: bool,
     pub cover_mime: Option<String>,
     pub cover_bytes: usize,
@@ -114,6 +121,12 @@ pub struct AudioTagPatch {
     pub bpm: FieldPatch<u32>,
     #[serde(default)]
     pub lyrics: FieldPatch<String>,
+    #[serde(default)]
+    pub copyright: FieldPatch<String>,
+    #[serde(default)]
+    pub encoded_by: FieldPatch<String>,
+    #[serde(default)]
+    pub custom_tags: FieldPatch<Vec<CustomMetadataTag>>,
     #[serde(default)]
     pub cover: CoverPatch,
     #[serde(default)]
@@ -290,6 +303,9 @@ pub fn read_audio_tags(path: &Path) -> Result<AudioTagInfo> {
         comment,
         bpm,
         lyrics,
+        copyright,
+        encoded_by,
+        custom_tags,
         has_cover,
         cover_mime,
         cover_bytes,
@@ -306,6 +322,22 @@ pub fn read_audio_tags(path: &Path) -> Result<AudioTagInfo> {
         } else {
             (false, None, 0, None)
         };
+        let mut custom_list: Vec<CustomMetadataTag> = Vec::new();
+        for item in t.items() {
+            if let ItemKey::Unknown(k) = item.key() {
+                if let Some(val) = item.value().text() {
+                    let kk = k.trim();
+                    let vv = val.trim();
+                    if !kk.is_empty() && !vv.is_empty() {
+                        custom_list.push(CustomMetadataTag {
+                            key: kk.to_string(),
+                            value: vv.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        custom_list.sort_by(|a, b| a.key.cmp(&b.key));
         (
             non_empty(t.title().as_deref()),
             non_empty(t.artist().as_deref()),
@@ -323,6 +355,9 @@ pub fn read_audio_tags(path: &Path) -> Result<AudioTagInfo> {
                 .or_else(|| t.get_string(&ItemKey::Bpm))
                 .and_then(|s| s.trim().parse::<u32>().ok()),
             non_empty(t.get_string(&ItemKey::Lyrics)),
+            non_empty(t.get_string(&ItemKey::CopyrightMessage)),
+            non_empty(t.get_string(&ItemKey::EncodedBy)),
+            custom_list,
             has_cov,
             cov_mime,
             cov_len,
@@ -330,8 +365,27 @@ pub fn read_audio_tags(path: &Path) -> Result<AudioTagInfo> {
         )
     } else {
         (
-            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            false, None, 0, None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Vec::new(),
+            false,
+            None,
+            0,
+            None,
         )
     };
 
@@ -358,6 +412,9 @@ pub fn read_audio_tags(path: &Path) -> Result<AudioTagInfo> {
         comment,
         bpm,
         lyrics,
+        copyright,
+        encoded_by,
+        custom_tags,
         has_cover,
         cover_mime,
         cover_bytes,
@@ -539,6 +596,53 @@ fn apply_patch_to_single_file(
             tag.insert_text(ItemKey::Lyrics, v.clone());
         }
         FieldPatch::Clear => tag.remove_key(&ItemKey::Lyrics),
+    }
+    match &patch.copyright {
+        FieldPatch::Keep => {}
+        FieldPatch::Set(v) => {
+            tag.insert_text(ItemKey::CopyrightMessage, v.clone());
+        }
+        FieldPatch::Clear => tag.remove_key(&ItemKey::CopyrightMessage),
+    }
+    match &patch.encoded_by {
+        FieldPatch::Keep => {}
+        FieldPatch::Set(v) => {
+            tag.insert_text(ItemKey::EncodedBy, v.clone());
+        }
+        FieldPatch::Clear => tag.remove_key(&ItemKey::EncodedBy),
+    }
+    match &patch.custom_tags {
+        FieldPatch::Keep => {}
+        FieldPatch::Clear => {
+            let unknown_keys: Vec<ItemKey> = tag
+                .items()
+                .filter(|it| matches!(it.key(), ItemKey::Unknown(_)))
+                .map(|it| it.key().clone())
+                .collect();
+            for k in unknown_keys {
+                tag.remove_key(&k);
+            }
+        }
+        FieldPatch::Set(list) => {
+            let unknown_keys: Vec<ItemKey> = tag
+                .items()
+                .filter(|it| matches!(it.key(), ItemKey::Unknown(_)))
+                .map(|it| it.key().clone())
+                .collect();
+            for k in unknown_keys {
+                tag.remove_key(&k);
+            }
+            for ct in list {
+                let k = ct.key.trim();
+                let v = ct.value.trim();
+                if !k.is_empty() && !v.is_empty() {
+                    tag.push_unchecked(lofty::tag::TagItem::new(
+                        ItemKey::Unknown(k.to_string()),
+                        lofty::tag::ItemValue::Text(v.to_string()),
+                    ));
+                }
+            }
+        }
     }
 
     if let Some(slot) = auto_track {

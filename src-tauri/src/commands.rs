@@ -2435,3 +2435,21 @@ pub async fn capture_freeze_frame_inline(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn combine_audio_tracks_inline(
+    state: State<'_, AppState>,
+    tracks: Vec<wandel_core::TimelineAudioTrack>,
+) -> Result<wandel_core::DetachedAudioResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not available".to_string())?;
+    let ffprobe = state.ffprobe_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::combine_audio_tracks_cached(&tracks, &ffmpeg, ffprobe.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}

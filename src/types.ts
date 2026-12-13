@@ -349,6 +349,27 @@ export type DigitalSourceType =
   | "algorithmic_media"
   | "digital_art";
 
+export interface CustomMetadataTag {
+  key: string;
+  value: string;
+}
+
+export interface MediaBrandingSettings {
+  embedWandelBranding: boolean;
+  creatorName: string;
+  copyright: string;
+  credit: string;
+  customTags: CustomMetadataTag[];
+}
+
+export const DEFAULT_BRANDING: MediaBrandingSettings = {
+  embedWandelBranding: true,
+  creatorName: "Wandel",
+  copyright: "© Wandel",
+  credit: "Created with Wandel",
+  customTags: [],
+};
+
 export interface ImageMetaInfo {
   path: string;
   fileName: string;
@@ -377,6 +398,7 @@ export interface ImageMetaInfo {
   aiPrompt: string | null;
   aiSeed: string | null;
   allowAiTraining: boolean | null;
+  customTags?: CustomMetadataTag[];
 }
 
 export interface ImageMetaPatch {
@@ -398,6 +420,7 @@ export interface ImageMetaPatch {
   aiPrompt: FieldPatch<string>;
   aiSeed: FieldPatch<string>;
   allowAiTraining: FieldPatch<boolean>;
+  customTags?: FieldPatch<CustomMetadataTag[]>;
   stripExifGps: boolean;
 }
 
@@ -441,6 +464,7 @@ export interface VideoMetaInfo {
   aiModel: string | null;
   aiPrompt: string | null;
   chapters: VideoChapter[];
+  customTags?: CustomMetadataTag[];
 }
 
 export interface VideoMetaPatch {
@@ -457,6 +481,7 @@ export interface VideoMetaPatch {
   aiModel: FieldPatch<string>;
   aiPrompt: FieldPatch<string>;
   chapters: FieldPatch<VideoChapter[]>;
+  customTags?: FieldPatch<CustomMetadataTag[]>;
 }
 
 export interface BatchVideoMetaResult {
@@ -532,6 +557,8 @@ export interface TimelineAudioTrack {
   fadeInSecs: number;
   fadeOutSecs: number;
   duckUnderVideo?: boolean;
+  muted?: boolean;
+  eqBands?: [number, number, number, number, number];
   sourceDurationSecs?: number;
   /** UI-only normalized waveform peak bars (0..1) */
   peaks?: number[];
@@ -586,6 +613,7 @@ export interface TimelineProject {
   audioTracks: TimelineAudioTrack[];
   overlays: TimelineOverlay[];
   mediaOverlays?: TimelineMediaOverlay[];
+  branding?: MediaBrandingSettings;
 }
 
 export interface TimelineRenderResult {
@@ -630,6 +658,9 @@ export interface AudioTagInfo {
   comment: string | null;
   bpm: number | null;
   lyrics: string | null;
+  copyright?: string | null;
+  encodedBy?: string | null;
+  customTags?: CustomMetadataTag[];
   hasCover: boolean;
   coverMime: string | null;
   coverBytes: number;
@@ -669,6 +700,9 @@ export interface AudioTagPatch {
   comment: FieldPatch<string>;
   bpm: FieldPatch<number>;
   lyrics: FieldPatch<string>;
+  copyright?: FieldPatch<string>;
+  encodedBy?: FieldPatch<string>;
+  customTags?: FieldPatch<CustomMetadataTag[]>;
   cover: CoverPatch;
   textTransform: TagTextTransform;
 }
@@ -859,6 +893,7 @@ export interface ConversionSettings {
   video: VideoSettings;
   pdf: PdfSettings;
   output: OutputSettings;
+  branding?: MediaBrandingSettings;
   maxCpuThreads: number | null;
   maxConcurrentVideos: number | null;
 }
@@ -1198,6 +1233,7 @@ export const DEFAULT_SETTINGS: ConversionSettings = {
     trashOriginals: false,
     bundleZip: false,
   },
+  branding: { ...DEFAULT_BRANDING, customTags: [] },
   maxCpuThreads: null,
   maxConcurrentVideos: null,
 };

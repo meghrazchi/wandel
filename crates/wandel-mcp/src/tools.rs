@@ -3186,6 +3186,16 @@ fn tool_audio_tags(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 "underscores_to_spaces" => TagTextTransform::UnderscoresToSpaces,
                 _ => TagTextTransform::None,
             };
+            let custom_tags_patch = match args.get("customTags") {
+                None => FieldPatch::Keep,
+                Some(Value::Null) => FieldPatch::Clear,
+                Some(v) => {
+                    match serde_json::from_value::<Vec<wandel_core::CustomMetadataTag>>(v.clone()) {
+                        Ok(list) => FieldPatch::Set(list),
+                        Err(_) => FieldPatch::Keep,
+                    }
+                }
+            };
             let patch = AudioTagPatch {
                 title: str_patch("title"),
                 artist: str_patch("artist"),
@@ -3201,6 +3211,9 @@ fn tool_audio_tags(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 comment: str_patch("comment"),
                 bpm: u32_patch("bpm"),
                 lyrics: str_patch("lyrics"),
+                copyright: str_patch("copyright"),
+                encoded_by: str_patch("encodedBy"),
+                custom_tags: custom_tags_patch,
                 cover,
                 text_transform,
             };
@@ -3383,6 +3396,16 @@ fn tool_image_meta(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
 
+            let custom_tags_patch = match args.get("customTags") {
+                None => FieldPatch::Keep,
+                Some(Value::Null) => FieldPatch::Clear,
+                Some(v) => {
+                    match serde_json::from_value::<Vec<wandel_core::CustomMetadataTag>>(v.clone()) {
+                        Ok(list) => FieldPatch::Set(list),
+                        Err(_) => FieldPatch::Keep,
+                    }
+                }
+            };
             let patch = ImageMetaPatch {
                 title: str_patch("title"),
                 description: str_patch("description"),
@@ -3402,6 +3425,7 @@ fn tool_image_meta(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 ai_prompt: str_patch("aiPrompt"),
                 ai_seed: str_patch("aiSeed"),
                 allow_ai_training,
+                custom_tags: custom_tags_patch,
                 strip_exif_gps,
             };
             let res = wandel_core::write_image_meta_batch(&paths, &patch);
@@ -3542,6 +3566,16 @@ fn tool_video_meta(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 Some(Value::String(s)) => FieldPatch::Set(DigitalSourceType::from_iptc_uri(s)),
                 _ => FieldPatch::Keep,
             };
+            let custom_tags_patch = match args.get("customTags") {
+                None => FieldPatch::Keep,
+                Some(Value::Null) => FieldPatch::Clear,
+                Some(v) => {
+                    match serde_json::from_value::<Vec<wandel_core::CustomMetadataTag>>(v.clone()) {
+                        Ok(list) => FieldPatch::Set(list),
+                        Err(_) => FieldPatch::Keep,
+                    }
+                }
+            };
             let patch = VideoMetaPatch {
                 title: str_patch("title"),
                 artist: str_patch("artist"),
@@ -3556,6 +3590,7 @@ fn tool_video_meta(ctx: &McpContext, args: &Value) -> ToolCallOutcome {
                 ai_model: str_patch("aiModel"),
                 ai_prompt: str_patch("aiPrompt"),
                 chapters,
+                custom_tags: custom_tags_patch,
             };
             let res = wandel_core::write_video_meta_batch(&paths, &patch, ffmpeg, ffprobe);
             ToolCallOutcome::ok(json!(res))

@@ -1690,6 +1690,13 @@ enum Commands {
         bpm: Option<u32>,
         #[arg(long)]
         lyrics: Option<String>,
+        #[arg(long)]
+        copyright: Option<String>,
+        #[arg(long)]
+        encoded_by: Option<String>,
+        /// Repeatable custom metadata tag in "key=value" format
+        #[arg(long = "custom-tag")]
+        custom_tags: Vec<String>,
         /// Embed front cover artwork from an image file (JPG/PNG/WebP)
         #[arg(long)]
         cover: Option<PathBuf>,
@@ -1829,6 +1836,9 @@ enum Commands {
         /// Losslessly strip ALL EXIF, GPS, and XMP metadata from all target images
         #[arg(long)]
         strip_all: bool,
+        /// Repeatable custom XMP tag in "key=value" format
+        #[arg(long = "custom-tag")]
+        custom_tags: Vec<String>,
     },
 
     /// Export image metadata & AI provenance tags of 1 or N photos to a CSV spreadsheet
@@ -1902,6 +1912,9 @@ enum Commands {
         /// Losslessly strip ALL container metadata & chapters from all target videos
         #[arg(long)]
         strip_all: bool,
+        /// Repeatable custom container tag in "key=value" format
+        #[arg(long = "custom-tag")]
+        custom_tags: Vec<String>,
     },
 
     /// Export video metadata of 1 or N files to a CSV spreadsheet
@@ -3924,6 +3937,9 @@ fn run() {
             comment,
             bpm,
             lyrics,
+            copyright,
+            encoded_by,
+            custom_tags,
             cover,
             clear_cover,
             auto_number,
@@ -3945,8 +3961,18 @@ fn run() {
                 }
             } else {
                 use wandel_core::{
-                    AudioTagPatch, AutoNumberOptions, CoverPatch, FieldPatch, TagTextTransform,
+                    AudioTagPatch, AutoNumberOptions, CoverPatch, CustomMetadataTag, FieldPatch,
+                    TagTextTransform,
                 };
+                let parsed_custom: Vec<CustomMetadataTag> = custom_tags
+                    .iter()
+                    .filter_map(|s| s.split_once('='))
+                    .map(|(k, v)| CustomMetadataTag {
+                        key: k.trim().to_string(),
+                        value: v.trim().to_string(),
+                    })
+                    .filter(|t| !t.key.is_empty() && !t.value.is_empty())
+                    .collect();
                 let patch = AudioTagPatch {
                     title: title.map_or(FieldPatch::Keep, FieldPatch::Set),
                     artist: artist.map_or(FieldPatch::Keep, FieldPatch::Set),
@@ -3962,6 +3988,13 @@ fn run() {
                     comment: comment.map_or(FieldPatch::Keep, FieldPatch::Set),
                     bpm: bpm.map_or(FieldPatch::Keep, FieldPatch::Set),
                     lyrics: lyrics.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    copyright: copyright.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    encoded_by: encoded_by.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    custom_tags: if parsed_custom.is_empty() {
+                        FieldPatch::Keep
+                    } else {
+                        FieldPatch::Set(parsed_custom)
+                    },
                     cover: if clear_cover {
                         CoverPatch::Clear
                     } else if let Some(cp) = cover {
@@ -4203,6 +4236,7 @@ fn run() {
             allow_ai_training,
             strip_gps,
             strip_all,
+            custom_tags,
         } => {
             if strip_all {
                 let res = wandel_core::strip_image_meta_batch(&inputs);
@@ -4218,7 +4252,18 @@ fn run() {
                     std::process::exit(1);
                 }
             } else {
-                use wandel_core::{DigitalSourceType, FieldPatch, ImageMetaPatch};
+                use wandel_core::{
+                    CustomMetadataTag, DigitalSourceType, FieldPatch, ImageMetaPatch,
+                };
+                let parsed_custom: Vec<CustomMetadataTag> = custom_tags
+                    .iter()
+                    .filter_map(|s| s.split_once('='))
+                    .map(|(k, v)| CustomMetadataTag {
+                        key: k.trim().to_string(),
+                        value: v.trim().to_string(),
+                    })
+                    .filter(|t| !t.key.is_empty() && !t.value.is_empty())
+                    .collect();
                 let kw_patch = match keywords {
                     None => FieldPatch::Keep,
                     Some(s) if s.trim().is_empty() => FieldPatch::Clear,
@@ -4252,6 +4297,11 @@ fn run() {
                     ai_prompt: ai_prompt.map_or(FieldPatch::Keep, FieldPatch::Set),
                     ai_seed: ai_seed.map_or(FieldPatch::Keep, FieldPatch::Set),
                     allow_ai_training: allow_ai_training.map_or(FieldPatch::Keep, FieldPatch::Set),
+                    custom_tags: if parsed_custom.is_empty() {
+                        FieldPatch::Keep
+                    } else {
+                        FieldPatch::Set(parsed_custom)
+                    },
                     strip_exif_gps: strip_gps,
                 };
                 let res = wandel_core::write_image_meta_batch(&inputs, &patch);
@@ -4385,6 +4435,7 @@ fn run() {
             ai_prompt,
             chapters_file,
             strip_all,
+            custom_tags,
         } => {
             let Some(ref ff) = ffmpeg else {
                 eprintln!("FFmpeg not found on PATH.");
@@ -4405,7 +4456,18 @@ fn run() {
                     eprintln!("ffprobe not found on PATH.");
                     std::process::exit(1);
                 };
-                use wandel_core::{DigitalSourceType, FieldPatch, VideoMetaPatch};
+                use wandel_core::{
+                    CustomMetadataTag, DigitalSourceType, FieldPatch, VideoMetaPatch,
+                };
+                let parsed_custom: Vec<CustomMetadataTag> = custom_tags
+                    .iter()
+                    .filter_map(|s| s.split_once('='))
+                    .map(|(k, v)| CustomMetadataTag {
+                        key: k.trim().to_string(),
+                        value: v.trim().to_string(),
+                    })
+                    .filter(|t| !t.key.is_empty() && !t.value.is_empty())
+                    .collect();
                 let chapters_patch = if let Some(ch_path) = chapters_file {
                     match std::fs::read_to_string(&ch_path) {
                         Ok(txt) => {
@@ -4439,6 +4501,11 @@ fn run() {
                     ai_model: ai_model.map_or(FieldPatch::Keep, FieldPatch::Set),
                     ai_prompt: ai_prompt.map_or(FieldPatch::Keep, FieldPatch::Set),
                     chapters: chapters_patch,
+                    custom_tags: if parsed_custom.is_empty() {
+                        FieldPatch::Keep
+                    } else {
+                        FieldPatch::Set(parsed_custom)
+                    },
                 };
                 let res = wandel_core::write_video_meta_batch(&inputs, &patch, ff, fp);
                 println!(

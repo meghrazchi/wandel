@@ -33,6 +33,7 @@ import {
   AudioFormat,
   ConversionSettings,
   CustomPreset,
+  DEFAULT_BRANDING,
   FrameGradient,
   FrameStyle,
   HardwareCapabilities,
@@ -47,6 +48,7 @@ import {
   VideoPlaybackMode,
   WatermarkPosition,
 } from "../types";
+import { CustomTagsEditor } from "./CustomTagsEditor";
 import { FilterGallery } from "./FilterGallery";
 import { SectionAccordion } from "./SectionAccordion";
 import { WatermarkControls } from "./WatermarkControls";
@@ -92,7 +94,8 @@ type SectionId =
   | "vid_reframe"
   | "vid_audio"
   | "resize"
-  | "output";
+  | "output"
+  | "branding";
 
 export function SettingsPanel({
   settings,
@@ -136,6 +139,7 @@ export function SettingsPanel({
     vid_audio: false,
     resize: false,
     output: false,
+    branding: false,
   });
   const [savingPreset, setSavingPreset] = useState(false);
   const [newPresetName, setNewPresetName] = useState("");
@@ -3861,6 +3865,80 @@ export function SettingsPanel({
           />
           Keep running in Menu Bar / Tray
         </label>
+      </SectionAccordion>
+
+      <SectionAccordion
+        title="Branding, Copyright & Custom Tags"
+        icon={<Stamp className="h-3.5 w-3.5" />}
+        open={openSections.branding}
+        onToggle={() => toggleSection("branding")}
+      >
+        {(() => {
+          const branding = settings.branding ?? DEFAULT_BRANDING;
+          const updateBranding = (patch: Partial<typeof branding>) =>
+            onChange({
+              ...settings,
+              branding: { ...branding, ...patch },
+            });
+          return (
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={branding.embedWandelBranding}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    updateBranding({ embedWandelBranding: e.target.checked })
+                  }
+                  className="h-3.5 w-3.5 accent-indigo-600"
+                />
+                Embed Wandel name &amp; copyright on exports
+              </label>
+              {branding.embedWandelBranding && (
+                <div className="space-y-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={branding.creatorName}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      updateBranding({ creatorName: e.target.value })
+                    }
+                    placeholder="Creator / Brand (e.g. Wandel)"
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+                  />
+                  <input
+                    type="text"
+                    value={branding.copyright}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      updateBranding({ copyright: e.target.value })
+                    }
+                    placeholder="Copyright (e.g. © Wandel)"
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+                  />
+                  <input
+                    type="text"
+                    value={branding.credit}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      updateBranding({ credit: e.target.value })
+                    }
+                    placeholder="Credit line (e.g. Created with Wandel)"
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+                  />
+                  <div className="pt-1">
+                    <CustomTagsEditor
+                      compact
+                      tags={branding.customTags}
+                      onChange={(next) => updateBranding({ customTags: next })}
+                      title="Custom Export Tags"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </SectionAccordion>
     </div>
   );

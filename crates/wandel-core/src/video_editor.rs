@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, WandelError};
 use crate::image_engine::{render_styled_overlay_png, render_title_card_png};
-use crate::settings::{NormalizedCrop, VideoColorFilter};
+use crate::settings::{MediaBrandingSettings, NormalizedCrop, VideoColorFilter};
 use crate::video_engine::HardwareCapabilities;
 
 /// Motion preset applied to still photo clips on the timeline.
@@ -543,6 +543,49 @@ pub struct TimelineAudioTrack {
     /// Automatically duck this track's volume when main video track audio is active.
     #[serde(default)]
     pub duck_under_video: bool,
+    /// Mute this audio strip on the timeline and during export.
+    #[serde(default)]
+    pub muted: bool,
+    /// 5-band voice equalizer gains in dB (`80, 250, 1000, 4000, 12000` Hz, `-12..=+12`).
+    #[serde(default)]
+    pub eq_bands: [f32; 5],
+}
+
+const VOICE_EQ_FREQS: [u32; 5] = [80, 250, 1000, 4000, 12000];
+
+fn build_audio_track_filters(
+    at: &TimelineAudioTrack,
+    effective_dur: f64,
+    delay_ms: u64,
+) -> Vec<String> {
+    let mut af: Vec<String> = vec![
+        "aresample=48000".into(),
+        "aformat=sample_fmts=fltp:channel_layouts=stereo".into(),
+    ];
+    for (freq, &gain) in VOICE_EQ_FREQS.iter().zip(at.eq_bands.iter()) {
+        if gain.abs() >= 0.25 {
+            af.push(format!(
+                "equalizer=f={freq}:width_type=o:width=1.0:g={:.1}",
+                gain.clamp(-12.0, 12.0)
+            ));
+        }
+    }
+    if (at.volume - 1.0).abs() > 0.01 {
+        af.push(format!("volume={:.3}", at.volume.clamp(0.0, 2.0)));
+    }
+    if at.fade_in_secs > 0.05 {
+        let d = at.fade_in_secs.min((effective_dur * 0.9).max(0.05));
+        af.push(format!("afade=t=in:st=0:d={d:.3}"));
+    }
+    if at.fade_out_secs > 0.05 && effective_dur > 0.1 {
+        let d = at.fade_out_secs.min((effective_dur * 0.9).max(0.05));
+        let st = (effective_dur - d).max(0.0);
+        af.push(format!("afade=t=out:st={st:.3}:d={d:.3}"));
+    }
+    if delay_ms > 0 {
+        af.push(format!("adelay={delay_ms}|{delay_ms}"));
+    }
+    af
 }
 
 /// Timed text / title overlay on Track T1.
@@ -636,6 +679,9 @@ pub struct TimelineProject {
     pub overlays: Vec<TimelineOverlay>,
     #[serde(default)]
     pub media_overlays: Vec<TimelineMediaOverlay>,
+    /// Automatic Wandel name, copyright, credit & custom tags stamped on exported video.
+    #[serde(default)]
+    pub branding: MediaBrandingSettings,
 }
 
 /// Output summary returned after rendering a `TimelineProject`.
@@ -865,6 +911,103 @@ pub fn capture_freeze_frame_cached(
     Ok(dest.to_string_lossy().into_owned())
 }
 
+/// Mixes/combines one or more `TimelineAudioTrack` strips (preserving their relative timeline
+/// offsets, trims, volumes, fades, and 5-band voice EQ) into a single cached `.m4a` file
+/// with freshly computed 80-bin waveform peaks.
+pub fn combine_audio_tracks_cached(
+    tracks: &[TimelineAudioTrack],
+    ffmpeg_path: &Path,
+    ffprobe_path: Option<&Path>,
+) -> Result<DetachedAudioResult> {
+    let active: Vec<&TimelineAudioTrack> = tracks
+        .iter()
+        .filter(|t| !t.muted && !t.path.trim().is_empty())
+        .collect();
+    if active.is_empty() {
+        return Err(WandelError::FfmpegFailed(
+            "No active (unmuted) audio tracks to combine".into(),
+        ));
+    }
+
+    let cache_dir = std::env::temp_dir().join("wandel_editor_audio_cache");
+    std::fs::create_dir_all(&cache_dir)?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dest = cache_dir.join(format!("combined_audio_{nanos}.m4a"));
+
+    let min_start = active
+        .iter()
+        .map(|t| t.start_at_secs.max(0.0))
+        .fold(f64::INFINITY, f64::min);
+
+    let mut cmd = Command::new(ffmpeg_path);
+    hide_window(&mut cmd);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+
+    let mut durations = Vec::with_capacity(active.len());
+    for at in &active {
+        let (src_dur, _) = probe_media_info(Path::new(&at.path), ffprobe_path);
+        let trim_in = at.trim_in_secs.clamp(0.0, (src_dur - 0.05).max(0.0));
+        let eff_dur = if at.trim_out_secs > trim_in + 0.05 {
+            (at.trim_out_secs.min(src_dur) - trim_in).max(0.1)
+        } else {
+            (src_dur - trim_in).max(0.1)
+        };
+        durations.push(eff_dur);
+        if trim_in > 0.01 {
+            cmd.args(["-ss", &format!("{trim_in:.3}")]);
+        }
+        if at.trim_out_secs > trim_in + 0.05 {
+            cmd.args(["-t", &format!("{eff_dur:.3}")]);
+        }
+        cmd.arg("-i").arg(&at.path);
+    }
+
+    let mut filters = Vec::new();
+    let mut labels = Vec::with_capacity(active.len());
+    for (idx, (at, &eff_dur)) in active.iter().zip(durations.iter()).enumerate() {
+        let rel_start = (at.start_at_secs.max(0.0) - min_start).max(0.0);
+        let delay_ms = (rel_start * 1000.0).round() as u64;
+        let af = build_audio_track_filters(at, eff_dur, delay_ms);
+        let lbl = format!("[acmb{idx}]");
+        filters.push(format!("[{idx}:a]{}{lbl}", af.join(",")));
+        labels.push(lbl);
+    }
+
+    let final_lbl = if labels.len() == 1 {
+        labels[0].clone()
+    } else {
+        filters.push(format!(
+            "{}amix=inputs={}:duration=longest:dropout_transition=0:normalize=0[aout]",
+            labels.join(""),
+            labels.len()
+        ));
+        "[aout]".into()
+    };
+
+    let out = cmd
+        .args(["-filter_complex", &filters.join(";")])
+        .args(["-map", &final_lbl, "-c:a", "aac", "-b:a", "192k"])
+        .arg(&dest)
+        .output()?;
+    if !out.status.success() || !dest.exists() {
+        return Err(WandelError::FfmpegFailed(format!(
+            "Combine audio failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+
+    let (dur, _) = probe_media_info(&dest, ffprobe_path);
+    let peaks = extract_audio_peaks(&dest, 80, ffmpeg_path).unwrap_or_else(|_| vec![0.3; 80]);
+    Ok(DetachedAudioResult {
+        path: dest.to_string_lossy().into_owned(),
+        duration_secs: dur,
+        peaks,
+    })
+}
+
 /// Generate a compact horizontal filmstrip PNG data URL (`data:image/png;base64,...`) for a video clip.
 pub fn generate_clip_filmstrip(
     video_path: &Path,
@@ -1074,20 +1217,49 @@ where
 
         let mut cmd = Command::new(ffmpeg_path);
         hide_window(&mut cmd);
+        cmd.args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+        ])
+        .arg(&list_path)
+        .args(["-c", "copy"]);
+        if project.branding.embed_wandel_branding {
+            if !project.branding.creator_name.trim().is_empty() {
+                cmd.args([
+                    "-metadata",
+                    &format!("artist={}", project.branding.creator_name.trim()),
+                ]);
+            }
+            if !project.branding.copyright.trim().is_empty() {
+                cmd.args([
+                    "-metadata",
+                    &format!("copyright={}", project.branding.copyright.trim()),
+                ]);
+            }
+            if !project.branding.credit.trim().is_empty() {
+                cmd.args([
+                    "-metadata",
+                    &format!("comment={}", project.branding.credit.trim()),
+                ]);
+            }
+            cmd.args(["-metadata", "encoder=Wandel"]);
+            for ct in &project.branding.custom_tags {
+                let k = ct.key.trim();
+                let v = ct.value.trim();
+                if !k.is_empty() && !v.is_empty() {
+                    cmd.args(["-metadata", &format!("{k}={v}")]);
+                }
+            }
+        }
         let out = cmd
-            .args([
-                "-y",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-            ])
-            .arg(&list_path)
-            .args(["-c", "copy", "-movflags", "+faststart"])
+            .args(["-movflags", "+faststart+use_metadata_tags"])
             .arg(output)
             .output()?;
         if out.status.success() {
@@ -1248,12 +1420,27 @@ where
     }
 
     let audio_start_idx = media_overlay_start_idx + active_media_overlays.len();
-    for at in &project.audio_tracks {
+    let active_audio_tracks: Vec<(&TimelineAudioTrack, f64)> = project
+        .audio_tracks
+        .iter()
+        .filter(|at| !at.muted && !at.path.trim().is_empty())
+        .map(|at| {
+            let (src_dur, _) = probe_media_info(Path::new(&at.path), ffprobe_path);
+            let trim_in = at.trim_in_secs.clamp(0.0, (src_dur - 0.05).max(0.0));
+            let eff_dur = if at.trim_out_secs > trim_in + 0.05 {
+                (at.trim_out_secs.min(src_dur) - trim_in).max(0.1)
+            } else {
+                (src_dur - trim_in).max(0.1)
+            };
+            (at, eff_dur)
+        })
+        .collect();
+    for (at, eff_dur) in &active_audio_tracks {
         if at.trim_in_secs > 0.01 {
             cmd.args(["-ss", &format!("{:.3}", at.trim_in_secs)]);
         }
         if at.trim_out_secs > at.trim_in_secs + 0.05 {
-            cmd.args(["-t", &format!("{:.3}", at.trim_out_secs - at.trim_in_secs)]);
+            cmd.args(["-t", &format!("{eff_dur:.3}")]);
         }
         cmd.arg("-i").arg(&at.path);
     }
@@ -1483,12 +1670,11 @@ where
         cur_v = next_v;
     }
 
-    // Independent Extracted / Music Audio Tracks (Track A1) + optional B-Roll audio & Auto-Ducking
-    if !project.audio_tracks.is_empty() || !media_overlay_audio_labels.is_empty() {
-        let duck_count = project
-            .audio_tracks
+    // Independent Extracted / Music Audio Tracks (Track A1..An) + optional B-Roll audio & Auto-Ducking
+    if !active_audio_tracks.is_empty() || !media_overlay_audio_labels.is_empty() {
+        let duck_count = active_audio_tracks
             .iter()
-            .filter(|t| t.duck_under_video)
+            .filter(|(t, _)| t.duck_under_video)
             .count();
         let (main_a_lbl, mut sidechain_lbls) = if duck_count > 0 {
             let total_splits = duck_count + 1;
@@ -1511,27 +1697,10 @@ where
         let mut mix_inputs = vec![main_a_lbl];
         mix_inputs.extend(media_overlay_audio_labels);
 
-        for (idx, at) in project.audio_tracks.iter().enumerate() {
+        for (idx, (at, eff_dur)) in active_audio_tracks.iter().enumerate() {
             let in_idx = audio_start_idx + idx;
-            let mut af: Vec<String> = vec![
-                "aresample=48000".into(),
-                "aformat=sample_fmts=fltp:channel_layouts=stereo".into(),
-            ];
-            if (at.volume - 1.0).abs() > 0.01 {
-                af.push(format!("volume={:.3}", at.volume.clamp(0.0, 2.0)));
-            }
-            if at.fade_in_secs > 0.05 {
-                af.push(format!("afade=t=in:st=0:d={:.3}", at.fade_in_secs));
-            }
-            if at.fade_out_secs > 0.05 && at.trim_out_secs > at.trim_in_secs + at.fade_out_secs {
-                let dur = at.trim_out_secs - at.trim_in_secs;
-                let st = (dur - at.fade_out_secs).max(0.0);
-                af.push(format!("afade=t=out:st={st:.3}:d={:.3}", at.fade_out_secs));
-            }
             let delay_ms = (at.start_at_secs.max(0.0) * 1000.0).round() as u64;
-            if delay_ms > 0 {
-                af.push(format!("adelay={delay_ms}|{delay_ms}"));
-            }
+            let af = build_audio_track_filters(at, *eff_dur, delay_ms);
             let lbl = format!("[amx{idx}]");
             filters.push(format!("[{in_idx}:a]{}{lbl}", af.join(",")));
             if at.duck_under_video {
@@ -1559,22 +1728,45 @@ where
         .args(["-map", &cur_v, "-map", &cur_a])
         .args(["-c:v", &encoder_used])
         .args(&enc_args)
-        .args([
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-movflags",
-            "+faststart",
-            "-progress",
-            "pipe:1",
-            "-nostats",
-        ])
-        .arg(output)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"]);
+    if project.branding.embed_wandel_branding {
+        if !project.branding.creator_name.trim().is_empty() {
+            cmd.args([
+                "-metadata",
+                &format!("artist={}", project.branding.creator_name.trim()),
+            ]);
+        }
+        if !project.branding.copyright.trim().is_empty() {
+            cmd.args([
+                "-metadata",
+                &format!("copyright={}", project.branding.copyright.trim()),
+            ]);
+        }
+        if !project.branding.credit.trim().is_empty() {
+            cmd.args([
+                "-metadata",
+                &format!("comment={}", project.branding.credit.trim()),
+            ]);
+        }
+        cmd.args(["-metadata", "encoder=Wandel"]);
+        for ct in &project.branding.custom_tags {
+            let k = ct.key.trim();
+            let v = ct.value.trim();
+            if !k.is_empty() && !v.is_empty() {
+                cmd.args(["-metadata", &format!("{k}={v}")]);
+            }
+        }
+    }
+    cmd.args([
+        "-movflags",
+        "+faststart+use_metadata_tags",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+    ])
+    .arg(output)
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
 
     let mut child = cmd.spawn()?;
     let total_us = running_dur.max(0.1) * 1_000_000.0;

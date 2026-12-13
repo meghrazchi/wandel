@@ -6845,6 +6845,8 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
             fade_in_secs: 0.1,
             fade_out_secs: 0.1,
             duck_under_video: false,
+            muted: false,
+            eq_bands: [0.0; 5],
         }],
         overlays: vec![TimelineOverlay {
             id: "ov1".into(),
@@ -6858,6 +6860,7 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
             opacity: None,
         }],
         media_overlays: vec![],
+        branding: Default::default(),
     };
 
     let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
@@ -6981,6 +6984,7 @@ fn v73_inline_detach_audio_peaks_and_custom_ken_burns() {
         audio_tracks: vec![],
         overlays: vec![],
         media_overlays: vec![],
+        branding: Default::default(),
     };
 
     let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
@@ -7123,6 +7127,8 @@ fn v74_video_editor_broll_styled_titles_reverse_and_ducking() {
             fade_in_secs: 0.1,
             fade_out_secs: 0.1,
             duck_under_video: true,
+            muted: false,
+            eq_bands: [0.0; 5],
         }],
         overlays: vec![TimelineOverlay {
             id: "lt1".into(),
@@ -7147,6 +7153,7 @@ fn v74_video_editor_broll_styled_titles_reverse_and_ducking() {
             opacity: 0.9,
             muted: true,
         }],
+        branding: Default::default(),
     };
 
     let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
@@ -7165,4 +7172,336 @@ fn v74_video_editor_broll_styled_titles_reverse_and_ducking() {
     let _ = std::fs::remove_file(&freeze_png);
     assert!(out_mp4.exists());
     assert!(res.output_bytes > 1000);
+}
+
+#[test]
+fn v75_combine_audio_tracks_and_voice_eq_fades() {
+    use wandel_core::{
+        combine_audio_tracks_cached, probe_hardware, render_timeline_project, ClipKind,
+        ExportCodec, ExportQuality, KenBurnsPreset, TimelineAudioTrack, TimelineClip,
+        TimelineProject, VideoColorFilter,
+    };
+
+    let (Some(ffmpeg), Some(ffprobe)) = (find_bin("ffmpeg"), find_bin("ffprobe")) else {
+        return;
+    };
+    let dir = tempdir().unwrap();
+
+    let a1 = dir.path().join("voice.m4a");
+    let a2 = dir.path().join("bgm.m4a");
+    let vid = dir.path().join("v1.mp4");
+    for (p, freq) in [(&a1, "440"), (&a2, "220")] {
+        assert!(Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("sine=frequency={freq}:duration=1.2"),
+                "-c:a",
+                "aac",
+            ])
+            .arg(p)
+            .status()
+            .unwrap()
+            .success());
+    }
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x180:d=1.5:r=24",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&vid)
+        .status()
+        .unwrap()
+        .success());
+
+    let tracks = vec![
+        TimelineAudioTrack {
+            id: "t1".into(),
+            path: a1.to_string_lossy().into_owned(),
+            label: "Voice".into(),
+            start_at_secs: 0.0,
+            trim_in_secs: 0.0,
+            trim_out_secs: 0.0, // full length with fade-out!
+            volume: 1.0,
+            fade_in_secs: 0.2,
+            fade_out_secs: 0.3,
+            duck_under_video: false,
+            muted: false,
+            eq_bands: [-3.0, -1.0, 2.0, 5.0, 3.0],
+        },
+        TimelineAudioTrack {
+            id: "t2".into(),
+            path: a2.to_string_lossy().into_owned(),
+            label: "BGM".into(),
+            start_at_secs: 0.3,
+            trim_in_secs: 0.0,
+            trim_out_secs: 1.0,
+            volume: 0.6,
+            fade_in_secs: 0.1,
+            fade_out_secs: 0.2,
+            duck_under_video: false,
+            muted: false,
+            eq_bands: [4.0, 2.0, 0.0, 0.0, 0.0],
+        },
+        TimelineAudioTrack {
+            id: "t3_muted".into(),
+            path: a2.to_string_lossy().into_owned(),
+            label: "Muted".into(),
+            start_at_secs: 0.0,
+            trim_in_secs: 0.0,
+            trim_out_secs: 1.0,
+            volume: 1.0,
+            fade_in_secs: 0.0,
+            fade_out_secs: 0.0,
+            duck_under_video: false,
+            muted: true,
+            eq_bands: [0.0; 5],
+        },
+    ];
+
+    // 1. Combine multi-track audio with 5-band voice EQ & fades into one unified strip
+    let combined = combine_audio_tracks_cached(&tracks, &ffmpeg, Some(&ffprobe)).unwrap();
+    assert!(Path::new(&combined.path).exists());
+    assert!(combined.duration_secs >= 1.1);
+    assert_eq!(combined.peaks.len(), 80);
+
+    // 2. Render timeline with 5-band EQ + full-length fade-out + muted track skipped
+    let proj = TimelineProject {
+        width: 320,
+        height: 180,
+        fps: 24,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::FastGpu,
+        use_hardware_accel: false,
+        clips: vec![TimelineClip {
+            id: "v1".into(),
+            kind: ClipKind::Video,
+            path: vid.to_string_lossy().into_owned(),
+            in_secs: 0.0,
+            out_secs: 1.4,
+            duration_secs: 1.4,
+            speed: 1.0,
+            reverse: false,
+            volume: 1.0,
+            muted: true,
+            crop: None,
+            rotate: 0,
+            flip_h: false,
+            flip_v: false,
+            color_filter: VideoColorFilter::None,
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            vignette: false,
+            ken_burns: KenBurnsPreset::None,
+            ken_burns_start: None,
+            ken_burns_end: None,
+            title_text: None,
+            subtitle_text: None,
+            bg_hex: None,
+            accent_hex: None,
+        }],
+        transitions: vec![],
+        audio_tracks: tracks,
+        overlays: vec![],
+        media_overlays: vec![],
+        branding: Default::default(),
+    };
+
+    let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
+    let out_mp4 = dir.path().join("v75_out.mp4");
+    let res = render_timeline_project(
+        &proj,
+        &out_mp4,
+        &hw,
+        &ffmpeg,
+        Some(&ffprobe),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+    let _ = std::fs::remove_file(&combined.path);
+    assert!(out_mp4.exists());
+    assert!(res.output_bytes > 1000);
+}
+
+#[test]
+fn v76_wandel_branding_and_custom_tags_image_video_audio() {
+    use image::Rgb;
+    use wandel_core::{
+        probe_hardware, read_audio_tags, read_image_meta, read_video_meta, render_timeline_project,
+        write_audio_tags_batch, write_video_meta_batch, AudioTagPatch, ClipKind, CustomMetadataTag,
+        ExportCodec, ExportQuality, FieldPatch, KenBurnsPreset, MediaBrandingSettings,
+        TimelineClip, TimelineProject, VideoColorFilter, VideoMetaPatch,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Image lossless Wandel branding + custom XMP tags round-trip
+    let img_path = dir.path().join("swarm.png");
+    DynamicImage::ImageRgb8(ImageBuffer::from_pixel(64, 64, Rgb([20, 24, 40])))
+        .save(&img_path)
+        .unwrap();
+    let branding = MediaBrandingSettings {
+        embed_wandel_branding: true,
+        creator_name: "Wandel".into(),
+        copyright: "© 2026 Wandel".into(),
+        credit: "Created with Wandel".into(),
+        custom_tags: vec![
+            CustomMetadataTag {
+                key: "project".into(),
+                value: "AI Agent Swarms".into(),
+            },
+            CustomMetadataTag {
+                key: "license".into(),
+                value: "All Rights Reserved".into(),
+            },
+        ],
+    };
+    wandel_core::image_meta::stamp_image_branding(&img_path, &branding).unwrap();
+    let img_meta = read_image_meta(&img_path).unwrap();
+    assert_eq!(img_meta.creator.as_deref(), Some("Wandel"));
+    assert_eq!(img_meta.copyright.as_deref(), Some("© 2026 Wandel"));
+    assert_eq!(img_meta.credit.as_deref(), Some("Created with Wandel"));
+    assert_eq!(img_meta.software.as_deref(), Some("Wandel"));
+    assert_eq!(img_meta.custom_tags.len(), 2);
+    assert!(img_meta
+        .custom_tags
+        .iter()
+        .any(|t| t.key == "project" && t.value == "AI Agent Swarms"));
+
+    let (Some(ffmpeg), Some(ffprobe)) = (find_bin("ffmpeg"), find_bin("ffprobe")) else {
+        return;
+    };
+
+    // 2. Video Editor export automatically embeds Wandel name, copyright & custom tags
+    let out_mp4 = dir.path().join("branded_video.mp4");
+    let proj = TimelineProject {
+        width: 320,
+        height: 180,
+        fps: 24,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::FastGpu,
+        use_hardware_accel: false,
+        clips: vec![TimelineClip {
+            id: "i1".into(),
+            kind: ClipKind::Image,
+            path: img_path.to_string_lossy().into_owned(),
+            in_secs: 0.0,
+            out_secs: 1.0,
+            duration_secs: 1.0,
+            speed: 1.0,
+            reverse: false,
+            volume: 1.0,
+            muted: true,
+            crop: None,
+            rotate: 0,
+            flip_h: false,
+            flip_v: false,
+            color_filter: VideoColorFilter::None,
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            vignette: false,
+            ken_burns: KenBurnsPreset::None,
+            ken_burns_start: None,
+            ken_burns_end: None,
+            title_text: None,
+            subtitle_text: None,
+            bg_hex: None,
+            accent_hex: None,
+        }],
+        transitions: vec![],
+        audio_tracks: vec![],
+        overlays: vec![],
+        media_overlays: vec![],
+        branding: branding.clone(),
+    };
+    let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
+    render_timeline_project(
+        &proj,
+        &out_mp4,
+        &hw,
+        &ffmpeg,
+        Some(&ffprobe),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+    let vmeta = read_video_meta(&out_mp4, &ffprobe).unwrap();
+    assert_eq!(vmeta.artist.as_deref(), Some("Wandel"));
+    assert_eq!(vmeta.copyright.as_deref(), Some("© 2026 Wandel"));
+    assert!(vmeta
+        .custom_tags
+        .iter()
+        .any(|t| t.key.eq_ignore_ascii_case("project") && t.value == "AI Agent Swarms"));
+
+    // Update custom tag losslessly via VideoMetaPatch
+    let vpatch = VideoMetaPatch {
+        custom_tags: FieldPatch::Set(vec![CustomMetadataTag {
+            key: "campaign".into(),
+            value: "LinkedIn Launch".into(),
+        }]),
+        ..Default::default()
+    };
+    let vres = write_video_meta_batch(std::slice::from_ref(&out_mp4), &vpatch, &ffmpeg, &ffprobe);
+    assert_eq!(vres.updated, 1);
+    let vmeta2 = read_video_meta(&out_mp4, &ffprobe).unwrap();
+    assert!(vmeta2
+        .custom_tags
+        .iter()
+        .any(|t| t.key.eq_ignore_ascii_case("campaign") && t.value == "LinkedIn Launch"));
+
+    // 3. Audio lossless Copyright, Encoded By & Custom Tags round-trip on FLAC
+    let flac_path = dir.path().join("branded_audio.flac");
+    assert!(Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.6",
+            "-c:a",
+            "flac",
+        ])
+        .arg(&flac_path)
+        .status()
+        .unwrap()
+        .success());
+    let apatch = AudioTagPatch {
+        copyright: FieldPatch::Set("© 2026 Wandel".into()),
+        encoded_by: FieldPatch::Set("Wandel".into()),
+        custom_tags: FieldPatch::Set(vec![CustomMetadataTag {
+            key: "STUDIO_TAG".into(),
+            value: "Wandel Pro".into(),
+        }]),
+        ..Default::default()
+    };
+    let ares = write_audio_tags_batch(std::slice::from_ref(&flac_path), &apatch, None);
+    assert_eq!(ares.updated, 1);
+    let ameta = read_audio_tags(&flac_path).unwrap();
+    assert_eq!(ameta.copyright.as_deref(), Some("© 2026 Wandel"));
+    assert_eq!(ameta.encoded_by.as_deref(), Some("Wandel"));
+    assert!(ameta
+        .custom_tags
+        .iter()
+        .any(|t| t.key.eq_ignore_ascii_case("STUDIO_TAG") && t.value == "Wandel Pro"));
 }

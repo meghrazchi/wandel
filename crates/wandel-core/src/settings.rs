@@ -1260,6 +1260,9 @@ pub struct VideoSettings {
     /// Optional broadcast lower-third speaker/topic title card overlay
     #[serde(default)]
     pub lower_third: Option<LowerThirdSettings>,
+    /// Automatic Wandel name, copyright, credit & custom tags stamped on output video/audio
+    #[serde(default)]
+    pub branding: MediaBrandingSettings,
 }
 
 fn default_subtitle_accent() -> String {
@@ -1367,6 +1370,7 @@ impl Default for VideoSettings {
             qr_overlay: None,
             audio_wave_hex: None,
             lower_third: None,
+            branding: MediaBrandingSettings::default(),
         }
     }
 }
@@ -1394,6 +1398,56 @@ pub struct OutputSettings {
     pub bundle_zip: bool,
 }
 
+/// Arbitrary user-defined `key = value` metadata tag embedded into Images, Videos, and Audio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomMetadataTag {
+    pub key: String,
+    pub value: String,
+}
+
+/// Default Wandel name, copyright, credit, and custom metadata tags stamped onto exports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaBrandingSettings {
+    /// Embed Wandel name, copyright, credit & custom tags into exported videos/images/audio.
+    #[serde(default = "default_true_branding")]
+    pub embed_wandel_branding: bool,
+    #[serde(default = "default_creator_name")]
+    pub creator_name: String,
+    #[serde(default = "default_copyright_notice")]
+    pub copyright: String,
+    #[serde(default = "default_credit_line")]
+    pub credit: String,
+    #[serde(default)]
+    pub custom_tags: Vec<CustomMetadataTag>,
+}
+
+fn default_true_branding() -> bool {
+    true
+}
+fn default_creator_name() -> String {
+    "Wandel".into()
+}
+fn default_copyright_notice() -> String {
+    "© Wandel".into()
+}
+fn default_credit_line() -> String {
+    "Created with Wandel".into()
+}
+
+impl Default for MediaBrandingSettings {
+    fn default() -> Self {
+        Self {
+            embed_wandel_branding: true,
+            creator_name: default_creator_name(),
+            copyright: default_copyright_notice(),
+            credit: default_credit_line(),
+            custom_tags: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversionSettings {
@@ -1402,6 +1456,8 @@ pub struct ConversionSettings {
     #[serde(default)]
     pub pdf: PdfSettings,
     pub output: OutputSettings,
+    #[serde(default)]
+    pub branding: MediaBrandingSettings,
     /// None = use all logical CPU cores
     pub max_cpu_threads: Option<usize>,
     /// None = adaptive concurrency based on CPU/GPU

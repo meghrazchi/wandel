@@ -4,6 +4,38 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.6.0] - 2026-12-13
+
+### Wandel Name & Copyright Branding + Arbitrary Custom Metadata Tags Across Image, Video & Audio
+- **Automatic Export Branding (`MediaBrandingSettings`):**
+  - Video Editor Studio (`Wandel ©` toggle, enabled by default) and Batch Converter (`Settings -> Branding, Copyright & Custom Tags`) automatically stamp Creator (`Wandel`), Copyright (`© Wandel`), Credit (`Created with Wandel`), Encoder (`Wandel`), and user-defined custom tags onto exported videos, images, and audio.
+- **Custom Key-Value Metadata Tags Everywhere (`CustomMetadataTag`):**
+  - **Images (`image_meta.rs`):** Lossless `<wandel:CustomTag key="...">value</wandel:CustomTag>` XMP read/write on JPEG, PNG, and WebP alongside standard LinkedIn/social-readable `xmp:CreatorTool`, `photoshop:Credit`, `dc:rights`, `dc:creator`, and `Iptc4xmpExt:DigitalSourceType`.
+  - **Videos (`video_meta.rs`, `video_editor.rs`, `video_engine.rs`):** Lossless custom key-value container tags on MP4/MOV/MKV/WebM via `-movflags +faststart+use_metadata_tags`.
+  - **Audio (`audio_tags.rs`):** Added `copyright`, `encoded_by`, and native custom key-value tags (`TXXX` / MP4 freeform / Vorbis) across MP3, M4A, FLAC, OGG, and Opus.
+- **Desktop UI, CLI & MCP Parity:**
+  - Added reusable `<CustomTagsEditor>` + 1-click **"Stamp Wandel Branding"** presets in `ImageMetaEditorModal`, `VideoMetaEditorModal`, `AudioTagEditorModal`, and `SettingsPanel`.
+  - Added repeatable `--custom-tag key=value` (plus `--copyright` / `--encoded-by` for audio) in `wandel-cli` and `customTags` support across `wandel_image_meta`, `wandel_video_meta`, and `wandel_audio_tags` MCP tools.
+
+---
+
+## [v7.5.0] - 2026-12-13
+
+### Full-Control Video & Audio Line Studio, Live 5-Band Voice Equalizer, On-Strip Fade/Volume Handles & Combine Audio
+- **Smooth Back-and-Forth Scrubbing & Right-Click Timeline Editing:**
+  - Fixed `<video>` seek-snapback during rapid scrubbing (`pendingSeekRef` + `onSeeked`), suppressed accidental post-drag seek clicks (`didDragRef`), made the red Playhead Cursor directly draggable, and added 60fps `requestAnimationFrame` playback sync with `J`/`K`/`L` shuttle and `Left`/`Right` frame stepping.
+  - Added full **Right-Click Timeline Context Menu** for V1 clips, Audio strips, V2 overlays, and T1 titles: **Split at Cursor (`S`)**, **Trim Start to Cursor (`[`/`I`)**, **Trim End to Cursor (`]`/`O`)**, **Extract Audio in Timeline (`D`)**, **Insert Freeze Frame (`F`)**, **Mute/Unmute**, **Duplicate (`⌘D`)**, and **Delete**.
+  - Added **Drag-to-Reorder** clips directly along the Video Line (`V1`) and **Extract All Audio** for multi-video projects.
+- **Simultaneous Multi-Track Audio, Stacked Lanes & Combine Audio (`combine_audio_tracks_cached`):**
+  - Synchronized all overlapping audio tracks (V1 + all A1..An strips + unmuted V2 B-Roll) inside the user play gesture so every audio plays simultaneously in lockstep across stacked `A1`, `A2`, ... lanes (`assignAudioLanes`).
+  - Added `Shift/Cmd+Click` multi-select and one-click **Combine Selected / All Audio** (`combine_audio_tracks_inline`) to mix multiple audio strips (preserving offsets, trims, volumes, fades, and EQ) into one unified strip on `A1`.
+  - Fixed full-length (`trim_out_secs == 0`) audio `afade=t=out` export and added per-strip `muted` export support + live `M` (Mute) / `S` (Solo) pills.
+- **Live 5-Band Voice Equalizer & Interactive On-Strip Controls:**
+  - Upgraded Audio Line strips with symmetric center-line **Voice Equalizer bars**, draggable top-left/top-right **Fade-In / Fade-Out handles + SVG fade ramps**, and a draggable horizontal **Volume Line**.
+  - Added live Web Audio API **32-bar Voice Equalizer Spectrum** + **5-Band EQ** (`80 Hz`, `250 Hz`, `1 kHz`, `4 kHz`, `12 kHz`, 6 presets) exported 1:1 via FFmpeg `equalizer`.
+
+---
+
 ## [v7.4.0] - 2026-12-12
 
 ### Complete Multi-Track Video Editor Studio (Track V2 B-Roll/PiP, Styled Track T1 Titles, Freeze Frame, Reverse & Auto-Ducking)

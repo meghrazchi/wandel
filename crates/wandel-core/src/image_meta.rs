@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio_tags::FieldPatch;
 use crate::error::{Result, WandelError};
+use crate::settings::{CustomMetadataTag, MediaBrandingSettings};
 
 const JPEG_XMP_PREFIX: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const JPEG_EXIF_PREFIX: &[u8] = b"Exif\0\0";
@@ -112,6 +113,8 @@ pub struct ImageMetaInfo {
     pub ai_prompt: Option<String>,
     pub ai_seed: Option<String>,
     pub allow_ai_training: Option<bool>,
+    #[serde(default)]
+    pub custom_tags: Vec<CustomMetadataTag>,
 }
 
 /// Tri-state metadata patch applied losslessly to 1 or N images in parallel.
@@ -154,6 +157,8 @@ pub struct ImageMetaPatch {
     pub ai_seed: FieldPatch<String>,
     #[serde(default)]
     pub allow_ai_training: FieldPatch<bool>,
+    #[serde(default)]
+    pub custom_tags: FieldPatch<Vec<CustomMetadataTag>>,
     #[serde(default)]
     pub strip_exif_gps: bool,
 }
@@ -370,6 +375,25 @@ fn parse_xmp_into_info(xmp: &str, info: &mut ImageMetaInfo) {
             info.allow_ai_training = Some(true);
         }
     }
+    // Parse custom key-value tags: <wandel:CustomTag key="...">value</wandel:CustomTag>
+    let mut cursor = xmp;
+    while let Some(pos) = cursor.find("<wandel:CustomTag") {
+        let rest = &cursor[pos + 17..];
+        let Some(gt) = rest.find('>') else { break };
+        let attrs = &rest[..gt];
+        let body = &rest[gt + 1..];
+        let Some(end) = body.find("</wandel:CustomTag>") else {
+            break;
+        };
+        if let Some(k) = extract_xml_attr(attrs, "key") {
+            let v = xml_unescape(body[..end].trim());
+            if !k.is_empty() && !v.is_empty() {
+                info.custom_tags
+                    .push(CustomMetadataTag { key: k, value: v });
+            }
+        }
+        cursor = &body[end + 19..];
+    }
 }
 
 fn build_xmp_packet(info: &ImageMetaInfo) -> String {
@@ -487,6 +511,17 @@ fn build_xmp_packet(info: &ImageMetaInfo) -> String {
             "http://ns.useplus.org/ldf/vocab/DMI-PROHIBITED-AIML"
         };
         body.push_str(&format!("      <plus:DataMining>{uri}</plus:DataMining>\n"));
+    }
+    for ct in &info.custom_tags {
+        let k = ct.key.trim();
+        let v = ct.value.trim();
+        if !k.is_empty() && !v.is_empty() {
+            body.push_str(&format!(
+                "      <wandel:CustomTag key=\"{}\">{}</wandel:CustomTag>\n",
+                xml_escape(k),
+                xml_escape(v)
+            ));
+        }
     }
 
     format!(
@@ -904,6 +939,7 @@ pub fn read_image_meta(path: &Path) -> Result<ImageMetaInfo> {
         ai_prompt: None,
         ai_seed: None,
         allow_ai_training: None,
+        custom_tags: Vec::new(),
     };
 
     match kind {
@@ -972,6 +1008,17 @@ fn apply_meta_patch_single(path: &Path, patch: &ImageMetaPatch) -> Result<()> {
     apply_field_opt(&mut info.ai_prompt, &patch.ai_prompt);
     apply_field_opt(&mut info.ai_seed, &patch.ai_seed);
     apply_field_opt(&mut info.allow_ai_training, &patch.allow_ai_training);
+    match &patch.custom_tags {
+        FieldPatch::Keep => {}
+        FieldPatch::Set(v) => {
+            info.custom_tags = v
+                .iter()
+                .filter(|t| !t.key.trim().is_empty() && !t.value.trim().is_empty())
+                .cloned()
+                .collect();
+        }
+        FieldPatch::Clear => info.custom_tags.clear(),
+    }
 
     let xmp = build_xmp_packet(&info);
     let updated = match kind {
@@ -989,6 +1036,43 @@ fn apply_meta_patch_single(path: &Path, patch: &ImageMetaPatch) -> Result<()> {
     };
     std::fs::write(path, updated)?;
     Ok(())
+}
+
+/// Losslessly stamps Wandel branding (CreatorTool, Creator, Copyright, Credit & custom tags)
+/// onto a JPEG, PNG, or WebP file. Silently skips unsupported formats.
+pub fn stamp_image_branding(path: &Path, branding: &MediaBrandingSettings) -> Result<()> {
+    if !branding.embed_wandel_branding {
+        return Ok(());
+    }
+    let bytes = std::fs::read(path)?;
+    if detect_container(&bytes) == ContainerKind::Unsupported {
+        return Ok(());
+    }
+    let patch = ImageMetaPatch {
+        creator: if branding.creator_name.trim().is_empty() {
+            FieldPatch::Keep
+        } else {
+            FieldPatch::Set(branding.creator_name.trim().to_string())
+        },
+        copyright: if branding.copyright.trim().is_empty() {
+            FieldPatch::Keep
+        } else {
+            FieldPatch::Set(branding.copyright.trim().to_string())
+        },
+        credit: if branding.credit.trim().is_empty() {
+            FieldPatch::Keep
+        } else {
+            FieldPatch::Set(branding.credit.trim().to_string())
+        },
+        software: FieldPatch::Set("Wandel".into()),
+        custom_tags: if branding.custom_tags.is_empty() {
+            FieldPatch::Keep
+        } else {
+            FieldPatch::Set(branding.custom_tags.clone())
+        },
+        ..Default::default()
+    };
+    apply_meta_patch_single(path, &patch)
 }
 
 /// Applies a tri-state `ImageMetaPatch` across 1 or N images in parallel via `rayon` with zero
@@ -1227,6 +1311,7 @@ pub fn import_image_meta_csv(csv_path: &Path) -> Result<BatchMetaWriteResult> {
                 ai_prompt: get_str("ai_prompt"),
                 ai_seed: get_str("ai_seed"),
                 allow_ai_training,
+                custom_tags: FieldPatch::Keep,
                 strip_exif_gps: false,
             };
             let res = apply_meta_patch_single(Path::new(&p_str), &patch);

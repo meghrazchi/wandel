@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   BatchVideoMetaResult,
+  CustomMetadataTag,
   DigitalSourceType,
   FieldPatch,
   VideoChapter,
@@ -26,6 +27,7 @@ import {
   formatBytes,
   formatDuration,
 } from "../types";
+import { CustomTagsEditor } from "./CustomTagsEditor";
 
 interface VideoMetaEditorModalProps {
   paths: string[];
@@ -53,6 +55,7 @@ type DraftState = {
   strings: Record<EditableStringKey, FieldPatch<string>>;
   digitalSourceType: FieldPatch<DigitalSourceType>;
   chapters: FieldPatch<VideoChapter[]>;
+  customTags: FieldPatch<CustomMetadataTag[]>;
 };
 
 const EMPTY_DRAFT = (): DraftState => ({
@@ -71,6 +74,7 @@ const EMPTY_DRAFT = (): DraftState => ({
   },
   digitalSourceType: { op: "keep" },
   chapters: { op: "keep" },
+  customTags: { op: "keep" },
 });
 
 const DIGITAL_SOURCE_OPTIONS: { value: DigitalSourceType; label: string }[] = [
@@ -257,7 +261,8 @@ export function VideoMetaEditorModal({
     return (
       Object.values(draft.strings).some((p) => p.op !== "keep") ||
       draft.digitalSourceType.op !== "keep" ||
-      draft.chapters.op !== "keep"
+      draft.chapters.op !== "keep" ||
+      draft.customTags.op !== "keep"
     );
   }, [draft]);
 
@@ -281,6 +286,7 @@ export function VideoMetaEditorModal({
         ...draft.strings,
         digitalSourceType: draft.digitalSourceType,
         chapters: draft.chapters,
+        customTags: draft.customTags,
       };
       const res = await invoke<BatchVideoMetaResult>("write_video_meta_batch", {
         paths: targetPaths,
@@ -694,6 +700,45 @@ export function VideoMetaEditorModal({
                   </div>
                   {renderStringInput("description", "Description / Synopsis", "Video summary...", true)}
                   {renderStringInput("comment", "Comment / Notes", "Internal notes or credits...")}
+                  <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-indigo-300">
+                        Wandel Branding &amp; Custom Container Tags
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            strings: {
+                              ...prev.strings,
+                              artist: { op: "set", value: "Wandel" },
+                              copyright: { op: "set", value: "© Wandel" },
+                              comment: { op: "set", value: "Created with Wandel" },
+                            },
+                          }))
+                        }
+                        className="rounded-lg border border-indigo-500/40 bg-indigo-600/25 px-2.5 py-1 text-[10px] font-semibold text-indigo-200 hover:bg-indigo-600/40 cursor-pointer"
+                      >
+                        Stamp Wandel Branding
+                      </button>
+                    </div>
+                    <CustomTagsEditor
+                      tags={
+                        draft.customTags.op === "set"
+                          ? draft.customTags.value
+                          : draft.customTags.op === "clear"
+                          ? []
+                          : selectedVideos[0]?.customTags ?? []
+                      }
+                      onChange={(next) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          customTags: next.length === 0 ? { op: "clear" } : { op: "set", value: next },
+                        }))
+                      }
+                    />
+                  </div>
                 </>
               ) : tab === "ai" ? (
                 <>
