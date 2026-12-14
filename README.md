@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v7.6.0](#whats-new-in-wandel-v760)
+- [What's New in Wandel v7.7.0](#whats-new-in-wandel-v770)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,13 +57,13 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v7.6.0
+## What's New in Wandel v7.7.0
 
-- **Automatic Wandel Name & Copyright Branding on All Exports:** Every video exported from the **Video Editor Studio** (`Wandel ©` toggle, enabled by default) and **Batch Converter** (plus images and audio via `Settings -> Branding, Copyright & Custom Tags`) embeds clean attribution (`Wandel`, `© Wandel`, `Created with Wandel`, or your custom brand/copyright).
-- **Arbitrary Custom Metadata Tags (`key = value`) for Image, Video & Audio:** Add, edit, and read back custom key-value tags losslessly across **Images** (JPEG/PNG/WebP XMP `wandel:CustomTag` + LinkedIn-readable `CreatorTool`/`Credit`/`Copyright`/`DigitalSourceType`), **Videos** (MP4/MOV/MKV/WebM via `-movflags use_metadata_tags`), and **Audio** (MP3 ID3v2, FLAC/OGG/Opus Vorbis, M4A/MP4 + `Copyright` & `Encoded By`).
-- **1-Click "Stamp Wandel Branding" & Full CLI/MCP Parity:** Instant branding buttons + `<CustomTagsEditor>` in all 3 Metadata Studios (`Photo Meta`, `Video Meta`, `Audio Tags`), plus repeatable `--custom-tag key=value` flags in CLI and `customTags` in MCP tools.
+- **New 3-Panel Video Editor Studio Layout:** **Top-Right Live Preview Monitor**, **Middle Media Bin Grid** (browse & filter all imported videos, photos, and audio as cards; click `+` or drag-and-drop directly onto `V1`, `V2`, or any Audio Line), and **Left Context Inspector**.
+- **Dedicated Extracted Audio Line (`A1*`) + Multi-Lane Audio (`A2`, `A3`, ...):** Extracted video audio lands cleanly on its own dedicated `A1*` lane, while additional music/voiceover/SFX tracks can be placed on `A2`, `A3`, ... (`+ Audio Line`), dragged **horizontally** (forward/backward) and **vertically** across lanes (or dropped onto the same line), muted per lane or per strip, and synced with one-click **Match Video Start / Length**.
+- **Universal Video & Audio Trim + Full Shortcuts (`?`):** Trim Start (`[`/`I`), Trim End (`]`/`O`), and Split (`S`) apply seamlessly to whichever Video or Audio track is selected, paired with `Alt+Arrow` audio nudging/lane-switching, `M` mute, `+/-` zoom, and an in-editor **`?` Keyboard Shortcuts Cheatsheet**.
 
-> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.6.0`, `v7.5.0`, `v7.4.0`, `v7.3.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
+> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.7.0`, `v7.6.0`, `v7.5.0`, `v7.4.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
 
 ---
 
@@ -254,8 +254,8 @@ wandel mcp --http 127.0.0.1:3847 --token my-secret --allowed-dir ~/Documents/med
 - [**Architecture & Performance Guide (`docs/ARCHITECTURE.md`)**](docs/ARCHITECTURE.md): Workspace crate layout, `rayon` + SIMD + GPU pipeline design, pure-Rust PDF stack, and testing strategy.
 - [**MCP Server & Pipeline Spec (`docs/MCP.md`)**](docs/MCP.md): Headless `stdio` and Local HTTP MCP specification, `--allowed-dir` sandboxing, 11-tool JSON schemas, and `wandel_pipeline` recipes.
 - [**macOS Code Signing & Notarization (`docs/MACOS_SIGNING.md`)**](docs/MACOS_SIGNING.md): `.p12` export, Base64 `APPLE_CERTIFICATE` setup, local `.env` signed builds, and GitHub Actions secrets.
-- [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md): Full version-by-version release notes (`v7.6.0` and all previous releases).
-- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v7.6.0`.
+- [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md): Full version-by-version release notes (`v7.7.0` and all previous releases).
+- [**Roadmap & Version History (`docs/PLANS.md`)**](docs/PLANS.md): Complete milestone history from `v1.0.0` through `v7.7.0`.
 
 ---
 

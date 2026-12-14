@@ -14,7 +14,10 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   FolderOpen,
+  Grid,
+  HelpCircle,
   ImagePlus,
+  Keyboard,
   Layers,
   Loader2,
   Magnet,
@@ -29,6 +32,7 @@ import {
   RotateCw,
   Save,
   Scissors,
+  Search,
   Shuffle,
   Sliders,
   Smartphone,
@@ -51,6 +55,7 @@ import {
   ExportQuality,
   FileMetadata,
   KenBurnsPreset,
+  MediaBinAsset,
   MediaBrandingSettings,
   NormalizedCrop,
   OverlayPosition,
@@ -67,9 +72,9 @@ import {
   formatBytes,
 } from "../types";
 import {
-  assignAudioLanes,
   chooseRulerStep,
   computeAudioTrackLiveGain,
+  computeExplicitAudioLaneCount,
   computeMediaTimeForClip,
   computeProjectTotalDuration,
   computeTimelineLayout,
@@ -79,6 +84,7 @@ import {
   locateTimelinePosition,
   pxToTime,
   reorderClipsWithTransitions,
+  resolveAudioTrackLane,
   snapTimelineTime,
   timeToPx,
   trimClipRangeAtLocalTime,
@@ -231,7 +237,14 @@ export function VideoEditorModal({
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [selectedAudioIds, setSelectedAudioIds] = useState<string[]>([]);
   const [soloAudioId, setSoloAudioId] = useState<string | null>(null);
+  const [minAudioLanes, setMinAudioLanes] = useState(2);
+  const [mutedAudioLanes, setMutedAudioLanes] = useState<Set<number>>(() => new Set());
   const [dragReorderClipIdx, setDragReorderClipIdx] = useState<number | null>(null);
+  const [mediaBin, setMediaBin] = useState<MediaBinAsset[]>([]);
+  const [mediaBinFilter, setMediaBinFilter] = useState<"all" | "video" | "image" | "audio">("all");
+  const [mediaBinSearch, setMediaBinSearch] = useState("");
+  const [draggingBinAssetId, setDraggingBinAssetId] = useState<string | null>(null);
+  const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -250,7 +263,7 @@ export function VideoEditorModal({
     | null
     | { kind: "clip_left"; id: string; startX: number; origIn: number; origOut: number; srcDur: number }
     | { kind: "clip_right"; id: string; startX: number; origIn: number; origOut: number; srcDur: number; isStill: boolean; origDur: number }
-    | { kind: "audio_move"; id: string; startX: number; origStart: number }
+    | { kind: "audio_move"; id: string; startX: number; startY: number; origStart: number; origLane: number }
     | { kind: "audio_left"; id: string; startX: number; origIn: number; origOut: number; origStart: number; srcDur: number }
     | { kind: "audio_right"; id: string; startX: number; origIn: number; origOut: number; srcDur: number }
     | { kind: "audio_fade_in"; id: string; startX: number; origFade: number; clipLen: number }
@@ -302,7 +315,10 @@ export function VideoEditorModal({
     window.setTimeout(() => setActiveTransitionStyle(null), 280);
   }, [transitions]);
 
-  const audioLaneLayout = useMemo(() => assignAudioLanes(audioTracks), [audioTracks]);
+  const explicitAudioLaneCount = useMemo(
+    () => computeExplicitAudioLaneCount(audioTracks, minAudioLanes),
+    [audioTracks, minAudioLanes]
+  );
   const projectTotalSecs = useMemo(
     () => computeProjectTotalDuration(layout.totalSecs, audioTracks),
     [layout.totalSecs, audioTracks]
@@ -419,7 +435,8 @@ export function VideoEditorModal({
         const el = audioRefs.current[at.id];
         if (!el) continue;
         const isMutedBySolo = soloAudioId !== null && soloAudioId !== at.id;
-        const effectiveMuted = Boolean(at.muted) || isMutedBySolo;
+        const isMutedByLane = mutedAudioLanes.has(resolveAudioTrackLane(at));
+        const effectiveMuted = Boolean(at.muted) || isMutedBySolo || isMutedByLane;
         el.muted = effectiveMuted;
         const dur = effectiveAudioDuration(at);
         const endT = at.startAtSecs + dur;
@@ -480,7 +497,7 @@ export function VideoEditorModal({
         }
       }
     },
-    [audioTracks, mediaOverlays, activeClip, soloAudioId, ensureAudioEqGraph]
+    [audioTracks, mediaOverlays, activeClip, soloAudioId, mutedAudioLanes, ensureAudioEqGraph]
   );
 
   const seekToTimelineTime = useCallback(
@@ -519,6 +536,26 @@ export function VideoEditorModal({
     setError(null);
     try {
       const metas = await invoke<FileMetadata[]>("inspect_paths", { paths });
+      // Also register all imported media into the Middle Media Bin Grid
+      setMediaBin((prev) => {
+        const existing = new Set(prev.map((a) => a.path));
+        const added: MediaBinAsset[] = metas
+          .filter(
+            (m) =>
+              (m.mediaKind === "video" || m.mediaKind === "image" || m.mediaKind === "audio") &&
+              !existing.has(m.path)
+          )
+          .map((m) => ({
+            id: makeId("bin"),
+            kind: m.mediaKind === "image" ? "image" : m.mediaKind === "audio" ? "audio" : "video",
+            path: m.path,
+            fileName: m.fileName,
+            durationSecs: m.durationSecs ?? undefined,
+            sizeBytes: m.sizeBytes,
+            thumbnailDataUrl: m.thumbnailDataUrl,
+          }));
+        return [...prev, ...added];
+      });
       const newClips: TimelineClip[] = metas
         .filter((m) => m.mediaKind === "video" || m.mediaKind === "image")
         .map((m) => ({
@@ -730,15 +767,28 @@ export function VideoEditorModal({
           if (videoRef.current) videoRef.current.currentTime = nextOut;
         }
       } else if (op.kind === "audio_move") {
+        const dy = e.clientY - op.startY;
+        if (Math.abs(dy) > 3) didDragRef.current = true;
         const nextStart = snapTimelineTime(
           Math.max(0, op.origStart + dt),
           snapAnchors,
           snapThresh,
           snapEnabled
         );
+        const laneDelta = Math.round(dy / 64);
+        const nextLane = Math.max(
+          0,
+          Math.min(explicitAudioLaneCount - 1, op.origLane + laneDelta)
+        );
         setAudioTracks((prev) =>
           prev.map((a) =>
-            a.id === op.id ? { ...a, startAtSecs: Number(nextStart.toFixed(2)) } : a
+            a.id === op.id
+              ? {
+                  ...a,
+                  startAtSecs: Number(nextStart.toFixed(2)),
+                  laneIndex: nextLane,
+                }
+              : a
           )
         );
       } else if (op.kind === "audio_left") {
@@ -875,7 +925,7 @@ export function VideoEditorModal({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [pxPerSec, snapAnchors, snapEnabled, seekToTimelineTime]);
+  }, [pxPerSec, snapAnchors, snapEnabled, explicitAudioLaneCount, seekToTimelineTime]);
 
   const togglePlay = useCallback(() => {
     if (clips.length === 0) return;
@@ -963,6 +1013,7 @@ export function VideoEditorModal({
           fadeOutSecs: 0,
           peaks: res.peaks,
           linkedClipId: clip.id,
+          laneIndex: 0,
         };
         setClips((prev) =>
           prev.map((c) => (c.id === clip.id ? { ...c, muted: true } : c))
@@ -1017,6 +1068,7 @@ export function VideoEditorModal({
             eqBands: [0, 0, 0, 0, 0],
             peaks: res.peaks,
             linkedClipId: clip.id,
+            laneIndex: 0,
           });
           mutedIds.add(clip.id);
         } catch {
@@ -1505,8 +1557,81 @@ export function VideoEditorModal({
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
         e.preventDefault();
-        handleDuplicateSelectedClip();
+        if (selection?.type === "audio") {
+          const src = audioTracks.find((a) => a.id === selection.id);
+          if (src) {
+            pushHistory();
+            const dur = effectiveAudioDuration(src);
+            const dup: TimelineAudioTrack = {
+              ...src,
+              id: makeId("aud"),
+              label: `${src.label} (Copy)`,
+              startAtSecs: Number((src.startAtSecs + dur).toFixed(2)),
+              linkedClipId: undefined,
+            };
+            setAudioTracks((prev) => [...prev, dup]);
+            setSelection({ type: "audio", id: dup.id });
+            setNotice("Duplicated audio strip on the same lane");
+          }
+        } else {
+          handleDuplicateSelectedClip();
+        }
         return;
+      }
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowShortcutsHelp((s) => !s);
+        return;
+      }
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        setPxPerSec((p) => Math.min(120, p + 8));
+        return;
+      }
+      if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        setPxPerSec((p) => Math.max(20, p - 8));
+        return;
+      }
+      if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        if (selection?.type === "audio") {
+          setAudioTracks((prev) =>
+            prev.map((a) => (a.id === selection.id ? { ...a, muted: !a.muted } : a))
+          );
+        } else if (activeClip) {
+          setClips((prev) =>
+            prev.map((c) => (c.id === activeClip.id ? { ...c, muted: !c.muted } : c))
+          );
+        }
+        return;
+      }
+      if (e.altKey && selection?.type === "audio") {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          const delta = (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 1 : 0.1);
+          setAudioTracks((prev) =>
+            prev.map((a) =>
+              a.id === selection.id
+                ? { ...a, startAtSecs: Number(Math.max(0, a.startAtSecs + delta).toFixed(2)) }
+                : a
+            )
+          );
+          return;
+        }
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+          e.preventDefault();
+          const delta = e.key === "ArrowDown" ? 1 : -1;
+          setAudioTracks((prev) =>
+            prev.map((a) => {
+              if (a.id !== selection.id) return a;
+              const cur = resolveAudioTrackLane(a);
+              const next = Math.max(0, Math.min(explicitAudioLaneCount - 1, cur + delta));
+              return { ...a, laneIndex: next };
+            })
+          );
+          return;
+        }
       }
       if (e.key === " ") {
         e.preventDefault();
@@ -1600,8 +1725,175 @@ export function VideoEditorModal({
     selection,
     clips,
     audioTracks,
+    explicitAudioLaneCount,
     pushHistory,
   ]);
+
+  // Import Videos, Photos & Audio directly into the Middle Media Bin Grid
+  const handleImportToMediaBin = async () => {
+    const picked = await open({
+      title: "Import Videos, Photos & Audio to Media Grid",
+      multiple: true,
+      filters: [
+        {
+          name: "All Media (Video, Photo, Audio)",
+          extensions: [
+            "mp4",
+            "mov",
+            "mkv",
+            "webm",
+            "m4v",
+            "avi",
+            "jpg",
+            "jpeg",
+            "png",
+            "webp",
+            "mp3",
+            "m4a",
+            "wav",
+            "flac",
+            "ogg",
+            "aac",
+          ],
+        },
+      ],
+    });
+    if (!picked) return;
+    const paths = Array.isArray(picked) ? picked : [picked];
+    setBusyMsg(`Importing ${paths.length} item(s) to Media Grid...`);
+    try {
+      const metas = await invoke<FileMetadata[]>("inspect_paths", { paths });
+      setMediaBin((prev) => {
+        const existing = new Set(prev.map((a) => a.path));
+        const added: MediaBinAsset[] = metas
+          .filter(
+            (m) =>
+              (m.mediaKind === "video" || m.mediaKind === "image" || m.mediaKind === "audio") &&
+              !existing.has(m.path)
+          )
+          .map((m) => ({
+            id: makeId("bin"),
+            kind: m.mediaKind === "image" ? "image" : m.mediaKind === "audio" ? "audio" : "video",
+            path: m.path,
+            fileName: m.fileName,
+            durationSecs: m.durationSecs ?? undefined,
+            sizeBytes: m.sizeBytes,
+            thumbnailDataUrl: m.thumbnailDataUrl,
+          }));
+        return [...prev, ...added];
+      });
+      setNotice(`Imported ${metas.length} item(s) into Media Grid. Click + or drag onto timeline!`);
+    } catch (err) {
+      setError(`Import failed: ${String(err)}`);
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  // Add a Media Bin Grid asset directly onto Track V1, Track V2, or a specific Audio Lane (0, 1, 2...)
+  const addBinAssetToTimeline = useCallback(
+    async (
+      asset: MediaBinAsset,
+      target: "v1" | "v2" | number,
+      atTimeSecs?: number
+    ) => {
+      pushHistory();
+      const startAt = Number(Math.max(0, atTimeSecs ?? timelinePlayhead).toFixed(2));
+      if (asset.kind === "audio" || typeof target === "number") {
+        const lane = typeof target === "number" ? target : 1;
+        const dur = asset.durationSecs ?? 15;
+        const track: TimelineAudioTrack = {
+          id: makeId("aud"),
+          path: asset.path,
+          label: asset.fileName,
+          startAtSecs: startAt,
+          trimInSecs: 0,
+          trimOutSecs: dur,
+          sourceDurationSecs: dur,
+          volume: 0.9,
+          fadeInSecs: 0.3,
+          fadeOutSecs: 0.5,
+          muted: false,
+          eqBands: [0, 0, 0, 0, 0],
+          laneIndex: lane,
+        };
+        setAudioTracks((prev) => [...prev, track]);
+        setSelection({ type: "audio", id: track.id });
+        setNotice(`Added "${asset.fileName}" to Audio Line A${lane + 1}`);
+        invoke<number[]>("extract_audio_peaks", { mediaPath: track.path, bins: 80 })
+          .then((peaks) => {
+            setAudioTracks((prev) =>
+              prev.map((a) => (a.id === track.id ? { ...a, peaks } : a))
+            );
+          })
+          .catch(() => {});
+        return;
+      }
+      if (target === "v2") {
+        const dur = Math.min(8, asset.durationSecs ?? 4);
+        const mo: TimelineMediaOverlay = {
+          id: makeId("v2"),
+          kind: asset.kind === "video" ? "video" : "image",
+          path: asset.path,
+          fileName: asset.fileName,
+          startSecs: startAt,
+          endSecs: Number((startAt + dur).toFixed(2)),
+          x: 0.66,
+          y: 0.06,
+          scalePercent: 28,
+          opacity: 1,
+          muted: true,
+        };
+        setMediaOverlays((prev) => [...prev, mo]);
+        setSelection({ type: "media_overlay", id: mo.id });
+        setNotice(`Added "${asset.fileName}" to Overlay Track V2`);
+        return;
+      }
+      await addMediaFiles([asset.path]);
+    },
+    [pushHistory, timelinePlayhead, addMediaFiles]
+  );
+
+  // Align an audio strip to the active V1 video clip's start (and optionally match its exact duration)
+  const syncAudioToActiveVideo = useCallback(
+    (audioId: string, matchDuration: boolean) => {
+      const clipLayout = layout.items[activeClipIdx];
+      if (!clipLayout) {
+        setNotice("Add a video clip on V1 first to match audio to it.");
+        return;
+      }
+      pushHistory();
+      setAudioTracks((prev) =>
+        prev.map((a) => {
+          if (a.id !== audioId) return a;
+          const nextStart = Number(clipLayout.startSecs.toFixed(2));
+          if (!matchDuration) {
+            return { ...a, startAtSecs: nextStart };
+          }
+          const srcDur = a.sourceDurationSecs ?? 60;
+          const nextOut = Number(
+            Math.min(srcDur, a.trimInSecs + clipLayout.durationSecs).toFixed(2)
+          );
+          return { ...a, startAtSecs: nextStart, trimOutSecs: nextOut };
+        })
+      );
+      setNotice(
+        matchDuration
+          ? `Aligned & trimmed audio to match Clip #${activeClipIdx + 1} (${clipLayout.durationSecs.toFixed(1)}s)`
+          : `Aligned audio start to Clip #${activeClipIdx + 1} (${formatTimecode(clipLayout.startSecs)})`
+      );
+    },
+    [layout.items, activeClipIdx, pushHistory]
+  );
+
+  const filteredMediaBin = useMemo(() => {
+    const q = mediaBinSearch.trim().toLowerCase();
+    return mediaBin.filter((item) => {
+      if (mediaBinFilter !== "all" && item.kind !== mediaBinFilter) return false;
+      if (q && !item.fileName.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [mediaBin, mediaBinFilter, mediaBinSearch]);
 
   const handleAddVideosOrPhotos = async () => {
     const picked = await open({
@@ -1668,6 +1960,21 @@ export function VideoEditorModal({
     pushHistory();
     const paths = Array.isArray(picked) ? picked : [picked];
     const metas = await invoke<FileMetadata[]>("inspect_paths", { paths });
+    setMediaBin((prev) => {
+      const existing = new Set(prev.map((a) => a.path));
+      const added: MediaBinAsset[] = metas
+        .filter((m) => !existing.has(m.path))
+        .map((m) => ({
+          id: makeId("bin"),
+          kind: "audio",
+          path: m.path,
+          fileName: m.fileName,
+          durationSecs: m.durationSecs ?? 30,
+          sizeBytes: m.sizeBytes,
+          thumbnailDataUrl: null,
+        }));
+      return [...prev, ...added];
+    });
     const newTracks: TimelineAudioTrack[] = metas.map((m) => ({
       id: makeId("aud"),
       path: m.path,
@@ -1679,6 +1986,9 @@ export function VideoEditorModal({
       volume: 0.85,
       fadeInSecs: 0.5,
       fadeOutSecs: 1.0,
+      muted: false,
+      eqBands: [0, 0, 0, 0, 0],
+      laneIndex: 1,
     }));
     setAudioTracks((prev) => [...prev, ...newTracks]);
     if (newTracks[0]) setSelection({ type: "audio", id: newTracks[0].id });
@@ -2081,6 +2391,18 @@ export function VideoEditorModal({
           )}
           <button
             type="button"
+            onClick={() => setShowShortcutsHelp((s) => !s)}
+            title="Video Editor Keyboard Shortcuts (?)"
+            className={`rounded-lg p-1.5 cursor-pointer ${
+              showShortcutsHelp
+                ? "bg-indigo-600 text-white"
+                : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            }`}
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 cursor-pointer"
           >
@@ -2136,10 +2458,181 @@ export function VideoEditorModal({
         />
       ))}
 
-      {/* Upper Split: Live Multi-Clip Monitor + Context Inspector */}
+      {/* Upper 3-Panel Studio Workspace: Left Inspector | Middle Media Bin Grid | Top-Right Live Preview */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        {/* Live Preview Monitor */}
-        <div className="flex-1 flex flex-col bg-black/90 min-w-0">
+        {/* Middle Pane (order-2): Media Bin Content Grid (Browse, Filter, Click + or Drag to Timeline) */}
+        <div className="order-2 flex-1 min-w-0 border-r border-zinc-800 bg-zinc-950 flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-zinc-800 bg-zinc-900/70 px-3 py-2">
+            <div className="flex items-center gap-1.5">
+              <Grid className="h-3.5 w-3.5 text-indigo-400" />
+              <span className="text-xs font-semibold text-zinc-200">Media Grid</span>
+              <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                {mediaBin.length}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => void handleImportToMediaBin()}
+                className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+                title="Import videos, photos, or audio files into the Media Grid"
+              >
+                <Plus className="h-3 w-3" />
+                Import Media
+              </button>
+              <button
+                type="button"
+                onClick={handleAddTitleCard}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] text-zinc-200 hover:bg-zinc-700 cursor-pointer"
+                title="Add Title Card to Video Line V1"
+              >
+                <Type className="h-3 w-3 text-sky-400" />
+                Title
+              </button>
+              <button
+                type="button"
+                onClick={handleAddStyledTitle}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] text-zinc-200 hover:bg-zinc-700 cursor-pointer"
+                title="Add Styled Caption / Lower Third to Track T1"
+              >
+                <Sparkles className="h-3 w-3 text-amber-400" />
+                Caption
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 border-b border-zinc-800/80 px-3 py-1.5 bg-zinc-900/40">
+            {(["all", "video", "image", "audio"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setMediaBinFilter(tab)}
+                className={`rounded-md px-2 py-0.5 text-[10px] font-medium capitalize cursor-pointer ${
+                  mediaBinFilter === tab
+                    ? "bg-indigo-600 text-white"
+                    : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {tab === "all" ? "All" : tab === "video" ? "Videos" : tab === "image" ? "Photos" : "Audio"}
+              </button>
+            ))}
+            <div className="relative ml-auto flex-1 max-w-[170px]">
+              <Search className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-zinc-500" />
+              <input
+                type="text"
+                value={mediaBinSearch}
+                onChange={(e) => setMediaBinSearch(e.target.value)}
+                placeholder="Filter media..."
+                className="w-full rounded-md border border-zinc-800 bg-zinc-900 pl-6 pr-2 py-0.5 text-[10px] text-zinc-200 placeholder:text-zinc-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3">
+            {filteredMediaBin.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2.5 text-center p-4">
+                <Grid className="h-8 w-8 text-zinc-700" />
+                <p className="text-xs text-zinc-400 max-w-xs">
+                  Import videos, photos, and audio tracks here. Click <strong className="text-zinc-200">+</strong> or drag cards directly onto any Video or Audio line below.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleImportToMediaBin()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-600/30 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Import Videos, Photos &amp; Audio
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {filteredMediaBin.map((asset) => (
+                  <div
+                    key={asset.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("text/wandel-bin-id", asset.id);
+                      e.dataTransfer.effectAllowed = "copy";
+                      setDraggingBinAssetId(asset.id);
+                    }}
+                    onDragEnd={() => setDraggingBinAssetId(null)}
+                    className="group relative flex flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/90 hover:border-indigo-500/60 transition cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="relative aspect-video w-full bg-zinc-950 flex items-center justify-center overflow-hidden">
+                      {asset.thumbnailDataUrl ? (
+                        <img
+                          src={asset.thumbnailDataUrl}
+                          alt={asset.fileName}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : asset.kind === "audio" ? (
+                        <div className="flex flex-col items-center gap-1 text-emerald-400">
+                          <Music className="h-6 w-6" />
+                          <span className="text-[9px] font-mono uppercase">Audio</span>
+                        </div>
+                      ) : (
+                        <Film className="h-6 w-6 text-zinc-600" />
+                      )}
+                      <span
+                        className={`absolute left-1 top-1 rounded px-1 py-0.5 text-[8px] font-bold uppercase ${
+                          asset.kind === "audio"
+                            ? "bg-emerald-600/90 text-white"
+                            : asset.kind === "image"
+                            ? "bg-sky-600/90 text-white"
+                            : "bg-indigo-600/90 text-white"
+                        }`}
+                      >
+                        {asset.kind}
+                      </span>
+                      {asset.durationSecs != null && (
+                        <span className="absolute right-1 bottom-1 rounded bg-black/80 px-1 py-0.5 font-mono text-[9px] text-zinc-200">
+                          {asset.durationSecs.toFixed(1)}s
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-1.5 space-y-1">
+                      <div className="truncate text-[10px] font-medium text-zinc-200" title={asset.fileName}>
+                        {asset.fileName}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {asset.kind === "audio" ? (
+                          <button
+                            type="button"
+                            onClick={() => void addBinAssetToTimeline(asset, 1)}
+                            className="flex-1 rounded bg-emerald-600/25 border border-emerald-500/40 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300 hover:bg-emerald-600/40 cursor-pointer"
+                          >
+                            + Audio Line
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void addBinAssetToTimeline(asset, "v1")}
+                              className="flex-1 rounded bg-indigo-600/25 border border-indigo-500/40 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-300 hover:bg-indigo-600/40 cursor-pointer"
+                            >
+                              + V1 Line
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void addBinAssetToTimeline(asset, "v2")}
+                              className="rounded bg-cyan-600/20 border border-cyan-500/40 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-300 hover:bg-cyan-600/35 cursor-pointer"
+                              title="Add as Picture-in-Picture / B-Roll Overlay on V2"
+                            >
+                              + V2
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Top-Right Pane (order-3): Live Preview Monitor */}
+        <div className="order-3 w-[44%] min-w-[360px] max-w-[560px] shrink-0 flex flex-col bg-black/90">
           {/* Direct-Drag Crop Studio Toolbar (visible when Crop Mode is active) */}
           {cropMode !== "off" && activeClip && activeClip.kind !== "title_card" && (
             <div className="border-b border-zinc-800 bg-zinc-900/95 px-3 py-2 space-y-1.5">
@@ -2502,16 +2995,34 @@ export function VideoEditorModal({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
-                disabled={clips.length === 0}
+                disabled={clips.length === 0 && audioTracks.length === 0}
                 onClick={handleSplitAtPlayhead}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-40 cursor-pointer"
-                title="Split selected video or audio at playhead cursor (S)"
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-40 cursor-pointer"
+                title={`Split selected ${selection?.type === "audio" ? "audio" : "video"} at playhead (S)`}
               >
-                <Scissors className="h-3.5 w-3.5 text-amber-400" />
-                Split (S)
+                <Scissors className="h-3 w-3 text-amber-400" />
+                Split {selection?.type === "audio" ? "Audio" : "Video"} (S)
+              </button>
+              <button
+                type="button"
+                disabled={clips.length === 0 && audioTracks.length === 0}
+                onClick={() => trimTargetEdgeAtTime(timelinePlayhead, "start")}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-emerald-300 hover:bg-zinc-700 disabled:opacity-40 cursor-pointer"
+                title="Trim Start of selected Video or Audio to playhead ([ or I)"
+              >
+                Trim In ([)
+              </button>
+              <button
+                type="button"
+                disabled={clips.length === 0 && audioTracks.length === 0}
+                onClick={() => trimTargetEdgeAtTime(timelinePlayhead, "end")}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-amber-300 hover:bg-zinc-700 disabled:opacity-40 cursor-pointer"
+                title="Trim End of selected Video or Audio to playhead (] or O)"
+              >
+                Trim Out (])
               </button>
               {activeClip?.kind === "video" && (
                 <>
@@ -2586,8 +3097,8 @@ export function VideoEditorModal({
           </div>
         </div>
 
-        {/* Right Context Inspector */}
-        <div className="w-80 shrink-0 border-l border-zinc-800 bg-zinc-950 overflow-y-auto p-4 space-y-4">
+        {/* Left Pane (order-1): Context Inspector */}
+        <div className="order-1 w-72 shrink-0 border-r border-zinc-800 bg-zinc-950 overflow-y-auto p-3.5 space-y-3.5">
           {selectedTransition && selection?.type === "transition" ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -2760,8 +3271,62 @@ export function VideoEditorModal({
               </div>
               <div className="truncate text-xs font-medium text-zinc-200">{selectedAudio.label}</div>
               <p className="text-[10px] text-zinc-500">
-                Tip: Drag the green bar on Track A1 to slide timing, or drag its left/right edges to trim directly.
+                Drag left/right to move in time, up/down to switch lanes, or use Alt+Arrows to nudge.
               </p>
+              <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => syncAudioToActiveVideo(selectedAudio.id, false)}
+                  className="rounded-md border border-indigo-500/40 bg-indigo-500/15 px-2 py-1 text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
+                  title="Align audio start to active V1 video clip start"
+                >
+                  Match Video Start
+                </button>
+                <button
+                  type="button"
+                  onClick={() => syncAudioToActiveVideo(selectedAudio.id, true)}
+                  className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
+                  title="Align start AND trim audio to match active V1 video duration"
+                >
+                  Match Video Length
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pushHistory();
+                    setAudioTracks((prev) =>
+                      prev.map((a) =>
+                        a.id === selectedAudio.id
+                          ? { ...a, startAtSecs: Number(timelinePlayhead.toFixed(2)) }
+                          : a
+                      )
+                    );
+                  }}
+                  className="rounded-md border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-200 hover:bg-zinc-700 cursor-pointer"
+                >
+                  Snap to Playhead
+                </button>
+                <select
+                  value={resolveAudioTrackLane(selectedAudio)}
+                  onChange={(e) => {
+                    const lane = Number(e.target.value);
+                    pushHistory();
+                    setAudioTracks((prev) =>
+                      prev.map((a) =>
+                        a.id === selectedAudio.id ? { ...a, laneIndex: lane } : a
+                      )
+                    );
+                  }}
+                  className="rounded-md border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-zinc-200"
+                  title="Assign audio strip to a specific Audio Line"
+                >
+                  {Array.from({ length: explicitAudioLaneCount }, (_, i) => (
+                    <option key={i} value={i}>
+                      {i === 0 ? "Line A1 (Extracted)" : `Line A${i + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <label className="flex flex-col gap-1 text-[11px]">
                 <span className="text-zinc-400">
                   Start Position ({selectedAudio.startAtSecs.toFixed(2)}s)
@@ -3675,6 +4240,15 @@ export function VideoEditorModal({
             )}
             <button
               type="button"
+              onClick={() => setMinAudioLanes((n) => Math.min(8, n + 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+              title="Add a new Audio Line (A3, A4...) for layering multiple audio tracks"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Audio Line
+            </button>
+            <button
+              type="button"
               onClick={handleAddStyledTitle}
               className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 cursor-pointer"
             >
@@ -3903,7 +4477,22 @@ export function VideoEditorModal({
             )}
 
             {/* Track V1: Proportional Continuous Small-Video Filmstrips + Direct-Drag Trim Handles */}
-            <div className="flex h-20 border-b border-zinc-800/80 bg-zinc-950/60">
+            <div
+              onDragOver={(e) => {
+                if (draggingBinAssetId) e.preventDefault();
+              }}
+              onDrop={(e) => {
+                const binId = e.dataTransfer.getData("text/wandel-bin-id") || draggingBinAssetId;
+                if (!binId) return;
+                const asset = mediaBin.find((m) => m.id === binId);
+                if (asset && asset.kind !== "audio") {
+                  e.preventDefault();
+                  void addBinAssetToTimeline(asset, "v1");
+                }
+                setDraggingBinAssetId(null);
+              }}
+              className="flex h-20 border-b border-zinc-800/80 bg-zinc-950/60"
+            >
               <div
                 className="shrink-0 border-r border-zinc-800 flex items-center justify-center text-[10px] font-bold text-indigo-400"
                 style={{ width: `${TRACK_HEADER_W}px` }}
@@ -4121,23 +4710,72 @@ export function VideoEditorModal({
               </div>
             </div>
 
-            {/* Stacked Multi-Lane Audio Line (A1, A2, ...) with Voice Equalizer Bars, Fade Handles & Volume Line */}
-            {Array.from({ length: audioLaneLayout.laneCount }, (_, laneIdx) => {
+            {/* Dedicated Extracted Audio Line (A1*) + Explicit Multi-Lane Audio Lines (A2, A3...) */}
+            {Array.from({ length: explicitAudioLaneCount }, (_, laneIdx) => {
               const laneTracks = audioTracks.filter(
-                (at) => (audioLaneLayout.lanes[at.id] ?? 0) === laneIdx
+                (at) => resolveAudioTrackLane(at) === laneIdx
               );
+              const laneMuted = mutedAudioLanes.has(laneIdx);
               return (
                 <div
                   key={`audio-lane-${laneIdx}`}
+                  onDragOver={(e) => {
+                    if (draggingBinAssetId) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    const binId =
+                      e.dataTransfer.getData("text/wandel-bin-id") || draggingBinAssetId;
+                    if (!binId) return;
+                    const asset = mediaBin.find((m) => m.id === binId);
+                    if (asset && asset.kind === "audio") {
+                      e.preventDefault();
+                      const dropT = clientXToTimelineTime(e.clientX);
+                      void addBinAssetToTimeline(asset, laneIdx, dropT);
+                    }
+                    setDraggingBinAssetId(null);
+                  }}
                   className="flex h-16 border-b border-zinc-800/80 bg-zinc-950/40"
                 >
                   <div
-                    className="shrink-0 border-r border-zinc-800 flex items-center justify-center text-[10px] font-bold text-emerald-400"
+                    className={`shrink-0 border-r border-zinc-800 flex flex-col items-center justify-center gap-0.5 text-[9px] font-bold ${
+                      laneIdx === 0 ? "text-cyan-400" : "text-emerald-400"
+                    }`}
                     style={{ width: `${TRACK_HEADER_W}px` }}
+                    title={
+                      laneIdx === 0
+                        ? "Dedicated Extracted Video Audio Line (A1)"
+                        : `Audio Line A${laneIdx + 1} (Drop audio here or drag strips between lines)`
+                    }
                   >
-                    A{laneIdx + 1}
+                    <span>{laneIdx === 0 ? "A1*" : `A${laneIdx + 1}`}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMutedAudioLanes((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(laneIdx)) next.delete(laneIdx);
+                          else next.add(laneIdx);
+                          return next;
+                        })
+                      }
+                      title={`Mute / Unmute entire Lane A${laneIdx + 1}`}
+                      className={`rounded px-1 text-[8px] cursor-pointer ${
+                        laneMuted
+                          ? "bg-red-500 text-white"
+                          : "bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      M
+                    </button>
                   </div>
                   <div className="relative flex-1">
+                    {laneTracks.length === 0 && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center pl-3 text-[10px] text-zinc-600">
+                        {laneIdx === 0
+                          ? "Extracted video audio appears here (press D on any video clip)"
+                          : "Drop audio from Media Grid or drag strips onto this line"}
+                      </div>
+                    )}
                     {laneTracks.map((at) => {
                       const clipLen = effectiveAudioDuration(at);
                       const leftPx = timeToPx(at.startAtSecs, pxPerSec);
@@ -4146,7 +4784,8 @@ export function VideoEditorModal({
                         (selection?.type === "audio" && selection.id === at.id) ||
                         selectedAudioIds.includes(at.id);
                       const isSolo = soloAudioId === at.id;
-                      const isMuted = Boolean(at.muted) || (soloAudioId !== null && !isSolo);
+                      const isMuted =
+                        Boolean(at.muted) || laneMuted || (soloAudioId !== null && !isSolo);
                       const peaks =
                         at.peaks && at.peaks.length > 0 ? at.peaks : Array(48).fill(0.35);
                       const fadeInPx = Math.min(
@@ -4197,7 +4836,9 @@ export function VideoEditorModal({
                               kind: "audio_move",
                               id: at.id,
                               startX: e.clientX,
+                              startY: e.clientY,
                               origStart: at.startAtSecs,
+                              origLane: laneIdx,
                             };
                           }}
                           style={{ left: `${leftPx}px`, width: `${widthPx}px` }}
@@ -4648,6 +5289,32 @@ export function VideoEditorModal({
               );
             })()}
 
+          {contextMenu.target?.type === "audio" && (
+            <>
+              <div className="my-1 border-t border-zinc-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  syncAudioToActiveVideo(contextMenu.target!.type === "audio" ? contextMenu.target!.id : "", false);
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-indigo-300 hover:bg-indigo-600/25 cursor-pointer"
+              >
+                <span>Match Active Video Start</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  syncAudioToActiveVideo(contextMenu.target!.type === "audio" ? contextMenu.target!.id : "", true);
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-emerald-300 hover:bg-emerald-600/25 cursor-pointer"
+              >
+                <span>Match Active Video Length</span>
+              </button>
+            </>
+          )}
+
           <div className="my-1 border-t border-zinc-800" />
           <button
             type="button"
@@ -4680,12 +5347,68 @@ export function VideoEditorModal({
             }}
             className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-red-400 hover:bg-red-500/20 cursor-pointer"
           >
-            <span className="flex items-center gap-2">
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete
-            </span>
+            <span>Delete</span>
             <span className="text-[10px] text-zinc-500">Del</span>
           </button>
+        </div>
+      )}
+
+      {/* Built-in Keyboard Shortcuts Cheatsheet Overlay (?) */}
+      {showShortcutsHelp && (
+        <div
+          onClick={() => setShowShortcutsHelp(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-zinc-700 bg-zinc-900 p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Keyboard className="h-4 w-4 text-indigo-400" />
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  Video Editor Keyboard Shortcuts
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShortcutsHelp(false)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {[
+                ["Space", "Play / Pause (Video + all Audio)"],
+                ["Left / Right", "Scrub 0.1s (Shift = 1.0s)"],
+                ["J / K / L", "Shuttle Back / Pause / Forward"],
+                ["S", "Split Video or Audio at Playhead"],
+                ["[ or I", "Trim Start (Video or Audio)"],
+                ["] or O", "Trim End (Video or Audio)"],
+                ["D", "Extract Audio to Dedicated Line A1"],
+                ["Alt + Left / Right", "Move Audio Back / Forward"],
+                ["Alt + Up / Down", "Move Audio Across Lanes"],
+                ["M", "Mute / Unmute Video or Audio"],
+                ["C", "Toggle Crop / Ken Burns Mode"],
+                ["F", "Insert Freeze Frame at Playhead"],
+                ["Cmd/Ctrl + D", "Duplicate Video or Audio"],
+                ["Cmd/Ctrl + Z / Shift+Z", "Undo / Redo"],
+                ["+ / -", "Zoom Timeline In / Out"],
+                ["Delete / Backspace", "Delete Selected Item"],
+              ].map(([key, desc]) => (
+                <div
+                  key={key}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5"
+                >
+                  <span className="text-zinc-300">{desc}</span>
+                  <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-300 shrink-0">
+                    {key}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>

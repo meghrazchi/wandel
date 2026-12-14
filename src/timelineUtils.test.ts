@@ -4,6 +4,7 @@ import {
   assignAudioLanes,
   chooseRulerStep,
   computeAudioTrackLiveGain,
+  computeExplicitAudioLaneCount,
   computeMediaTimeForClip,
   computeProjectTotalDuration,
   computeTimelineLayout,
@@ -13,6 +14,7 @@ import {
   locateTimelinePosition,
   pxToTime,
   reorderClipsWithTransitions,
+  resolveAudioTrackLane,
   snapTimelineTime,
   timeToPx,
   trimClipRangeAtLocalTime,
@@ -155,5 +157,21 @@ describe("timelineUtils", () => {
     expect(reordered.transitions).toHaveLength(2);
     expect(VOICE_EQ_BANDS).toHaveLength(5);
     expect(VOICE_EQ_PRESETS.length).toBeGreaterThanOrEqual(5);
+
+    const extracted: TimelineAudioTrack = {
+      ...a1,
+      id: "ext",
+      linkedClipId: "c1",
+    };
+    const explicitLane: TimelineAudioTrack = {
+      ...a1,
+      id: "sfx",
+      laneIndex: 3,
+    };
+    expect(resolveAudioTrackLane(extracted)).toBe(0);
+    expect(resolveAudioTrackLane(a1)).toBe(1);
+    expect(resolveAudioTrackLane(explicitLane)).toBe(3);
+    expect(computeExplicitAudioLaneCount([extracted, a1])).toBe(2);
+    expect(computeExplicitAudioLaneCount([extracted, explicitLane])).toBe(4);
   });
 });

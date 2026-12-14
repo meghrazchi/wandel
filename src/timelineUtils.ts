@@ -273,3 +273,29 @@ export function reorderClipsWithTransitions(
   }
   return { clips: nextClips, transitions: nextTrans.slice(0, needed) };
 }
+
+/**
+ * Resolves the explicit audio lane for a track (0 = Dedicated Extracted Audio A1,
+ * 1+ = Music/Voiceover/SFX A2, A3...). Falls back to 0 for linked extracted audio and 1 otherwise.
+ */
+export function resolveAudioTrackLane(track: TimelineAudioTrack): number {
+  if (typeof track.laneIndex === "number" && Number.isFinite(track.laneIndex) && track.laneIndex >= 0) {
+    return Math.floor(track.laneIndex);
+  }
+  return track.linkedClipId ? 0 : 1;
+}
+
+/**
+ * Computes total visible audio lanes (minimum 2: A1 Extracted + A2 Audio, plus any user-added lanes).
+ */
+export function computeExplicitAudioLaneCount(
+  tracks: TimelineAudioTrack[],
+  minLanes = 2
+): number {
+  let maxLane = Math.max(1, minLanes - 1);
+  for (const t of tracks) {
+    const lane = resolveAudioTrackLane(t);
+    if (lane > maxLane) maxLane = lane;
+  }
+  return maxLane + 1;
+}

@@ -559,6 +559,8 @@ export interface TimelineAudioTrack {
   duckUnderVideo?: boolean;
   muted?: boolean;
   eqBands?: [number, number, number, number, number];
+  /** Explicit audio lane index (0 = Extracted Audio A1, 1+ = A2, A3...) */
+  laneIndex?: number;
   sourceDurationSecs?: number;
   /** UI-only normalized waveform peak bars (0..1) */
   peaks?: number[];
@@ -570,6 +572,16 @@ export interface DetachedAudioResult {
   path: string;
   durationSecs: number;
   peaks: number[];
+}
+
+export interface MediaBinAsset {
+  id: string;
+  kind: "video" | "image" | "audio";
+  path: string;
+  fileName: string;
+  durationSecs?: number;
+  sizeBytes?: number;
+  thumbnailDataUrl?: string | null;
 }
 
 export type OverlayPosition = "bottom" | "top" | "center" | "lower_third";

@@ -6847,6 +6847,7 @@ fn v72_video_editor_timeline_transitions_crop_and_extracted_audio() {
             duck_under_video: false,
             muted: false,
             eq_bands: [0.0; 5],
+            lane_index: None,
         }],
         overlays: vec![TimelineOverlay {
             id: "ov1".into(),
@@ -7129,6 +7130,7 @@ fn v74_video_editor_broll_styled_titles_reverse_and_ducking() {
             duck_under_video: true,
             muted: false,
             eq_bands: [0.0; 5],
+            lane_index: None,
         }],
         overlays: vec![TimelineOverlay {
             id: "lt1".into(),
@@ -7243,6 +7245,7 @@ fn v75_combine_audio_tracks_and_voice_eq_fades() {
             duck_under_video: false,
             muted: false,
             eq_bands: [-3.0, -1.0, 2.0, 5.0, 3.0],
+            lane_index: Some(0),
         },
         TimelineAudioTrack {
             id: "t2".into(),
@@ -7257,6 +7260,7 @@ fn v75_combine_audio_tracks_and_voice_eq_fades() {
             duck_under_video: false,
             muted: false,
             eq_bands: [4.0, 2.0, 0.0, 0.0, 0.0],
+            lane_index: Some(1),
         },
         TimelineAudioTrack {
             id: "t3_muted".into(),
@@ -7271,6 +7275,7 @@ fn v75_combine_audio_tracks_and_voice_eq_fades() {
             duck_under_video: false,
             muted: true,
             eq_bands: [0.0; 5],
+            lane_index: Some(2),
         },
     ];
 

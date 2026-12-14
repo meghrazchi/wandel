@@ -549,6 +549,9 @@ pub struct TimelineAudioTrack {
     /// 5-band voice equalizer gains in dB (`80, 250, 1000, 4000, 12000` Hz, `-12..=+12`).
     #[serde(default)]
     pub eq_bands: [f32; 5],
+    /// Optional explicit audio lane index (`0` = Extracted Audio A1, `1+` = Audio A2, A3...).
+    #[serde(default)]
+    pub lane_index: Option<usize>,
 }
 
 const VOICE_EQ_FREQS: [u32; 5] = [80, 250, 1000, 4000, 12000];

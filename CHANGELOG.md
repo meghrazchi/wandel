@@ -4,6 +4,21 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.7.0] - 2026-12-14
+
+### 3-Panel Studio Workspace (Top-Right Preview + Middle Media Bin Grid), Dedicated Multi-Lane Audio & Full Shortcuts
+- **3-Panel Video Editor Layout (`VideoEditorModal.tsx`):**
+  - Repositioned the **Live Preview Monitor** to the **Top-Right**, placed a filterable/searchable **Media Bin Content Grid** (`All`, `Videos`, `Photos`, `Audio`) in the **Middle** (`+ Import Media`, one-click `+V1`/`+V2`/`+Audio`, and direct drag-and-drop onto any timeline lane), and moved the **Context Inspector** to the **Left**.
+- **Dedicated Extracted Audio Line (`A1*`) & Multi-Lane Audio Drag-and-Drop (`laneIndex`):**
+  - Extracted video audio now lives on its own dedicated **`A1*` (Extracted)** lane while music, voiceovers, and SFX stack cleanly across explicit user-controlled lanes **`A2`, `A3`, ...** (`+ Audio Line`), persisted in `.wandelproj.json`.
+  - Full **2D Audio Drag-and-Drop**: drag any audio strip left/right to move forward or backward in time, and drag up/down across lanes to move onto another line or drop onto the same line.
+  - Added per-lane **Mute (`M`)** buttons, **Match Video Start**, **Match Video Length**, and **Snap to Playhead** controls in the Audio Inspector & Right-Click Menu.
+- **Universal Video/Audio Trim & Complete Keyboard Shortcuts (`?`):**
+  - Added transport **Trim In (`[`)**, **Trim Out (`]`)**, and **Split (`S`)** buttons applying dynamically to whichever Video clip or Audio strip is selected.
+  - Added full keyboard shortcuts (`Alt+Left/Right` audio nudge, `Alt+Up/Down` lane move, `M` mute, `+/-` timeline zoom, `Cmd/Ctrl+D` duplicate audio/video, `?` shortcuts overlay) plus an in-editor **Keyboard Shortcuts Cheatsheet Overlay**.
+
+---
+
 ## [v7.6.0] - 2026-12-13
 
 ### Wandel Name & Copyright Branding + Arbitrary Custom Metadata Tags Across Image, Video & Audio
