@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
@@ -28,12 +29,16 @@ import {
   Play,
   Plus,
   Redo2,
+  Repeat,
   Rewind,
   RotateCw,
   Save,
   Scissors,
   Search,
+  Settings2,
   Shuffle,
+  SkipBack,
+  SkipForward,
   Sliders,
   Smartphone,
   Snowflake,
@@ -78,6 +83,7 @@ import {
   computeMediaTimeForClip,
   computeProjectTotalDuration,
   computeTimelineLayout,
+  computeZoomScrollLeft,
   effectiveAudioDuration,
   effectiveClipDuration,
   formatTimecode,
@@ -132,6 +138,25 @@ const ASPECT_PRESETS = [
 ];
 
 const TRACK_HEADER_W = 44;
+const LAYOUT_STORAGE_KEY = "wandel_editor_layout_v1";
+const DRAFT_STORAGE_KEY = "wandel_video_editor_draft_v1";
+
+function loadSavedLayout(): { inspectorW: number; previewW: number; timelineH: number } {
+  try {
+    const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        inspectorW: Math.max(220, Math.min(440, Number(p.inspectorW) || 288)),
+        previewW: Math.max(320, Math.min(720, Number(p.previewW) || 460)),
+        timelineH: Math.max(180, Math.min(540, Number(p.timelineH) || 272)),
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { inspectorW: 288, previewW: 460, timelineH: 272 };
+}
 
 function makeId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
@@ -187,6 +212,8 @@ export function VideoEditorModal({
       setAudioTracks(last.audioTracks);
       setOverlays(last.overlays);
       setMediaOverlays(last.mediaOverlays);
+      setActiveClipIdx((cur) => Math.max(0, Math.min(cur, Math.max(0, last.clips.length - 1))));
+      setClipLocalTime(0);
       return prev.slice(0, -1);
     });
   }, [clips, transitions, audioTracks, overlays, mediaOverlays]);
@@ -204,6 +231,8 @@ export function VideoEditorModal({
       setAudioTracks(next.audioTracks);
       setOverlays(next.overlays);
       setMediaOverlays(next.mediaOverlays);
+      setActiveClipIdx((cur) => Math.max(0, Math.min(cur, Math.max(0, next.clips.length - 1))));
+      setClipLocalTime(0);
       return prev.slice(0, -1);
     });
   }, [clips, transitions, audioTracks, overlays, mediaOverlays]);
@@ -244,7 +273,51 @@ export function VideoEditorModal({
   const [mediaBinFilter, setMediaBinFilter] = useState<"all" | "video" | "image" | "audio">("all");
   const [mediaBinSearch, setMediaBinSearch] = useState("");
   const [draggingBinAssetId, setDraggingBinAssetId] = useState<string | null>(null);
+  const [dropTargetLane, setDropTargetLane] = useState<"v1" | "v2" | number | null>(null);
+  const [dropTargetTime, setDropTargetTime] = useState<number | null>(null);
+  const [audioDragBadge, setAudioDragBadge] = useState<{
+    x: number;
+    y: number;
+    text: string;
+  } | null>(null);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
+
+  // Movable workspace & timeline dividers (persisted)
+  const initialLayout = useMemo(() => loadSavedLayout(), []);
+  const [inspectorWidth, setInspectorWidth] = useState(initialLayout.inspectorW);
+  const [previewWidth, setPreviewWidth] = useState(initialLayout.previewW);
+  const [timelineHeight, setTimelineHeight] = useState(initialLayout.timelineH);
+  const dividerDragRef = useRef<
+    | null
+    | { kind: "left" | "right" | "timeline"; startPos: number; origSize: number }
+  >(null);
+
+  // Video Preview Control Menu state
+  const [previewMenuOpen, setPreviewMenuOpen] = useState(false);
+  const [previewSpeed, setPreviewSpeed] = useState<number>(1);
+  const [previewLoop, setPreviewLoop] = useState(false);
+  const [previewFitMode, setPreviewFitMode] = useState<"contain" | "cover">("contain");
+  const [previewMuted, setPreviewMuted] = useState(false);
+  const [previewShowV2, setPreviewShowV2] = useState(true);
+  const [previewShowT1, setPreviewShowT1] = useState(true);
+  const [previewShowGrid, setPreviewShowGrid] = useState(false);
+
+  // Auto-save draft recovery banner
+  const [recoverableDraft, setRecoverableDraft] = useState<TimelineProject | null>(() => {
+    if (initialVideoPaths.length > 0) return null;
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as TimelineProject;
+      if (parsed && ((parsed.clips?.length ?? 0) > 0 || (parsed.audioTracks?.length ?? 0) > 0)) {
+        return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -284,6 +357,191 @@ export function VideoEditorModal({
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Persist workspace divider sizes
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        LAYOUT_STORAGE_KEY,
+        JSON.stringify({
+          inspectorW: inspectorWidth,
+          previewW: previewWidth,
+          timelineH: timelineHeight,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [inspectorWidth, previewWidth, timelineHeight]);
+
+  // Global divider drag listener
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const d = dividerDragRef.current;
+      if (!d) return;
+      if (d.kind === "left") {
+        setInspectorWidth(Math.max(220, Math.min(440, d.origSize + (e.clientX - d.startPos))));
+      } else if (d.kind === "right") {
+        setPreviewWidth(Math.max(320, Math.min(720, d.origSize - (e.clientX - d.startPos))));
+      } else if (d.kind === "timeline") {
+        const maxH = Math.max(360, Math.floor(window.innerHeight * 0.65));
+        setTimelineHeight(Math.max(180, Math.min(maxH, d.origSize - (e.clientY - d.startPos))));
+      }
+    };
+    const onUp = () => {
+      dividerDragRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, []);
+
+  // Auto-save lightweight project draft to localStorage for crash/close recovery
+  useEffect(() => {
+    if (clips.length === 0 && audioTracks.length === 0) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const draft: TimelineProject = {
+          width,
+          height,
+          fps,
+          codec,
+          quality,
+          useHardwareAccel,
+          clips,
+          transitions,
+          audioTracks,
+          overlays,
+          mediaOverlays,
+          branding,
+        };
+        localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      } catch {
+        // ignore quota errors
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    width,
+    height,
+    fps,
+    codec,
+    quality,
+    useHardwareAccel,
+    clips,
+    transitions,
+    audioTracks,
+    overlays,
+    mediaOverlays,
+    branding,
+  ]);
+
+  // Clean up all media elements & AudioContext on modal unmount (zero leaked audio)
+  useEffect(() => {
+    const audioMap = audioRefs.current;
+    const mediaMap = mediaOverlayVideoRefs.current;
+    return () => {
+      videoRef.current?.pause();
+      for (const el of Object.values(audioMap)) {
+        el?.pause();
+      }
+      for (const el of Object.values(mediaMap)) {
+        el?.pause();
+      }
+      if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
+        void audioCtxRef.current.close().catch(() => {});
+      }
+    };
+  }, []);
+
+  // Cmd/Ctrl + Scroll Wheel cursor-centered timeline zoom (12..220 px/s)
+  useEffect(() => {
+    const el = timelineScrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const cursorOffsetX = e.clientX - rect.left;
+      const factor = e.deltaY < 0 ? 1.14 : 0.88;
+      setPxPerSec((oldPps) => {
+        const nextPps = Math.max(12, Math.min(220, Math.round(oldPps * factor)));
+        if (nextPps !== oldPps) {
+          const nextScroll = computeZoomScrollLeft(
+            oldPps,
+            nextPps,
+            el.scrollLeft,
+            cursorOffsetX,
+            TRACK_HEADER_W
+          );
+          window.requestAnimationFrame(() => {
+            el.scrollLeft = nextScroll;
+          });
+        }
+        return nextPps;
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Native OS drag-and-drop (Finder/Explorer -> Media Grid)
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    void getCurrentWebview()
+      .onDragDropEvent(async (ev) => {
+        if (ev.payload.type !== "drop") return;
+        const droppedPaths = ev.payload.paths;
+        if (!droppedPaths || droppedPaths.length === 0) return;
+        try {
+          const metas = await invoke<FileMetadata[]>("inspect_paths", {
+            paths: droppedPaths,
+          });
+          if (metas.length === 0) return;
+          setMediaBin((prev) => {
+            const existing = new Set(prev.map((a) => a.path));
+            const added: MediaBinAsset[] = metas
+              .filter(
+                (m) =>
+                  (m.mediaKind === "video" ||
+                    m.mediaKind === "image" ||
+                    m.mediaKind === "audio") &&
+                  !existing.has(m.path)
+              )
+              .map((m) => ({
+                id: makeId("bin"),
+                kind:
+                  m.mediaKind === "image"
+                    ? "image"
+                    : m.mediaKind === "audio"
+                    ? "audio"
+                    : "video",
+                path: m.path,
+                fileName: m.fileName,
+                durationSecs: m.durationSecs ?? undefined,
+                sizeBytes: m.sizeBytes,
+                thumbnailDataUrl: m.thumbnailDataUrl,
+              }));
+            return [...prev, ...added];
+          });
+          setNotice(
+            `Dropped ${metas.length} file(s) into Media Grid! Click + or drag onto any timeline line.`
+          );
+        } catch {
+          // ignore non-media drops
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     invoke<TransitionInfo[]>("list_video_transitions")
@@ -436,8 +694,9 @@ export function VideoEditorModal({
         if (!el) continue;
         const isMutedBySolo = soloAudioId !== null && soloAudioId !== at.id;
         const isMutedByLane = mutedAudioLanes.has(resolveAudioTrackLane(at));
-        const effectiveMuted = Boolean(at.muted) || isMutedBySolo || isMutedByLane;
+        const effectiveMuted = previewMuted || Boolean(at.muted) || isMutedBySolo || isMutedByLane;
         el.muted = effectiveMuted;
+        el.playbackRate = previewSpeed;
         const dur = effectiveAudioDuration(at);
         const endT = at.startAtSecs + dur;
         const inRange = playheadSecs >= at.startAtSecs - 0.02 && playheadSecs < endT;
@@ -477,7 +736,8 @@ export function VideoEditorModal({
         const vel = mediaOverlayVideoRefs.current[mo.id];
         if (!vel) continue;
         const inRange = playheadSecs >= mo.startSecs && playheadSecs <= mo.endSecs;
-        vel.muted = mo.muted;
+        vel.muted = previewMuted || mo.muted;
+        vel.playbackRate = previewSpeed;
         if (inRange) {
           const desired = Math.max(0, playheadSecs - mo.startSecs);
           if (forceSeek || Math.abs(vel.currentTime - desired) > 0.18) {
@@ -497,7 +757,7 @@ export function VideoEditorModal({
         }
       }
     },
-    [audioTracks, mediaOverlays, activeClip, soloAudioId, mutedAudioLanes, ensureAudioEqGraph]
+    [audioTracks, mediaOverlays, activeClip, soloAudioId, mutedAudioLanes, previewMuted, previewSpeed, ensureAudioEqGraph]
   );
 
   const seekToTimelineTime = useCallback(
@@ -630,14 +890,42 @@ export function VideoEditorModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync video element properties
+  // Sync video element properties (including Preview Control Menu speed & master mute)
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !activeClip || activeClip.kind !== "video") return;
-    v.playbackRate = Math.min(4, Math.max(0.25, activeClip.speed || 1));
-    v.muted = activeClip.muted;
+    v.playbackRate = Math.min(4, Math.max(0.25, (activeClip.speed || 1) * previewSpeed));
+    v.muted = previewMuted || activeClip.muted;
     v.volume = Math.min(1, Math.max(0, activeClip.volume));
-  }, [activeClip]);
+  }, [activeClip, previewSpeed, previewMuted]);
+
+  // Audio-only timeline playback clock when no V1 clips exist yet
+  useEffect(() => {
+    if (!isPlaying || clips.length > 0 || audioTracks.length === 0) return;
+    let lastTs = performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const dt = ((now - lastTs) / 1000) * previewSpeed;
+      lastTs = now;
+      setClipLocalTime((prev) => {
+        const next = prev + dt;
+        if (next >= projectTotalSecs) {
+          if (previewLoop) {
+            syncAllAuxiliaryMedia(0, true, true);
+            return 0;
+          }
+          setIsPlaying(false);
+          syncAllAuxiliaryMedia(projectTotalSecs, false, false);
+          return projectTotalSecs;
+        }
+        syncAllAuxiliaryMedia(next, true, false);
+        return next;
+      });
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlaying, clips.length, audioTracks.length, previewSpeed, previewLoop, projectTotalSecs, syncAllAuxiliaryMedia]);
 
   // Auto-advance still images & title cards during playback
   useEffect(() => {
@@ -689,6 +977,17 @@ export function VideoEditorModal({
               setClipLocalTime(0);
               return;
             } else {
+              if (previewLoop) {
+                pendingSeekRef.current = null;
+                setActiveClipIdx(0);
+                setClipLocalTime(0);
+                if (clips.length === 1 && videoRef.current) {
+                  videoRef.current.currentTime = clips[0].inSecs || 0;
+                  void videoRef.current.play().catch(() => {});
+                }
+                syncAllAuxiliaryMedia(0, true, true);
+                return;
+              }
               v.pause();
               setIsPlaying(false);
               syncAllAuxiliaryMedia(absTime, false, false);
@@ -791,6 +1090,11 @@ export function VideoEditorModal({
               : a
           )
         );
+        setAudioDragBadge({
+          x: e.clientX + 12,
+          y: e.clientY - 24,
+          text: `${nextLane === 0 ? "A1*" : `A${nextLane + 1}`} · ${formatTimecode(nextStart)}`,
+        });
       } else if (op.kind === "audio_left") {
         const clampedDt = Math.max(-op.origIn, Math.min(op.origOut - op.origIn - 0.2, dt));
         const nextIn = Math.max(0, op.origIn + clampedDt);
@@ -918,6 +1222,7 @@ export function VideoEditorModal({
     const onUp = () => {
       dragOpRef.current = null;
       scrubbingRef.current = false;
+      setAudioDragBadge(null);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -928,12 +1233,23 @@ export function VideoEditorModal({
   }, [pxPerSec, snapAnchors, snapEnabled, explicitAudioLaneCount, seekToTimelineTime]);
 
   const togglePlay = useCallback(() => {
-    if (clips.length === 0) return;
+    if (clips.length === 0 && audioTracks.length === 0) return;
     if (isPlaying) {
       videoRef.current?.pause();
       syncAllAuxiliaryMedia(timelinePlayhead, false, false);
       setIsPlaying(false);
     } else {
+      // If playhead is at the end, rewind cleanly to 00:00 before playing
+      let startPlayhead = timelinePlayhead;
+      if (projectTotalSecs > 0.1 && timelinePlayhead >= projectTotalSecs - 0.08) {
+        startPlayhead = 0;
+        pendingSeekRef.current = null;
+        setActiveClipIdx(0);
+        setClipLocalTime(0);
+        if (clips[0]?.kind === "video" && videoRef.current) {
+          videoRef.current.currentTime = clips[0].inSecs || 0;
+        }
+      }
       setIsPlaying(true);
       if (activeClip?.kind === "video" && videoRef.current) {
         const startT = activeClip.inSecs || 0;
@@ -942,6 +1258,7 @@ export function VideoEditorModal({
             ? activeClip.outSecs
             : activeClip.sourceDurationSecs || videoRef.current.duration || 0;
         if (
+          startPlayhead === 0 ||
           videoRef.current.currentTime < startT ||
           (endT > 0 && videoRef.current.currentTime >= endT - 0.05)
         ) {
@@ -950,9 +1267,17 @@ export function VideoEditorModal({
         void videoRef.current.play().catch(() => {});
       }
       // Start all in-range Track A1..An audio strips & B-Roll videos synchronously inside user gesture
-      syncAllAuxiliaryMedia(timelinePlayhead, true, true);
+      syncAllAuxiliaryMedia(startPlayhead, true, true);
     }
-  }, [clips.length, isPlaying, activeClip, timelinePlayhead, syncAllAuxiliaryMedia]);
+  }, [
+    clips,
+    audioTracks.length,
+    isPlaying,
+    activeClip,
+    timelinePlayhead,
+    projectTotalSecs,
+    syncAllAuxiliaryMedia,
+  ]);
 
   const handleVideoTimeUpdate = () => {
     const v = videoRef.current;
@@ -977,8 +1302,18 @@ export function VideoEditorModal({
         triggerTransitionPreview(activeClipIdx);
         setActiveClipIdx((idx) => idx + 1);
         setClipLocalTime(0);
+      } else if (previewLoop) {
+        pendingSeekRef.current = null;
+        setActiveClipIdx(0);
+        setClipLocalTime(0);
+        if (clips[0]?.kind === "video") {
+          v.currentTime = clips[0].inSecs || 0;
+          void v.play().catch(() => {});
+        }
+        syncAllAuxiliaryMedia(0, true, true);
       } else {
         v.pause();
+        syncAllAuxiliaryMedia(projectTotalSecs, false, false);
         setIsPlaying(false);
       }
     }
@@ -1585,12 +1920,12 @@ export function VideoEditorModal({
       }
       if (e.key === "=" || e.key === "+") {
         e.preventDefault();
-        setPxPerSec((p) => Math.min(120, p + 8));
+        setPxPerSec((p) => Math.min(220, p + 10));
         return;
       }
       if (e.key === "-" || e.key === "_") {
         e.preventDefault();
-        setPxPerSec((p) => Math.max(20, p - 8));
+        setPxPerSec((p) => Math.max(12, p - 10));
         return;
       }
       if (e.key === "m" || e.key === "M") {
@@ -2060,6 +2395,43 @@ export function VideoEditorModal({
       if (proj.branding) setBranding(proj.branding);
       setActiveClipIdx(0);
       setClipLocalTime(0);
+      // Hydrate Media Grid automatically from loaded project assets
+      const assetPaths = Array.from(
+        new Set([
+          ...proj.clips.filter((c) => c.path).map((c) => c.path),
+          ...proj.audioTracks.filter((a) => a.path).map((a) => a.path),
+          ...(proj.mediaOverlays ?? []).filter((m) => m.path).map((m) => m.path),
+        ])
+      );
+      if (assetPaths.length > 0) {
+        invoke<FileMetadata[]>("inspect_paths", { paths: assetPaths })
+          .then((metas) => {
+            setMediaBin(
+              metas
+                .filter(
+                  (m) =>
+                    m.mediaKind === "video" ||
+                    m.mediaKind === "image" ||
+                    m.mediaKind === "audio"
+                )
+                .map((m) => ({
+                  id: makeId("bin"),
+                  kind:
+                    m.mediaKind === "image"
+                      ? "image"
+                      : m.mediaKind === "audio"
+                      ? "audio"
+                      : "video",
+                  path: m.path,
+                  fileName: m.fileName,
+                  durationSecs: m.durationSecs ?? undefined,
+                  sizeBytes: m.sizeBytes,
+                  thumbnailDataUrl: m.thumbnailDataUrl,
+                }))
+            );
+          })
+          .catch(() => {});
+      }
       setNotice(`Loaded project (${proj.clips.length} clips)`);
     } catch (err) {
       setError(`Load project failed: ${String(err)}`);
@@ -2112,6 +2484,11 @@ export function VideoEditorModal({
     setError(null);
     setNotice(null);
 
+    // Honor Lane Mute (mutedAudioLanes) during export so muted lanes stay muted in final MP4
+    const exportAudioTracks = audioTracks.map((at) => ({
+      ...at,
+      muted: Boolean(at.muted) || mutedAudioLanes.has(resolveAudioTrackLane(at)),
+    }));
     const project: TimelineProject = {
       width,
       height,
@@ -2121,7 +2498,7 @@ export function VideoEditorModal({
       useHardwareAccel,
       clips,
       transitions,
-      audioTracks,
+      audioTracks: exportAudioTracks,
       overlays,
       mediaOverlays,
       branding,
@@ -2251,6 +2628,83 @@ export function VideoEditorModal({
       updateClip(activeClip.id, { crop: next });
     }
   };
+
+  const handleRestoreDraft = useCallback(() => {
+    if (!recoverableDraft) return;
+    pushHistory();
+    setClips(recoverableDraft.clips ?? []);
+    setTransitions(recoverableDraft.transitions ?? []);
+    setAudioTracks(recoverableDraft.audioTracks ?? []);
+    setOverlays(recoverableDraft.overlays ?? []);
+    setMediaOverlays(recoverableDraft.mediaOverlays ?? []);
+    if (recoverableDraft.width) setWidth(recoverableDraft.width);
+    if (recoverableDraft.height) setHeight(recoverableDraft.height);
+    if (recoverableDraft.fps) setFps(recoverableDraft.fps);
+    if (recoverableDraft.quality) setQuality(recoverableDraft.quality);
+    if (recoverableDraft.codec) setCodec(recoverableDraft.codec);
+    if (typeof recoverableDraft.useHardwareAccel === "boolean") {
+      setUseHardwareAccel(recoverableDraft.useHardwareAccel);
+    }
+    if (recoverableDraft.branding) setBranding(recoverableDraft.branding);
+    setActiveClipIdx(0);
+    setClipLocalTime(0);
+    setSelection(null);
+    const hydratedPaths = new Set<string>();
+    const hydrated: MediaBinAsset[] = [];
+    for (const c of recoverableDraft.clips ?? []) {
+      if (c.path && c.kind !== "title_card" && !hydratedPaths.has(c.path)) {
+        hydratedPaths.add(c.path);
+        hydrated.push({
+          id: makeId("bin"),
+          kind: c.kind === "image" ? "image" : "video",
+          path: c.path,
+          fileName: c.fileName || c.path.split(/[\\/]/).pop() || "Media",
+          durationSecs: c.sourceDurationSecs ?? c.durationSecs,
+          thumbnailDataUrl: c.filmstripUrl ?? null,
+        });
+      }
+    }
+    for (const a of recoverableDraft.audioTracks ?? []) {
+      if (a.path && !hydratedPaths.has(a.path)) {
+        hydratedPaths.add(a.path);
+        hydrated.push({
+          id: makeId("bin"),
+          kind: "audio",
+          path: a.path,
+          fileName: a.label || a.path.split(/[\\/]/).pop() || "Audio",
+          durationSecs: a.sourceDurationSecs,
+          thumbnailDataUrl: null,
+        });
+      }
+    }
+    if (hydrated.length > 0) {
+      setMediaBin((prev) => {
+        const existing = new Set(prev.map((m) => m.path));
+        return [...prev, ...hydrated.filter((h) => !existing.has(h.path))];
+      });
+    }
+    setRecoverableDraft(null);
+    setNotice("Restored auto-saved draft project.");
+  }, [recoverableDraft, pushHistory]);
+
+  const jumpToCut = useCallback(
+    (dir: -1 | 1) => {
+      const cuts = new Set<number>([0, Number(projectTotalSecs.toFixed(2))]);
+      for (const item of layout.items) {
+        cuts.add(Number(item.startSecs.toFixed(2)));
+        cuts.add(Number(item.endSecs.toFixed(2)));
+      }
+      const sorted = Array.from(cuts).sort((a, b) => a - b);
+      if (dir === -1) {
+        const prev = [...sorted].reverse().find((t) => t < timelinePlayhead - 0.08);
+        seekToTimelineTime(prev ?? 0);
+      } else {
+        const next = sorted.find((t) => t > timelinePlayhead + 0.08);
+        seekToTimelineTime(next ?? projectTotalSecs);
+      }
+    },
+    [layout.items, projectTotalSecs, timelinePlayhead, seekToTimelineTime]
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-zinc-950 text-zinc-100">
@@ -2446,7 +2900,40 @@ export function VideoEditorModal({
         </div>
       )}
 
-      {/* Hidden Audio Elements for Synchronized Track A1 Playback */}
+      {/* Auto-Save Draft Recovery Banner */}
+      {recoverableDraft && (
+        <div className="border-b border-amber-500/40 bg-amber-500/10 px-4 py-1.5 text-xs flex items-center justify-between gap-3">
+          <span className="text-amber-200">
+            Recovered an unsaved draft ({recoverableDraft.clips?.length ?? 0} video clip(s),{" "}
+            {recoverableDraft.audioTracks?.length ?? 0} audio strip(s)).
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleRestoreDraft}
+              className="rounded-md bg-amber-500 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-950 hover:bg-amber-400 cursor-pointer"
+            >
+              Restore Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRecoverableDraft(null);
+                try {
+                  localStorage.removeItem(DRAFT_STORAGE_KEY);
+                } catch {
+                  // ignore
+                }
+              }}
+              className="rounded-md border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-700 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden Audio Elements for Synchronized Track A1..An Playback */}
       {audioTracks.map((at) => (
         <audio
           key={at.id}
@@ -2454,14 +2941,29 @@ export function VideoEditorModal({
             audioRefs.current[at.id] = el;
           }}
           src={convertFileSrc(at.path)}
+          crossOrigin="anonymous"
           preload="auto"
         />
       ))}
 
       {/* Upper 3-Panel Studio Workspace: Left Inspector | Middle Media Bin Grid | Top-Right Live Preview */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        {/* Middle Pane (order-2): Media Bin Content Grid (Browse, Filter, Click + or Drag to Timeline) */}
-        <div className="order-2 flex-1 min-w-0 border-r border-zinc-800 bg-zinc-950 flex flex-col">
+        {/* Movable Vertical Divider: Inspector <-> Media Grid */}
+        <div
+          onPointerDown={(e) => {
+            e.preventDefault();
+            dividerDragRef.current = {
+              kind: "left",
+              startPos: e.clientX,
+              origSize: inspectorWidth,
+            };
+          }}
+          title="Drag to resize Inspector panel"
+          className="order-2 w-1.5 shrink-0 cursor-col-resize bg-zinc-900 hover:bg-indigo-500/70 active:bg-indigo-400 transition-colors border-r border-zinc-800"
+        />
+
+        {/* Middle Pane (order-3): Media Bin Content Grid (Browse, Filter, Click + or Drag to Timeline) */}
+        <div className="order-3 flex-1 min-w-[200px] bg-zinc-950 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-zinc-800 bg-zinc-900/70 px-3 py-2">
             <div className="flex items-center gap-1.5">
               <Grid className="h-3.5 w-3.5 text-indigo-400" />
@@ -2555,7 +3057,11 @@ export function VideoEditorModal({
                       e.dataTransfer.effectAllowed = "copy";
                       setDraggingBinAssetId(asset.id);
                     }}
-                    onDragEnd={() => setDraggingBinAssetId(null)}
+                    onDragEnd={() => {
+                      setDraggingBinAssetId(null);
+                      setDropTargetLane(null);
+                      setDropTargetTime(null);
+                    }}
                     className="group relative flex flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/90 hover:border-indigo-500/60 transition cursor-grab active:cursor-grabbing"
                   >
                     <div className="relative aspect-video w-full bg-zinc-950 flex items-center justify-center overflow-hidden">
@@ -2631,8 +3137,163 @@ export function VideoEditorModal({
           </div>
         </div>
 
-        {/* Top-Right Pane (order-3): Live Preview Monitor */}
-        <div className="order-3 w-[44%] min-w-[360px] max-w-[560px] shrink-0 flex flex-col bg-black/90">
+        {/* Movable Vertical Divider: Media Grid <-> Top-Right Preview */}
+        <div
+          onPointerDown={(e) => {
+            e.preventDefault();
+            dividerDragRef.current = {
+              kind: "right",
+              startPos: e.clientX,
+              origSize: previewWidth,
+            };
+          }}
+          title="Drag to resize Preview panel"
+          className="order-4 w-1.5 shrink-0 cursor-col-resize bg-zinc-900 hover:bg-indigo-500/70 active:bg-indigo-400 transition-colors border-l border-zinc-800"
+        />
+
+        {/* Top-Right Pane (order-5): Live Preview Monitor + Dedicated Preview Control Menu */}
+        <div
+          style={{ width: `${previewWidth}px` }}
+          className="order-5 min-w-[300px] shrink-0 flex flex-col bg-black/90"
+        >
+          {/* Dedicated Video Preview Control Menu Bar */}
+          <div className="relative flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-[11px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-semibold text-zinc-200 truncate">Preview</span>
+              <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[9px] text-zinc-400">
+                {width}x{height} · {fps}fps
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <select
+                value={previewSpeed}
+                onChange={(e) => setPreviewSpeed(Number(e.target.value))}
+                title="Preview playback speed (does not change exported clip speed)"
+                className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 cursor-pointer"
+              >
+                <option value={0.5}>0.5x</option>
+                <option value={1}>1x</option>
+                <option value={1.5}>1.5x</option>
+                <option value={2}>2x</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setPreviewLoop((l) => !l)}
+                title="Toggle Loop Playback"
+                className={`rounded border p-1 cursor-pointer ${
+                  previewLoop
+                    ? "border-indigo-500 bg-indigo-600/30 text-indigo-300"
+                    : "border-zinc-700 bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Repeat className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMuted((m) => !m)}
+                title="Master Preview Mute (does not mute export)"
+                className={`rounded border p-1 cursor-pointer ${
+                  previewMuted
+                    ? "border-red-500 bg-red-500/20 text-red-300"
+                    : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:text-zinc-100"
+                }`}
+              >
+                {previewMuted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMenuOpen((o) => !o)}
+                title="Preview Monitor Display & Overlay Options"
+                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
+                  previewMenuOpen
+                    ? "border-indigo-500 bg-indigo-600 text-white"
+                    : "border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
+                }`}
+              >
+                <Settings2 className="h-3 w-3" />
+                View
+              </button>
+            </div>
+
+            {previewMenuOpen && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="absolute right-3 top-9 z-40 w-52 rounded-xl border border-zinc-700 bg-zinc-900/95 p-2 text-[11px] text-zinc-200 shadow-2xl backdrop-blur-md space-y-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-400">Scale Mode</span>
+                  <div className="flex rounded-md border border-zinc-700 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewFitMode("contain")}
+                      className={`px-2 py-0.5 text-[10px] cursor-pointer ${
+                        previewFitMode === "contain"
+                          ? "bg-indigo-600 text-white font-semibold"
+                          : "bg-zinc-800 text-zinc-400"
+                      }`}
+                    >
+                      Fit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewFitMode("cover")}
+                      className={`px-2 py-0.5 text-[10px] cursor-pointer ${
+                        previewFitMode === "cover"
+                          ? "bg-indigo-600 text-white font-semibold"
+                          : "bg-zinc-800 text-zinc-400"
+                      }`}
+                    >
+                      Fill
+                    </button>
+                  </div>
+                </div>
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Rule of Thirds Grid</span>
+                  <input
+                    type="checkbox"
+                    checked={previewShowGrid}
+                    onChange={(e) => setPreviewShowGrid(e.target.checked)}
+                  />
+                </label>
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>9:16 Safe Zone</span>
+                  <input
+                    type="checkbox"
+                    checked={showSafeZone}
+                    onChange={(e) => setShowSafeZone(e.target.checked)}
+                  />
+                </label>
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Show Track V2 Overlays</span>
+                  <input
+                    type="checkbox"
+                    checked={previewShowV2}
+                    onChange={(e) => setPreviewShowV2(e.target.checked)}
+                  />
+                </label>
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span>Show Track T1 Captions</span>
+                  <input
+                    type="checkbox"
+                    checked={previewShowT1}
+                    onChange={(e) => setPreviewShowT1(e.target.checked)}
+                  />
+                </label>
+                {activeClip && activeClip.kind !== "title_card" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewMenuOpen(false);
+                      void handleSaveCurrentFrame();
+                    }}
+                    className="w-full rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-center text-[10px] text-zinc-200 hover:bg-zinc-700 cursor-pointer"
+                  >
+                    Save Snapshot Frame (PNG)
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           {/* Direct-Drag Crop Studio Toolbar (visible when Crop Mode is active) */}
           {cropMode !== "off" && activeClip && activeClip.kind !== "title_card" && (
             <div className="border-b border-zinc-800 bg-zinc-900/95 px-3 py-2 space-y-1.5">
@@ -2805,7 +3466,9 @@ export function VideoEditorModal({
                             })`
                           : undefined,
                     }}
-                    className="max-h-[42vh] max-w-full rounded-lg cursor-pointer"
+                    className={`max-h-[42vh] max-w-full rounded-lg cursor-pointer ${
+                      previewFitMode === "cover" ? "object-cover w-full h-[38vh]" : "object-contain"
+                    }`}
                   />
                 ) : activeClip.kind === "image" ? (
                   <img
@@ -2814,7 +3477,9 @@ export function VideoEditorModal({
                     style={{
                       filter: activePreviewCss === "none" ? undefined : activePreviewCss,
                     }}
-                    className="max-h-[42vh] max-w-full rounded-lg object-contain"
+                    className={`max-h-[42vh] max-w-full rounded-lg ${
+                      previewFitMode === "cover" ? "object-cover w-full h-[38vh]" : "object-contain"
+                    }`}
                   />
                 ) : (
                   <div
@@ -2845,8 +3510,9 @@ export function VideoEditorModal({
                 )}
 
                 {/* Live Track V2: Picture-in-Picture, B-Roll Video & Logo Overlays */}
-                {mediaOverlays
-                  .filter(
+                {previewShowV2 &&
+                  mediaOverlays
+                    .filter(
                     (m) =>
                       m.path &&
                       timelinePlayhead >= m.startSecs &&
@@ -2892,8 +3558,9 @@ export function VideoEditorModal({
                   ))}
 
                 {/* Live Track T1: Styled Title / Caption Overlays */}
-                {overlays
-                  .filter(
+                {previewShowT1 &&
+                  overlays
+                    .filter(
                     (o) =>
                       o.text.trim() &&
                       timelinePlayhead >= o.startSecs &&
@@ -2931,6 +3598,16 @@ export function VideoEditorModal({
                     );
                   })}
 
+                {/* Optional Rule of Thirds Composition Grid */}
+                {previewShowGrid && (
+                  <div className="pointer-events-none absolute inset-0 z-20">
+                    <div className="absolute inset-y-0 left-1/3 w-px bg-white/30" />
+                    <div className="absolute inset-y-0 left-2/3 w-px bg-white/30" />
+                    <div className="absolute inset-x-0 top-1/3 h-px bg-white/30" />
+                    <div className="absolute inset-x-0 top-2/3 h-px bg-white/30" />
+                  </div>
+                )}
+
                 {/* Optional 9:16 Reels / TikTok / Shorts Safe-Zone Guide */}
                 {showSafeZone && (
                   <div className="pointer-events-none absolute inset-0 z-20">
@@ -2963,15 +3640,51 @@ export function VideoEditorModal({
 
           {/* Transport & Precision Controls Bar */}
           <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-900/90 px-4 py-1.5">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => seekToTimelineTime(0)}
+                disabled={clips.length === 0 && audioTracks.length === 0}
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700 disabled:opacity-40 cursor-pointer"
+                title="Jump to Start (00:00)"
+              >
+                <SkipBack className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToCut(-1)}
+                disabled={clips.length === 0 && audioTracks.length === 0}
+                className="flex h-7 px-1.5 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-[10px] text-zinc-300 hover:bg-zinc-700 disabled:opacity-40 cursor-pointer"
+                title="Previous Cut Point"
+              >
+                <ArrowLeft className="h-3 w-3" />
+              </button>
               <button
                 type="button"
                 onClick={togglePlay}
-                disabled={clips.length === 0}
+                disabled={clips.length === 0 && audioTracks.length === 0}
                 className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-40 cursor-pointer"
                 title="Play / Pause (Space)"
               >
                 {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToCut(1)}
+                disabled={clips.length === 0 && audioTracks.length === 0}
+                className="flex h-7 px-1.5 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-[10px] text-zinc-300 hover:bg-zinc-700 disabled:opacity-40 cursor-pointer"
+                title="Next Cut Point"
+              >
+                <ArrowRight className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => seekToTimelineTime(projectTotalSecs)}
+                disabled={clips.length === 0 && audioTracks.length === 0}
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700 disabled:opacity-40 cursor-pointer"
+                title="Jump to End"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
               </button>
               <span className="rounded bg-zinc-950 border border-zinc-800 px-2 py-0.5 font-mono text-xs text-rose-400 font-semibold">
                 {formatTimecode(timelinePlayhead)}
@@ -3098,7 +3811,10 @@ export function VideoEditorModal({
         </div>
 
         {/* Left Pane (order-1): Context Inspector */}
-        <div className="order-1 w-72 shrink-0 border-r border-zinc-800 bg-zinc-950 overflow-y-auto p-3.5 space-y-3.5">
+        <div
+          style={{ width: `${inspectorWidth}px` }}
+          className="order-1 shrink-0 bg-zinc-950 overflow-y-auto p-3.5 space-y-3.5"
+        >
           {selectedTransition && selection?.type === "transition" ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -4177,8 +4893,27 @@ export function VideoEditorModal({
         </div>
       </div>
 
+      {/* Movable Horizontal Divider: Studio Workspace <-> Bottom Timeline */}
+      <div
+        onPointerDown={(e) => {
+          e.preventDefault();
+          dividerDragRef.current = {
+            kind: "timeline",
+            startPos: e.clientY,
+            origSize: timelineHeight,
+          };
+        }}
+        title="Drag up or down to resize Timeline height"
+        className="h-1.5 shrink-0 cursor-row-resize bg-zinc-900 hover:bg-indigo-500/70 active:bg-indigo-400 transition-colors border-t border-zinc-800 flex items-center justify-center"
+      >
+        <div className="h-0.5 w-10 rounded-full bg-zinc-600" />
+      </div>
+
       {/* Bottom Precision Multi-Track Timeline with Calibrated Time Bar & Draggable Playhead Cursor */}
-      <div className="h-64 shrink-0 border-t border-zinc-800 bg-zinc-950 flex flex-col">
+      <div
+        style={{ height: `${timelineHeight}px` }}
+        className="shrink-0 bg-zinc-950 flex flex-col"
+      >
         {/* Track Actions & Timeline Zoom Bar */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-1.5 bg-zinc-900/70">
           <div className="flex items-center gap-2">
@@ -4274,20 +5009,20 @@ export function VideoEditorModal({
             <ZoomIn className="h-3.5 w-3.5" />
             <input
               type="range"
-              min={20}
-              max={120}
+              min={12}
+              max={220}
               step={4}
               value={pxPerSec}
               onChange={(e) => setPxPerSec(Number(e.target.value))}
               className="w-24 accent-indigo-500"
-              title="Zoom timeline scale"
+              title="Zoom timeline scale (or Cmd/Ctrl + Scroll Wheel over timeline)"
             />
             <button
               type="button"
               onClick={() => {
                 const containerW = (timelineScrollRef.current?.clientWidth ?? 900) - TRACK_HEADER_W - 40;
-                if (layout.totalSecs > 0.5) {
-                  setPxPerSec(Math.max(20, Math.min(120, Math.floor(containerW / (layout.totalSecs + 1)))));
+                if (projectTotalSecs > 0.5) {
+                  setPxPerSec(Math.max(12, Math.min(220, Math.floor(containerW / (projectTotalSecs + 1)))));
                 }
               }}
               className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-700 cursor-pointer"
@@ -4479,10 +5214,19 @@ export function VideoEditorModal({
             {/* Track V1: Proportional Continuous Small-Video Filmstrips + Direct-Drag Trim Handles */}
             <div
               onDragOver={(e) => {
-                if (draggingBinAssetId) e.preventDefault();
+                if (draggingBinAssetId) {
+                  e.preventDefault();
+                  setDropTargetLane("v1");
+                  setDropTargetTime(clientXToTimelineTime(e.clientX));
+                }
+              }}
+              onDragLeave={() => {
+                setDropTargetLane((cur) => (cur === "v1" ? null : cur));
               }}
               onDrop={(e) => {
                 const binId = e.dataTransfer.getData("text/wandel-bin-id") || draggingBinAssetId;
+                setDropTargetLane(null);
+                setDropTargetTime(null);
                 if (!binId) return;
                 const asset = mediaBin.find((m) => m.id === binId);
                 if (asset && asset.kind !== "audio") {
@@ -4491,7 +5235,11 @@ export function VideoEditorModal({
                 }
                 setDraggingBinAssetId(null);
               }}
-              className="flex h-20 border-b border-zinc-800/80 bg-zinc-950/60"
+              className={`flex h-20 border-b border-zinc-800/80 transition-colors ${
+                dropTargetLane === "v1"
+                  ? "bg-indigo-500/15 ring-1 ring-inset ring-indigo-400/70"
+                  : "bg-zinc-950/60"
+              }`}
             >
               <div
                 className="shrink-0 border-r border-zinc-800 flex items-center justify-center text-[10px] font-bold text-indigo-400"
@@ -4720,11 +5468,20 @@ export function VideoEditorModal({
                 <div
                   key={`audio-lane-${laneIdx}`}
                   onDragOver={(e) => {
-                    if (draggingBinAssetId) e.preventDefault();
+                    if (draggingBinAssetId) {
+                      e.preventDefault();
+                      setDropTargetLane(laneIdx);
+                      setDropTargetTime(clientXToTimelineTime(e.clientX));
+                    }
+                  }}
+                  onDragLeave={() => {
+                    setDropTargetLane((cur) => (cur === laneIdx ? null : cur));
                   }}
                   onDrop={(e) => {
                     const binId =
                       e.dataTransfer.getData("text/wandel-bin-id") || draggingBinAssetId;
+                    setDropTargetLane(null);
+                    setDropTargetTime(null);
                     if (!binId) return;
                     const asset = mediaBin.find((m) => m.id === binId);
                     if (asset && asset.kind === "audio") {
@@ -4734,7 +5491,11 @@ export function VideoEditorModal({
                     }
                     setDraggingBinAssetId(null);
                   }}
-                  className="flex h-16 border-b border-zinc-800/80 bg-zinc-950/40"
+                  className={`flex h-16 border-b border-zinc-800/80 transition-colors ${
+                    dropTargetLane === laneIdx
+                      ? "bg-emerald-500/15 ring-1 ring-inset ring-emerald-400/70"
+                      : "bg-zinc-950/40"
+                  }`}
                 >
                   <div
                     className={`shrink-0 border-r border-zinc-800 flex flex-col items-center justify-center gap-0.5 text-[9px] font-bold ${
@@ -4769,6 +5530,16 @@ export function VideoEditorModal({
                     </button>
                   </div>
                   <div className="relative flex-1">
+                    {dropTargetLane === laneIdx && dropTargetTime !== null && (
+                      <div
+                        className="pointer-events-none absolute inset-y-0 z-30 w-0.5 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]"
+                        style={{ left: `${timeToPx(dropTargetTime, pxPerSec)}px` }}
+                      >
+                        <span className="absolute top-0.5 left-1 rounded bg-emerald-500 px-1 py-0.5 font-mono text-[8px] font-bold text-zinc-950 whitespace-nowrap">
+                          {formatTimecode(dropTargetTime)}
+                        </span>
+                      </div>
+                    )}
                     {laneTracks.length === 0 && (
                       <div className="pointer-events-none absolute inset-0 flex items-center pl-3 text-[10px] text-zinc-600">
                         {laneIdx === 0
@@ -5153,6 +5924,16 @@ export function VideoEditorModal({
         </div>
       </div>
 
+      {/* Floating Live Audio Drag Position Badge */}
+      {audioDragBadge && (
+        <div
+          style={{ left: `${audioDragBadge.x + 14}px`, top: `${audioDragBadge.y - 26}px` }}
+          className="pointer-events-none fixed z-50 rounded-md border border-emerald-400/60 bg-zinc-900/95 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300 shadow-xl"
+        >
+          {audioDragBadge.text}
+        </div>
+      )}
+
       {/* Right-Click Timeline Context Menu (Split at Cursor, Trim Start/End, Detach Audio, Freeze, Duplicate, Delete) */}
       {contextMenu && (
         <div
@@ -5394,7 +6175,7 @@ export function VideoEditorModal({
                 ["F", "Insert Freeze Frame at Playhead"],
                 ["Cmd/Ctrl + D", "Duplicate Video or Audio"],
                 ["Cmd/Ctrl + Z / Shift+Z", "Undo / Redo"],
-                ["+ / -", "Zoom Timeline In / Out"],
+                ["+ / - / Cmd+Scroll", "Zoom Timeline In / Out"],
                 ["Delete / Backspace", "Delete Selected Item"],
               ].map(([key, desc]) => (
                 <div

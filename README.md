@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v7.7.0](#whats-new-in-wandel-v770)
+- [What's New in Wandel v7.8.0](#whats-new-in-wandel-v780)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,13 +57,13 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v7.7.0
+## What's New in Wandel v7.8.0
 
-- **New 3-Panel Video Editor Studio Layout:** **Top-Right Live Preview Monitor**, **Middle Media Bin Grid** (browse & filter all imported videos, photos, and audio as cards; click `+` or drag-and-drop directly onto `V1`, `V2`, or any Audio Line), and **Left Context Inspector**.
-- **Dedicated Extracted Audio Line (`A1*`) + Multi-Lane Audio (`A2`, `A3`, ...):** Extracted video audio lands cleanly on its own dedicated `A1*` lane, while additional music/voiceover/SFX tracks can be placed on `A2`, `A3`, ... (`+ Audio Line`), dragged **horizontally** (forward/backward) and **vertically** across lanes (or dropped onto the same line), muted per lane or per strip, and synced with one-click **Match Video Start / Length**.
-- **Universal Video & Audio Trim + Full Shortcuts (`?`):** Trim Start (`[`/`I`), Trim End (`]`/`O`), and Split (`S`) apply seamlessly to whichever Video or Audio track is selected, paired with `Alt+Arrow` audio nudging/lane-switching, `M` mute, `+/-` zoom, and an in-editor **`?` Keyboard Shortcuts Cheatsheet**.
+- **Video Editor Stability & Automatic GPU-to-CPU Fallback (`video_editor.rs`):** Added pre-flight timeline validation (`validate_timeline_project`) catching missing files or invalid trims before FFmpeg spawns, a stream-signature guard (`probe_stream_signature`) so mixed-resolution/codec clips never break fast-copy concat, and automatic GPU -> CPU fallback when hardware encoders fail.
+- **Movable Workspace & Timeline Dividers + Cursor-Centered `Cmd/Ctrl + Scroll` Zoom:** Drag vertical dividers between Inspector, Media Grid, and Preview, or drag the horizontal divider above the timeline to resize timeline height (persisted automatically in `localStorage`), and zoom smoothly from `12` to `220 px/s` around the cursor with `Cmd/Ctrl + Scroll Wheel`.
+- **Dedicated Video Preview Control Menu, Native File Drag-and-Drop & Auto-Save Draft Recovery:** Added Preview Speed (`0.5x`/`1x`/`1.5x`/`2x`), Loop mode, Jump Start/Prev Cut/Next Cut/End, `Fit`/`Fill` scaling, Rule of Thirds Grid, 9:16 Safe Zone, Track V2/T1 toggles, Master Preview Mute, native Finder/Explorer file drop into the Media Grid with glowing timeline drop indicators and live audio drag badges, plus automatic draft recovery (`Restore Draft`) and full unmount audio cleanup.
 
-> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.7.0`, `v7.6.0`, `v7.5.0`, `v7.4.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
+> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.8.0`, `v7.7.0`, `v7.6.0`, `v7.5.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
 
 ---
 

@@ -1,7 +1,7 @@
 cask "wandel" do
   arch arm: "aarch64", intel: "x64"
 
-  version "7.7.0"
+  version "7.8.0"
   sha256 :no_check
 
   url "https://github.com/meghrazchi/wandel/releases/download/v#{version}/Wandel_#{version}_#{arch}.dmg",

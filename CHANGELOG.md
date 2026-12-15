@@ -4,6 +4,23 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.8.0] - 2026-12-15
+
+### Video Editor Stability Hardening, Movable Dividers, Cursor-Centered Zoom & Video Preview Control Menu
+- **Core Video Export Stability (`video_editor.rs`):**
+  - Added pre-flight `validate_timeline_project` checking for empty projects, missing source files, and invalid trim ranges before FFmpeg launches.
+  - Added stream-signature verification (`probe_stream_signature`) to `can_use_fast_copy` so mixed-resolution, mixed-codec, or mixed-audio-layout clips automatically use the full re-encode pipeline instead of failing concat.
+  - Added automatic GPU -> CPU fallback in `render_timeline_project` whenever hardware encoding fails unexpectedly.
+- **Pro Studio Workspace & Timeline UX (`VideoEditorModal.tsx`, `timelineUtils.ts`):**
+  - Added 3 movable workspace dividers (Left Inspector width, Top-Right Preview width, and Horizontal Timeline height) with clamped drag limits and `localStorage` persistence.
+  - Added cursor-centered `Cmd/Ctrl + Scroll Wheel` timeline zoom (`12..220 px/s`, `computeZoomScrollLeft`) with fine `0.5s/0.1s` ruler subdivisions and NaN/negative math guards.
+  - Added a dedicated **Video Preview Control Menu** featuring playback speed (`0.5x`, `1x`, `1.5x`, `2x`), Loop mode, Jump Start / Prev Cut / Next Cut / Jump End transport buttons, `Fit`/`Fill` scaling, Rule of Thirds Grid, 9:16 Safe Zone, Track V2 & T1 visibility toggles, Master Preview Mute, and PNG Snapshot.
+  - Added native OS Finder/Explorer drag-and-drop (`getCurrentWebview().onDragDropEvent`) into the Media Grid, glowing timeline lane drop-zones with timestamp lines, and a live floating audio drag badge (`A2 · 00:04.25`).
+- **Playback, State & Recovery Hardening:**
+  - Added `crossOrigin="anonymous"` on `<audio>` elements, full unmount cleanup (pausing all media and closing `AudioContext`), Lane Mute export sync, replay from `00:00` + audio-only playback, Undo/Redo `activeClipIdx` clamping, Media Grid hydration on `.wandelproj.json` load, and Auto-Save Draft Recovery (`Restore Draft` / `Dismiss`).
+
+---
+
 ## [v7.7.0] - 2026-12-14
 
 ### 3-Panel Studio Workspace (Top-Right Preview + Middle Media Bin Grid), Dedicated Multi-Lane Audio & Full Shortcuts

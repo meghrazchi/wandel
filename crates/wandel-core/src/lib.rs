@@ -71,9 +71,9 @@ pub use settings::{
 pub use video_editor::{
     capture_freeze_frame_cached, combine_audio_tracks_cached, detach_clip_audio_cached,
     extract_audio_peaks, extract_clip_audio, generate_clip_filmstrip, list_video_transitions,
-    render_timeline_project, ClipKind, DetachedAudioResult, ExportCodec, ExportQuality,
-    KenBurnsPreset, TimelineAudioTrack, TimelineClip, TimelineMediaOverlay, TimelineOverlay,
-    TimelineProject, TimelineRenderResult, TimelineTransition, TransitionInfo,
+    render_timeline_project, validate_timeline_project, ClipKind, DetachedAudioResult, ExportCodec,
+    ExportQuality, KenBurnsPreset, TimelineAudioTrack, TimelineClip, TimelineMediaOverlay,
+    TimelineOverlay, TimelineProject, TimelineRenderResult, TimelineTransition, TransitionInfo,
 };
 pub use video_engine::{
     create_audio_waveform, create_comparison_video, create_crossfade_video, create_pip_video,

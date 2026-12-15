@@ -7510,3 +7510,171 @@ fn v76_wandel_branding_and_custom_tags_image_video_audio() {
         .iter()
         .any(|t| t.key.eq_ignore_ascii_case("STUDIO_TAG") && t.value == "Wandel Pro"));
 }
+
+#[test]
+fn v78_video_editor_stability_validation_and_fallback() {
+    use wandel_core::{
+        render_timeline_project, validate_timeline_project, ClipKind, ExportCodec, ExportQuality,
+        KenBurnsPreset, MediaBrandingSettings, TimelineClip, TimelineProject, TimelineTransition,
+        VideoColorFilter,
+    };
+
+    let dir = tempdir().unwrap();
+
+    // 1. Pre-flight validation catches empty projects, missing files, and invalid trim ranges
+    let empty_proj = TimelineProject {
+        width: 320,
+        height: 180,
+        fps: 24,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::FastGpu,
+        use_hardware_accel: false,
+        clips: vec![],
+        transitions: vec![],
+        audio_tracks: vec![],
+        overlays: vec![],
+        media_overlays: vec![],
+        branding: MediaBrandingSettings::default(),
+    };
+    assert!(!validate_timeline_project(&empty_proj).is_empty());
+
+    let missing_clip = TimelineClip {
+        id: "missing1".into(),
+        kind: ClipKind::Video,
+        path: dir
+            .path()
+            .join("does_not_exist.mp4")
+            .to_string_lossy()
+            .into_owned(),
+        in_secs: 0.0,
+        out_secs: 1.0,
+        duration_secs: 1.0,
+        speed: 1.0,
+        reverse: false,
+        volume: 1.0,
+        muted: false,
+        crop: None,
+        rotate: 0,
+        flip_h: false,
+        flip_v: false,
+        color_filter: VideoColorFilter::None,
+        brightness: 0.0,
+        contrast: 1.0,
+        saturation: 1.0,
+        vignette: false,
+        ken_burns: KenBurnsPreset::None,
+        ken_burns_start: None,
+        ken_burns_end: None,
+        title_text: None,
+        subtitle_text: None,
+        bg_hex: None,
+        accent_hex: None,
+    };
+    let mut missing_proj = empty_proj.clone();
+    missing_proj.clips = vec![missing_clip.clone()];
+    let missing_errs = validate_timeline_project(&missing_proj);
+    assert!(
+        !missing_errs.is_empty() && missing_errs.join(" ").to_lowercase().contains("not found"),
+        "Expected missing file error, got: {:?}",
+        missing_errs
+    );
+
+    // 2. Mixed-resolution clips bypass fast-copy cleanly and render into valid MP4
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let Some(ffprobe) = find_bin("ffprobe") else {
+        return;
+    };
+    let clip_a = dir.path().join("clip_320x180.mp4");
+    let clip_b = dir.path().join("clip_160x120.mp4");
+    for (path, size) in [(&clip_a, "320x180"), (&clip_b, "160x120")] {
+        assert!(Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("testsrc=duration=0.6:size={}:rate=24", size),
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=0.6",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(path)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    // Inverted trim range check
+    let mut bad_trim = empty_proj.clone();
+    bad_trim.clips = vec![TimelineClip {
+        path: clip_a.to_string_lossy().into_owned(),
+        in_secs: 0.5,
+        out_secs: 0.2,
+        ..missing_clip.clone()
+    }];
+    assert!(!validate_timeline_project(&bad_trim).is_empty());
+
+    // Mixed-resolution render with hard cut (must bypass fast-copy via stream-signature guard)
+    let mixed_proj = TimelineProject {
+        width: 320,
+        height: 180,
+        fps: 24,
+        codec: ExportCodec::H264,
+        quality: ExportQuality::FastGpu,
+        use_hardware_accel: true,
+        clips: vec![
+            TimelineClip {
+                id: "c1".into(),
+                path: clip_a.to_string_lossy().into_owned(),
+                in_secs: 0.0,
+                out_secs: 0.5,
+                duration_secs: 0.5,
+                ..missing_clip.clone()
+            },
+            TimelineClip {
+                id: "c2".into(),
+                path: clip_b.to_string_lossy().into_owned(),
+                in_secs: 0.0,
+                out_secs: 0.5,
+                duration_secs: 0.5,
+                ..missing_clip
+            },
+        ],
+        transitions: vec![TimelineTransition {
+            kind: "none".into(),
+            duration_secs: 0.0,
+        }],
+        audio_tracks: vec![],
+        overlays: vec![],
+        media_overlays: vec![],
+        branding: MediaBrandingSettings::default(),
+    };
+    assert!(validate_timeline_project(&mixed_proj).is_empty());
+    let out_mp4 = dir.path().join("mixed_stable.mp4");
+    let hw = probe_hardware(Some(&ffmpeg), Some(&ffprobe));
+    let res = render_timeline_project(
+        &mixed_proj,
+        &out_mp4,
+        &hw,
+        &ffmpeg,
+        Some(&ffprobe),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .unwrap();
+    assert!(res.output_bytes > 1000);
+    assert!(out_mp4.exists());
+}

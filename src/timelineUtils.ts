@@ -52,18 +52,42 @@ export function locateTimelinePosition(
 }
 
 export function timeToPx(secs: number, pxPerSec: number): number {
-  return Math.max(0, secs) * Math.max(10, pxPerSec);
+  const safeSecs = Number.isFinite(secs) ? Math.max(0, secs) : 0;
+  const safePps = Number.isFinite(pxPerSec) ? Math.max(10, pxPerSec) : 50;
+  return safeSecs * safePps;
 }
 
 export function pxToTime(px: number, pxPerSec: number): number {
-  return Math.max(0, px) / Math.max(10, pxPerSec);
+  const safePx = Number.isFinite(px) ? Math.max(0, px) : 0;
+  const safePps = Number.isFinite(pxPerSec) ? Math.max(10, pxPerSec) : 50;
+  return safePx / safePps;
 }
 
 export function chooseRulerStep(pxPerSec: number): { majorSecs: number; minorSecs: number } {
+  if (pxPerSec >= 140) return { majorSecs: 0.5, minorSecs: 0.1 };
   if (pxPerSec >= 80) return { majorSecs: 1, minorSecs: 0.25 };
   if (pxPerSec >= 45) return { majorSecs: 2, minorSecs: 0.5 };
   if (pxPerSec >= 24) return { majorSecs: 5, minorSecs: 1 };
   return { majorSecs: 10, minorSecs: 2 };
+}
+
+/**
+ * Computes the new `scrollLeft` when zooming `pxPerSec` so the exact timeline timestamp
+ * under the mouse pointer (`cursorOffsetX` relative to scroll viewport) remains anchored.
+ */
+export function computeZoomScrollLeft(
+  oldPxPerSec: number,
+  newPxPerSec: number,
+  currentScrollLeft: number,
+  cursorOffsetX: number,
+  trackHeaderWidth: number
+): number {
+  const safeOld = Math.max(10, Number.isFinite(oldPxPerSec) ? oldPxPerSec : 50);
+  const safeNew = Math.max(10, Number.isFinite(newPxPerSec) ? newPxPerSec : 50);
+  const safeScroll = Math.max(0, Number.isFinite(currentScrollLeft) ? currentScrollLeft : 0);
+  const cursorInTrack = Math.max(0, cursorOffsetX - trackHeaderWidth);
+  const timeUnderCursor = (safeScroll + cursorInTrack) / safeOld;
+  return Math.max(0, timeUnderCursor * safeNew - cursorInTrack);
 }
 
 export function formatTimecode(secs: number): string {

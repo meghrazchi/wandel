@@ -8,6 +8,7 @@ import {
   computeMediaTimeForClip,
   computeProjectTotalDuration,
   computeTimelineLayout,
+  computeZoomScrollLeft,
   effectiveAudioDuration,
   effectiveClipDuration,
   formatTimecode,
@@ -173,5 +174,15 @@ describe("timelineUtils", () => {
     expect(resolveAudioTrackLane(explicitLane)).toBe(3);
     expect(computeExplicitAudioLaneCount([extracted, a1])).toBe(2);
     expect(computeExplicitAudioLaneCount([extracted, explicitLane])).toBe(4);
+  });
+
+  it("keeps cursor timestamp anchored when zooming timeline and guards NaN inputs", () => {
+    // At 50 px/s, scrollLeft=100, cursor at x=244 (200px into track after 44px header) -> time = 300/50 = 6s
+    // Zooming to 100 px/s -> 6s * 100 - 200 = 400
+    expect(computeZoomScrollLeft(50, 100, 100, 244, 44)).toBeCloseTo(400);
+    expect(computeZoomScrollLeft(100, 50, 400, 244, 44)).toBeCloseTo(100);
+    expect(timeToPx(Number.NaN, 50)).toBe(0);
+    expect(pxToTime(Number.NaN, 50)).toBe(0);
+    expect(chooseRulerStep(180)).toEqual({ majorSecs: 0.5, minorSecs: 0.1 });
   });
 });

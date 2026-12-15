@@ -1116,9 +1116,116 @@ fn pick_video_encoder(
     (enc, args)
 }
 
-fn can_use_fast_copy(project: &TimelineProject) -> bool {
+/// Validates a `TimelineProject` before rendering and returns human-readable issues
+/// (missing source files, invalid dimensions/FPS, empty timeline).
+pub fn validate_timeline_project(project: &TimelineProject) -> Vec<String> {
+    let mut issues = Vec::new();
+    if project.clips.is_empty() {
+        issues.push("Timeline has no clips on Video Line V1 to export.".into());
+    }
+    if project.width < 160 || project.height < 120 {
+        issues.push(format!(
+            "Output resolution {}x{} is too small (min 160x120).",
+            project.width, project.height
+        ));
+    }
+    if project.fps < 10 || project.fps > 120 {
+        issues.push(format!(
+            "Output FPS {} must be between 10 and 120.",
+            project.fps
+        ));
+    }
+    for (i, c) in project.clips.iter().enumerate() {
+        if c.kind != ClipKind::TitleCard {
+            let p = Path::new(&c.path);
+            if c.path.trim().is_empty() || !p.exists() {
+                issues.push(format!("Video clip #{} file not found: {}", i + 1, c.path));
+            }
+        }
+        if c.kind == ClipKind::Video && c.out_secs > 0.05 && c.out_secs <= c.in_secs + 0.05 {
+            issues.push(format!(
+                "Video clip #{} has invalid trim range ({:.2}s .. {:.2}s).",
+                i + 1,
+                c.in_secs,
+                c.out_secs
+            ));
+        }
+    }
+    for (i, at) in project.audio_tracks.iter().enumerate() {
+        if at.muted {
+            continue;
+        }
+        let p = Path::new(&at.path);
+        if at.path.trim().is_empty() || !p.exists() {
+            issues.push(format!(
+                "Audio track #{} ('{}') file not found: {}",
+                i + 1,
+                at.label,
+                at.path
+            ));
+        }
+    }
+    for (i, mo) in project.media_overlays.iter().enumerate() {
+        let p = Path::new(&mo.path);
+        if mo.path.trim().is_empty() || !p.exists() {
+            issues.push(format!(
+                "Track V2 overlay #{} file not found: {}",
+                i + 1,
+                mo.path
+            ));
+        }
+    }
+    issues
+}
+
+fn probe_stream_signature(
+    path: &Path,
+    ffprobe_path: Option<&Path>,
+) -> Option<(String, u64, u64, String)> {
+    let fp = ffprobe_path?;
+    let mut cmd = Command::new(fp);
+    hide_window(&mut cmd);
+    let out = cmd
+        .args(["-v", "quiet", "-print_format", "json", "-show_streams"])
+        .arg(path)
+        .output()
+        .ok()?;
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let streams = val.get("streams")?.as_array()?;
+    let mut vcodec = String::new();
+    let mut w = 0u64;
+    let mut h = 0u64;
+    let mut asr = String::new();
+    for st in streams {
+        match st.get("codec_type").and_then(|c| c.as_str()) {
+            Some("video") if vcodec.is_empty() => {
+                vcodec = st
+                    .get("codec_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                w = st.get("width").and_then(|v| v.as_u64()).unwrap_or(0);
+                h = st.get("height").and_then(|v| v.as_u64()).unwrap_or(0);
+            }
+            Some("audio") if asr.is_empty() => {
+                asr = st
+                    .get("sample_rate")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+            }
+            _ => {}
+        }
+    }
+    if vcodec.is_empty() || w == 0 || h == 0 {
+        return None;
+    }
+    Some((vcodec, w, h, asr))
+}
+
+fn can_use_fast_copy(project: &TimelineProject, ffprobe_path: Option<&Path>) -> bool {
     if project.clips.is_empty()
-        || !project.audio_tracks.is_empty()
+        || project.audio_tracks.iter().any(|a| !a.muted)
         || !project.overlays.is_empty()
         || !project.media_overlays.is_empty()
     {
@@ -1131,7 +1238,7 @@ fn can_use_fast_copy(project: &TimelineProject) -> bool {
     {
         return false;
     }
-    project.clips.iter().all(|c| {
+    let clips_clean = project.clips.iter().all(|c| {
         c.kind == ClipKind::Video
             && c.in_secs <= 0.01
             && c.out_secs <= 0.01
@@ -1150,7 +1257,24 @@ fn can_use_fast_copy(project: &TimelineProject) -> bool {
             && (c.contrast - 1.0).abs() < 0.01
             && (c.saturation - 1.0).abs() < 0.01
             && !c.vignette
-    })
+    });
+    if !clips_clean {
+        return false;
+    }
+    if project.clips.len() > 1 {
+        let Some(first_sig) =
+            probe_stream_signature(Path::new(&project.clips[0].path), ffprobe_path)
+        else {
+            return false;
+        };
+        for c in project.clips.iter().skip(1) {
+            if probe_stream_signature(Path::new(&c.path), ffprobe_path).as_ref() != Some(&first_sig)
+            {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 struct TempWorkDir(PathBuf);
@@ -1192,10 +1316,9 @@ pub fn render_timeline_project<F>(
 where
     F: FnMut(f32, &str),
 {
-    if project.clips.is_empty() {
-        return Err(WandelError::FfmpegFailed(
-            "Timeline has no clips to render".into(),
-        ));
+    let issues = validate_timeline_project(project);
+    if !issues.is_empty() {
+        return Err(WandelError::FfmpegFailed(issues.join(" | ")));
     }
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent)?;
@@ -1203,8 +1326,8 @@ where
 
     on_progress(2.0, "Preparing timeline assets...");
 
-    // Fast-path 1: Zero-re-encode lossless concat when clips are clean video cuts
-    if can_use_fast_copy(project) {
+    // Fast-path 1: Zero-re-encode lossless concat when clips are clean matching video cuts
+    if can_use_fast_copy(project, ffprobe_path) {
         let tmp_dir = TempWorkDir::new()?;
         let list_path = tmp_dir.path().join("concat.txt");
         let mut list_txt = String::new();
@@ -1793,6 +1916,26 @@ where
 
     let out = child.wait_with_output()?;
     if !out.status.success() {
+        let is_hw_enc = encoder_used != "libx264" && encoder_used != "libx265";
+        if project.use_hardware_accel && is_hw_enc && !cancel.load(Ordering::Relaxed) {
+            on_progress(
+                10.0,
+                &format!(
+                    "{encoder_used} unavailable for this project, falling back to CPU encoder..."
+                ),
+            );
+            let mut cpu_project = project.clone();
+            cpu_project.use_hardware_accel = false;
+            return render_timeline_project(
+                &cpu_project,
+                output,
+                hw,
+                ffmpeg_path,
+                ffprobe_path,
+                cancel,
+                on_progress,
+            );
+        }
         let stderr = String::from_utf8_lossy(&out.stderr);
         return Err(WandelError::FfmpegFailed(format!(
             "Timeline render failed: {}",
