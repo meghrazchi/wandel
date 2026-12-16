@@ -286,5 +286,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: "Wandel ${{ github.ref_name }}"
+          body: "Download Wandel Desktop installers or standalone headless CLI/MCP binaries below for macOS (Apple Silicon & Intel), Linux (x64), and Windows (x64)."
           files: dist-cli/*
-          draft: true
+          draft: false
