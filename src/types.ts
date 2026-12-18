@@ -1289,3 +1289,90 @@ export function targetLabelForItem(
     "AUDIO"
   );
 }
+
+// --- Wandel v7.9: Offline Text-to-Speech & Unified On-Demand AI Model Manager ---
+
+export type AiModelCategory = "tts" | "llm";
+export type TtsEngineKind = "auto" | "system" | "piper" | "kokoro";
+export type TtsAudioFormat = "mp3" | "wav" | "m4a" | "flac" | "ogg";
+
+export interface AiModelFileSpec {
+  fileName: string;
+  primaryUrl: string;
+  fallbackUrl?: string | null;
+  sha256?: string | null;
+  sizeBytes: number;
+}
+
+export interface AiModelSpec {
+  id: string;
+  name: string;
+  category: AiModelCategory;
+  mode: string;
+  language: string;
+  quality: string;
+  description: string;
+  totalSizeBytes: number;
+  files: AiModelFileSpec[];
+}
+
+export interface AiModelStatus {
+  spec: AiModelSpec;
+  installed: boolean;
+  installedBytes: number;
+  partialBytes: number;
+  localPath?: string | null;
+  runtimeInstalled: boolean;
+}
+
+export interface ModelDownloadProgress {
+  modelId: string;
+  category: AiModelCategory;
+  fileName: string;
+  stage:
+    | "connecting"
+    | "downloading"
+    | "verifying_sha256"
+    | "extracting"
+    | "complete"
+    | "cancelled"
+    | "error"
+    | string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  speedBytesPerSec: number;
+  etaSecs?: number | null;
+  activeMirror: string;
+  message?: string | null;
+}
+
+export interface TtsVoiceInfo {
+  id: string;
+  name: string;
+  language: string;
+  engine: TtsEngineKind;
+  installed: boolean;
+  quality: string;
+}
+
+export interface TtsOptions {
+  text: string;
+  engine: TtsEngineKind;
+  voiceId?: string | null;
+  speed: number;
+  pitchSemitones: number;
+  format: TtsAudioFormat;
+  normalizeLufs: boolean;
+  generateSrt: boolean;
+  branding: MediaBrandingSettings;
+}
+
+export interface TtsResult {
+  outputPath: string;
+  srtPath?: string | null;
+  durationSecs: number;
+  outputBytes: number;
+  engineUsed: string;
+  voiceUsed: string;
+}

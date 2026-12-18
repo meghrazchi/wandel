@@ -24,6 +24,7 @@ import {
   Magnet,
   Maximize2,
   Merge,
+  Mic,
   Music,
   Pause,
   Play,
@@ -73,6 +74,7 @@ import {
   TimelineRenderResult,
   TimelineTransition,
   TransitionInfo,
+  TtsResult,
   VideoColorFilter,
   formatBytes,
 } from "../types";
@@ -98,6 +100,7 @@ import {
   VOICE_EQ_PRESETS,
 } from "../timelineUtils";
 import { buildVideoCssFilter } from "../videoFilterPreview";
+import { TtsStudioModal } from "./TtsStudioModal";
 import {
   CropAspectLock,
   CropGuideMode,
@@ -281,6 +284,7 @@ export function VideoEditorModal({
     text: string;
   } | null>(null);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
+  const [showTtsVoiceover, setShowTtsVoiceover] = useState(false);
 
   // Movable workspace & timeline dividers (persisted)
   const initialLayout = useMemo(() => loadSavedLayout(), []);
@@ -4949,6 +4953,15 @@ export function VideoEditorModal({
               <Music className="h-3.5 w-3.5 text-emerald-400" />
               + Add Music / Audio
             </button>
+            <button
+              type="button"
+              onClick={() => setShowTtsVoiceover(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-medium text-indigo-300 hover:bg-indigo-500/25 cursor-pointer"
+              title="Generate an offline Text-to-Speech voiceover directly onto Audio Line A2"
+            >
+              <Mic className="h-3.5 w-3.5" />
+              + Voiceover (TTS)
+            </button>
             {clips.some((c) => c.kind === "video" && !c.muted) && (
               <button
                 type="button"
@@ -6132,6 +6145,88 @@ export function VideoEditorModal({
             <span className="text-[10px] text-zinc-500">Del</span>
           </button>
         </div>
+      )}
+
+      {/* Built-in Offline TTS Voiceover Generator (inserts onto Audio Line + optional Track T1 captions) */}
+      {showTtsVoiceover && (
+        <TtsStudioModal
+          onClose={() => setShowTtsVoiceover(false)}
+          onInsertToTimeline={(res: TtsResult, scriptText: string, addCaptions: boolean) => {
+            pushHistory();
+            const startAt = Number(timelinePlayhead.toFixed(2));
+            const dur = Math.max(0.5, Number(res.durationSecs.toFixed(2)));
+            const label = `Voiceover (${res.voiceUsed})`;
+            const track: TimelineAudioTrack = {
+              id: makeId("aud"),
+              path: res.outputPath,
+              label,
+              startAtSecs: startAt,
+              trimInSecs: 0,
+              trimOutSecs: dur,
+              sourceDurationSecs: dur,
+              volume: 1.0,
+              fadeInSecs: 0.1,
+              fadeOutSecs: 0.2,
+              muted: false,
+              eqBands: [0, 0, 0, 0, 0],
+              laneIndex: 1,
+            };
+            setAudioTracks((prev) => [...prev, track]);
+            setMediaBin((prev) => [
+              ...prev,
+              {
+                id: makeId("bin"),
+                kind: "audio",
+                path: res.outputPath,
+                fileName: `${label}.wav`,
+                durationSecs: dur,
+                sizeBytes: res.outputBytes,
+                thumbnailDataUrl: null,
+              },
+            ]);
+            setSelection({ type: "audio", id: track.id });
+            invoke<number[]>("extract_audio_peaks", { mediaPath: res.outputPath, bins: 80 })
+              .then((peaks) => {
+                setAudioTracks((prev) =>
+                  prev.map((a) => (a.id === track.id ? { ...a, peaks } : a))
+                );
+              })
+              .catch(() => {});
+
+            if (addCaptions && scriptText.trim()) {
+              const words = scriptText.trim().split(/\s+/);
+              const chunks: string[] = [];
+              let cur = "";
+              for (const w of words) {
+                if (cur && cur.length + 1 + w.length > 42) {
+                  chunks.push(cur);
+                  cur = w;
+                } else {
+                  cur = cur ? `${cur} ${w}` : w;
+                }
+              }
+              if (cur) chunks.push(cur);
+              const segDur = dur / Math.max(1, chunks.length);
+              const newCaps: TimelineOverlay[] = chunks.map((line, i) => ({
+                id: makeId("ov"),
+                text: line,
+                startSecs: Number((startAt + i * segDur).toFixed(2)),
+                endSecs: Number((startAt + (i + 1) * segDur).toFixed(2)),
+                position: "bottom",
+                fontSize: 34,
+                colorHex: "#ffffff",
+                bgHex: "#0f172a",
+                opacity: 0.9,
+              }));
+              setOverlays((prev) => [...prev, ...newCaps]);
+            }
+            setNotice(
+              `Added ${dur.toFixed(1)}s offline voiceover to Audio Line A2${
+                addCaptions ? " + synced Track T1 captions" : ""
+              }!`
+            );
+          }}
+        />
       )}
 
       {/* Built-in Keyboard Shortcuts Cheatsheet Overlay (?) */}

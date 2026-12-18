@@ -316,6 +316,14 @@ pub fn run() {
             commands::load_timeline_project_file,
             commands::capture_freeze_frame_inline,
             commands::combine_audio_tracks_inline,
+            commands::tts_list_voices,
+            commands::ai_list_models,
+            commands::ai_download_model,
+            commands::ai_cancel_download,
+            commands::ai_delete_model,
+            commands::tts_synthesize,
+            commands::tts_pdf_to_audiobook,
+            commands::tts_read_script_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

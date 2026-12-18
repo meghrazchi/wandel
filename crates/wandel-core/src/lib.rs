@@ -10,6 +10,7 @@ pub mod naming;
 pub mod pdf_engine;
 pub mod scheduler;
 pub mod settings;
+pub mod tts_engine;
 pub mod video_editor;
 pub mod video_engine;
 pub mod video_meta;
@@ -67,6 +68,17 @@ pub use settings::{
     QrEyeStyle, QrModuleStyle, QrOptions, QrOverlaySettings, ResizeMode, SubtitlePosition,
     SubtitleStyle, TextWatermarkSettings, VideoAspectReframe, VideoColorFilter, VideoPlaybackMode,
     VideoSettings, WatermarkPosition, WatermarkSettings,
+};
+pub use tts_engine::{
+    ai_models_dir, builtin_ai_model_catalog, builtin_ai_model_catalog_with_base,
+    compute_file_sha256, delete_ai_model, download_ai_model, download_ai_model_with_base,
+    ensure_kokoro_runtime, ensure_piper_runtime, fetch_ai_model_catalog,
+    fetch_ai_model_catalog_with_base, find_kokoro_binary, find_piper_binary, kokoro_model_dir,
+    kokoro_runtime_dir, list_ai_models, list_ai_models_with_base, list_all_tts_voices,
+    list_system_tts_voices, pdf_to_audiobook, piper_runtime_dir, resolve_models_base_url,
+    synthesize_tts, verify_file_sha256, AiModelCategory, AiModelFileSpec, AiModelSpec,
+    AiModelStatus, ModelDownloadProgress, TtsAudioFormat, TtsEngineKind, TtsOptions, TtsResult,
+    TtsVoiceInfo, WANDEL_MODELS_BASE_URL,
 };
 pub use video_editor::{
     capture_freeze_frame_cached, combine_audio_tracks_cached, detach_clip_audio_cached,

@@ -7678,3 +7678,84 @@ fn v78_video_editor_stability_validation_and_fallback() {
     assert!(res.output_bytes > 1000);
     assert!(out_mp4.exists());
 }
+
+#[test]
+fn v79_tts_catalog_sha256_and_system_synthesis() {
+    use wandel_core::{
+        builtin_ai_model_catalog, compute_file_sha256, list_ai_models, list_all_tts_voices,
+        synthesize_tts, verify_file_sha256, AiModelCategory, MediaBrandingSettings, TtsAudioFormat,
+        TtsEngineKind, TtsOptions, WANDEL_MODELS_BASE_URL,
+    };
+
+    // 1. Verify unified TTS (Kokoro-82M + Piper) + LLM catalog points to wandel.meghrazchi.com with fallback mirrors
+    let catalog = builtin_ai_model_catalog();
+    assert!(catalog
+        .iter()
+        .any(|m| m.category == AiModelCategory::Tts && m.mode == "kokoro"));
+    assert!(catalog
+        .iter()
+        .any(|m| m.category == AiModelCategory::Tts && m.mode == "piper"));
+    assert!(catalog.iter().any(|m| m.category == AiModelCategory::Llm));
+    for spec in &catalog {
+        assert!(!spec.files.is_empty());
+        for f in &spec.files {
+            assert!(
+                f.primary_url.starts_with(WANDEL_MODELS_BASE_URL),
+                "Expected primary URL on {}, got {}",
+                WANDEL_MODELS_BASE_URL,
+                f.primary_url
+            );
+            assert!(f.fallback_url.is_some());
+        }
+    }
+
+    let tts_models = list_ai_models(Some(AiModelCategory::Tts), false);
+    let llm_models = list_ai_models(Some(AiModelCategory::Llm), false);
+    assert!(!tts_models.is_empty());
+    assert!(!llm_models.is_empty());
+    assert!(!list_all_tts_voices().is_empty());
+
+    // Custom mirror base URL override works cleanly across all TTS & LLM models
+    let custom_catalog =
+        wandel_core::builtin_ai_model_catalog_with_base(Some("https://cdn.example.org/models/"));
+    assert!(custom_catalog.iter().all(|s| s
+        .files
+        .iter()
+        .all(|f| f.primary_url.starts_with("https://cdn.example.org/models/"))));
+
+    // 2. Verify SHA-256 helper on a known payload
+    let dir = tempdir().unwrap();
+    let sample = dir.path().join("checksum.bin");
+    std::fs::write(&sample, b"wandel-tts-v79").unwrap();
+    let digest = compute_file_sha256(&sample).unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(verify_file_sha256(&sample, &digest).unwrap());
+    assert!(!verify_file_sha256(&sample, "0000").unwrap());
+
+    // 3. End-to-end offline System TTS synthesis + calibrated .srt on macOS/Windows/Linux (when FFmpeg + OS voice available)
+    let Some(ffmpeg) = find_bin("ffmpeg") else {
+        return;
+    };
+    let ffprobe = find_bin("ffprobe");
+    let out_wav = dir.path().join("voiceover.wav");
+    let opts = TtsOptions {
+        text: "Hello from Wandel offline voiceover studio.".into(),
+        engine: TtsEngineKind::System,
+        voice_id: None,
+        speed: 1.1,
+        pitch_semitones: 0.0,
+        format: TtsAudioFormat::Wav,
+        normalize_lufs: false,
+        generate_srt: true,
+        branding: MediaBrandingSettings::default(),
+    };
+    if let Ok(res) = synthesize_tts(&opts, &out_wav, &ffmpeg, ffprobe.as_deref()) {
+        assert!(out_wav.exists());
+        assert!(res.output_bytes > 500);
+        assert!(res.duration_secs > 0.1);
+        let srt = res.srt_path.expect("Expected calibrated .srt path");
+        assert!(Path::new(&srt).exists());
+        let srt_body = std::fs::read_to_string(&srt).unwrap();
+        assert!(srt_body.contains("Wandel"));
+    }
+}

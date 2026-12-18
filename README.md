@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v7.8.0](#whats-new-in-wandel-v780)
+- [What's New in Wandel v7.9.0](#whats-new-in-wandel-v790)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,13 +57,13 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v7.8.0
+## What's New in Wandel v7.9.0
 
-- **Video Editor Stability & Automatic GPU-to-CPU Fallback (`video_editor.rs`):** Added pre-flight timeline validation (`validate_timeline_project`) catching missing files or invalid trims before FFmpeg spawns, a stream-signature guard (`probe_stream_signature`) so mixed-resolution/codec clips never break fast-copy concat, and automatic GPU -> CPU fallback when hardware encoders fail.
-- **Movable Workspace & Timeline Dividers + Cursor-Centered `Cmd/Ctrl + Scroll` Zoom:** Drag vertical dividers between Inspector, Media Grid, and Preview, or drag the horizontal divider above the timeline to resize timeline height (persisted automatically in `localStorage`), and zoom smoothly from `12` to `220 px/s` around the cursor with `Cmd/Ctrl + Scroll Wheel`.
-- **Dedicated Video Preview Control Menu, Native File Drag-and-Drop & Auto-Save Draft Recovery:** Added Preview Speed (`0.5x`/`1x`/`1.5x`/`2x`), Loop mode, Jump Start/Prev Cut/Next Cut/End, `Fit`/`Fill` scaling, Rule of Thirds Grid, 9:16 Safe Zone, Track V2/T1 toggles, Master Preview Mute, native Finder/Explorer file drop into the Media Grid with glowing timeline drop indicators and live audio drag badges, plus automatic draft recovery (`Restore Draft`) and full unmount audio cleanup.
+- **Offline Text-to-Speech (TTS) & Voiceover Studio (`TtsStudioModal.tsx`, `tts_engine.rs`):** Synthesize natural speech 100% locally with **0 MB Instant Native OS Voices** (macOS `say`, Windows SAPI, Linux `espeak-ng`), **Kokoro-82M Studio HD (all 54 voices)**, or **Piper Multilingual Neural ONNX Voices**, featuring a searchable/filterable **Visual Voice Browser** with 1-click per-voice audition, Speaking Speed, Pitch Shift, EBU R128 Loudness Normalization (`-16 LUFS`), MP3/WAV/M4A/FLAC/OGG export, Wandel metadata branding, **PDF -> Audiobook**, calibrated `.srt` subtitles, and a permanently visible pinned Export bar.
+- **Unified On-Demand AI Model Manager (TTS Voices & Local GGUF LLMs) with Live Progress & Configurable Source URL:** Download neural TTS voices (`wandel.meghrazchi.com/tts/...`) and quantized local GGUF LLMs (`wandel.meghrazchi.com/llm/...`) on demand with automatic Hugging Face/GitHub fallback, editable **Download Source URL** (UI / `WANDEL_MODELS_BASE_URL` / `--base-url`), **HTTP Range Pause/Resume**, real-time **percentage, MB/total, MB/s speed, ETA, stage, and SHA-256 verification** progress telemetry, and 1-click Delete. Once downloaded, everything runs 100% locally offline.
+- **Direct Video Editor Voiceover + CLI & 12th MCP Tool (`wandel_tts`):** Click **`+ Voiceover (TTS)`** inside the Video Editor Studio to drop generated speech directly onto Audio Line `A2` at the playhead (with optional synced captions on Track `T1`), or automate via `wandel tts`, `wandel ai-models`, `wandel pdf-audiobook`, and `wandel_tts` MCP.
 
-> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.8.0`, `v7.7.0`, `v7.6.0`, `v7.5.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
+> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.9.0`, `v7.8.0`, `v7.7.0`, `v7.6.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
 
 ---
 

@@ -179,6 +179,7 @@ fn execute_single_tool(
         "wandel_image_meta" => tool_image_meta(ctx, args),
         "wandel_video_meta" => tool_video_meta(ctx, args),
         "wandel_video_editor" => tool_video_editor(ctx, args, cancel),
+        "wandel_tts" => tool_tts(ctx, args, cancel),
         other => ToolCallOutcome::err(format!("Unknown Wandel MCP tool: '{}'", other)),
     }
 }
@@ -3716,6 +3717,136 @@ fn tool_video_editor(ctx: &McpContext, args: &Value, cancel: Arc<AtomicBool>) ->
             }
         }
         other => ToolCallOutcome::err(format!("Unknown video editor action '{}'", other)),
+    }
+}
+
+fn tool_tts(ctx: &McpContext, args: &Value, cancel: Arc<AtomicBool>) -> ToolCallOutcome {
+    let Some(action) = str_arg(args, "action") else {
+        return ToolCallOutcome::err("'action' is required for wandel_tts");
+    };
+    match action {
+        "list_voices" => ToolCallOutcome::ok(json!({
+            "voices": wandel_core::list_all_tts_voices()
+        })),
+        "list_models" => {
+            let cat = str_arg(args, "category").and_then(|c| match c {
+                "tts" => Some(wandel_core::AiModelCategory::Tts),
+                "llm" => Some(wandel_core::AiModelCategory::Llm),
+                _ => None,
+            });
+            let refresh = args
+                .get("refreshRemote")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let base_url = str_arg(args, "baseUrl");
+            ToolCallOutcome::ok(json!({
+                "models": wandel_core::list_ai_models_with_base(cat, refresh, base_url)
+            }))
+        }
+        "download_model" => {
+            let Some(model_id) = str_arg(args, "modelId") else {
+                return ToolCallOutcome::err("'modelId' is required for download_model");
+            };
+            let base_url = str_arg(args, "baseUrl");
+            match wandel_core::download_ai_model_with_base(model_id, base_url, &cancel, |_| {}) {
+                Ok(status) => ToolCallOutcome::ok(json!(status)),
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        "delete_model" => {
+            let Some(model_id) = str_arg(args, "modelId") else {
+                return ToolCallOutcome::err("'modelId' is required for delete_model");
+            };
+            match wandel_core::delete_ai_model(model_id) {
+                Ok(freed) => {
+                    ToolCallOutcome::ok(json!({ "deleted": model_id, "freedBytes": freed }))
+                }
+                Err(e) => ToolCallOutcome::err(e.to_string()),
+            }
+        }
+        "synthesize" | "pdf_to_audiobook" => {
+            let Some(ffmpeg) = ctx.ffmpeg_path.as_deref() else {
+                return ToolCallOutcome::err("FFmpeg is required for TTS audio mastering.");
+            };
+            let Some(out_str) = str_arg(args, "output") else {
+                return ToolCallOutcome::err("'output' path is required");
+            };
+            let out_path = Path::new(out_str);
+            if let Err(e) = ctx.validate_path(out_path) {
+                return ToolCallOutcome::err(e);
+            }
+            let eng = match str_arg(args, "engine").unwrap_or("auto") {
+                "system" => wandel_core::TtsEngineKind::System,
+                "piper" => wandel_core::TtsEngineKind::Piper,
+                "kokoro" => wandel_core::TtsEngineKind::Kokoro,
+                _ => wandel_core::TtsEngineKind::Auto,
+            };
+            let fmt = match out_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("mp3")
+                .to_lowercase()
+                .as_str()
+            {
+                "wav" => wandel_core::TtsAudioFormat::Wav,
+                "m4a" => wandel_core::TtsAudioFormat::M4a,
+                "flac" => wandel_core::TtsAudioFormat::Flac,
+                "ogg" => wandel_core::TtsAudioFormat::Ogg,
+                _ => wandel_core::TtsAudioFormat::Mp3,
+            };
+            let opts = wandel_core::TtsOptions {
+                text: str_arg(args, "text").unwrap_or("").to_string(),
+                engine: eng,
+                voice_id: str_arg(args, "voiceId").map(String::from),
+                speed: args.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0),
+                pitch_semitones: args
+                    .get("pitchSemitones")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0),
+                format: fmt,
+                normalize_lufs: args
+                    .get("normalizeLufs")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                generate_srt: args
+                    .get("generateSrt")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                branding: wandel_core::MediaBrandingSettings::default(),
+            };
+            if action == "pdf_to_audiobook" {
+                let Some(inp_str) = str_arg(args, "input") else {
+                    return ToolCallOutcome::err(
+                        "'input' PDF path is required for pdf_to_audiobook",
+                    );
+                };
+                let inp_path = Path::new(inp_str);
+                if let Err(e) = ctx.validate_path(inp_path) {
+                    return ToolCallOutcome::err(e);
+                }
+                match wandel_core::pdf_to_audiobook(
+                    inp_path,
+                    opts,
+                    out_path,
+                    ffmpeg,
+                    ctx.ffprobe_path.as_deref(),
+                ) {
+                    Ok(res) => ToolCallOutcome::ok(json!(res)),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                }
+            } else {
+                match wandel_core::synthesize_tts(
+                    &opts,
+                    out_path,
+                    ffmpeg,
+                    ctx.ffprobe_path.as_deref(),
+                ) {
+                    Ok(res) => ToolCallOutcome::ok(json!(res)),
+                    Err(e) => ToolCallOutcome::err(e.to_string()),
+                }
+            }
+        }
+        other => ToolCallOutcome::err(format!("Unknown wandel_tts action '{}'", other)),
     }
 }
 

@@ -30,6 +30,11 @@ lopdf = "0.36"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rqrr = "0.9"
 lofty = "0.22"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+sha2 = "0.10"
+dirs = "7"
+flate2 = "1"
+tar = "0.4"
 
 [dev-dependencies]
 tempfile = "3"

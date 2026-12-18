@@ -809,7 +809,7 @@ pub fn tool_definitions() -> Value {
                             "properties": {
                                 "tool": {
                                     "type": "string",
-                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags", "wandel_image_meta", "wandel_video_meta", "wandel_video_editor"]
+                                    "enum": ["wandel_convert", "wandel_pdf_ops", "wandel_image_tools", "wandel_media_tools", "wandel_audio_tags", "wandel_image_meta", "wandel_video_meta", "wandel_video_editor", "wandel_tts"]
                                 },
                                 "arguments": { "type": "object" }
                             },
@@ -998,6 +998,41 @@ pub fn tool_definitions() -> Value {
             },
             "annotations": {
                 "title": "Multi-Track Video Editor & Transition Studio",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            }
+        },
+        {
+            "name": "wandel_tts",
+            "description": "Offline Text-to-Speech (TTS) & Unified On-Demand AI Model Manager (Native OS voices, on-demand Neural Piper voices & Local GGUF LLMs hosted on wandel.meghrazchi.com, PDF-to-Audiobook, and synced .srt subtitle generation).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["list_voices", "list_models", "download_model", "delete_model", "synthesize", "pdf_to_audiobook"]
+                    },
+                    "category": { "type": "string", "enum": ["tts", "llm"], "description": "Optional model category filter for list_models." },
+                    "refreshRemote": { "type": "boolean", "description": "Refresh catalog from model source manifest.json." },
+                    "baseUrl": { "type": "string", "description": "Optional custom model mirror base URL (default: https://wandel.meghrazchi.com)." },
+                    "modelId": { "type": "string", "description": "AI model ID for download_model or delete_model." },
+                    "text": { "type": "string", "description": "Text to synthesize for action='synthesize'." },
+                    "input": { "type": "string", "description": "Source PDF path for action='pdf_to_audiobook'." },
+                    "output": { "type": "string", "description": "Output audio path (.mp3, .wav, .m4a, .flac, .ogg)." },
+                    "engine": { "type": "string", "enum": ["auto", "system", "piper", "kokoro"] },
+                    "voiceId": { "type": "string" },
+                    "speed": { "type": "number", "description": "Speaking speed multiplier (0.5..2.0)." },
+                    "pitchSemitones": { "type": "number", "description": "Pitch shift in semitones (-12..12)." },
+                    "normalizeLufs": { "type": "boolean" },
+                    "generateSrt": { "type": "boolean" }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            },
+            "annotations": {
+                "title": "Offline Text-to-Speech & On-Demand AI Models",
                 "readOnlyHint": false,
                 "destructiveHint": false,
                 "idempotentHint": false,

@@ -11,6 +11,7 @@ import {
   Cpu,
   HelpCircle,
   History,
+  Mic,
   Moon,
   Plug,
   QrCode,
@@ -42,6 +43,9 @@ const VideoMetaEditorModal = lazy(() =>
 );
 const VideoEditorModal = lazy(() =>
   import("./components/VideoEditorModal").then((m) => ({ default: m.VideoEditorModal }))
+);
+const TtsStudioModal = lazy(() =>
+  import("./components/TtsStudioModal").then((m) => ({ default: m.TtsStudioModal }))
 );
 const DataUrlModal = lazy(() =>
   import("./components/DataUrlModal").then((m) => ({ default: m.DataUrlModal }))
@@ -181,6 +185,7 @@ export default function App() {
     initialSelectedPath: string | null;
   } | null>(null);
   const [videoEditorPaths, setVideoEditorPaths] = useState<string[] | null>(null);
+  const [ttsModalState, setTtsModalState] = useState<{ initialPdfPath?: string } | null>(null);
   const [paletteItem, setPaletteItem] = useState<QueueItem | null>(null);
   const [pdfOrganizerItem, setPdfOrganizerItem] = useState<QueueItem | null>(null);
   const [dataUrlItem, setDataUrlItem] = useState<QueueItem | null>(null);
@@ -3258,6 +3263,14 @@ export default function App() {
         },
       },
       {
+        id: "tts-studio",
+        label: "Open Offline Voiceover (TTS) & AI Model Manager (TTS + LLMs)",
+        run: () => {
+          const firstPdf = items.find((i) => i.mediaKind === "pdf")?.path;
+          setTtsModalState({ initialPdfPath: firstPdf });
+        },
+      },
+      {
         id: "qr",
         label: "Open QR Code Generator",
         run: () => setShowQrModal(true),
@@ -3316,20 +3329,20 @@ export default function App() {
   return (
     <div className="relative flex h-full flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
       {/* Top Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 bg-white/80 px-5 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/80">
-        <div className="flex items-center gap-2.5">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/80">
+        <div className="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
           <WandelIcon className="h-8 w-8 shrink-0 drop-shadow-sm" />
-          <div>
-            <h1 className="text-sm font-bold tracking-tight">Wandel</h1>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+          <div className="leading-tight">
+            <h1 className="text-sm font-bold tracking-tight whitespace-nowrap">Wandel</h1>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
               {t(locale, "subtitle")}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 overflow-x-auto">
           {hardware && (
-            <div className="hidden lg:flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-100/80 px-3 py-1 text-[11px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            <div className="hidden 2xl:flex items-center gap-2 shrink-0 whitespace-nowrap rounded-full border border-zinc-200 bg-zinc-100/80 px-3 py-1 text-[11px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
               <span className="flex items-center gap-1">
                 <Cpu className="h-3 w-3 text-indigo-500" />
                 {hardware.cpuCores} cores
@@ -3349,25 +3362,25 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowCommandPalette(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-500 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900 cursor-pointer"
+            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-500 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900 cursor-pointer"
             title="Command Palette (⌘K)"
           >
-            <Command className="h-3 w-3" />
+            <Command className="h-3 w-3 shrink-0" />
             <span>K</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowWatchModal(true)}
-            className="relative inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+            className="relative inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
             title="Watch Folders (Auto-Wandel)"
           >
             <Radio
-              className={`h-3.5 w-3.5 ${
+              className={`h-3.5 w-3.5 shrink-0 ${
                 watchFolders.length > 0 ? "text-emerald-500" : "text-zinc-400"
               }`}
             />
-            <span className="hidden md:inline">{t(locale, "watch")}</span>
+            <span className="hidden xl:inline">{t(locale, "watch")}</span>
             {watchFolders.length > 0 && (
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             )}
@@ -3376,21 +3389,21 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowHistory(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
             title="Conversion History & Stats"
           >
-            <History className="h-3.5 w-3.5 text-indigo-500" />
-            <span className="hidden md:inline">{t(locale, "history")}</span>
+            <History className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+            <span className="hidden xl:inline">{t(locale, "history")}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowMcpModal(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
             title="MCP Server Integration (Headless & UI)"
           >
-            <Plug className="h-3.5 w-3.5 text-indigo-500" />
-            <span className="hidden md:inline">MCP</span>
+            <Plug className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+            <span className="hidden xl:inline">MCP</span>
           </button>
 
           <button
@@ -3401,11 +3414,11 @@ export default function App() {
                 .map((i) => i.path);
               setAudioTagModal({ paths: audioPaths, initialSelectedPath: null });
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
             title="Audio Tag Editor Studio (Single & Bulk ID3/FLAC/M4A)"
           >
-            <Tag className="h-3.5 w-3.5 text-violet-500" />
-            <span className="hidden md:inline">Tags</span>
+            <Tag className="h-3.5 w-3.5 shrink-0 text-violet-500" />
+            <span className="hidden xl:inline">Tags</span>
           </button>
 
           <button
@@ -3416,11 +3429,24 @@ export default function App() {
                 .map((i) => i.path);
               setVideoEditorPaths(mediaPaths);
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-600 transition hover:bg-indigo-500/20 dark:border-indigo-500/40 dark:text-indigo-300 cursor-pointer"
+            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-600 transition hover:bg-indigo-500/20 dark:border-indigo-500/40 dark:text-indigo-300 cursor-pointer"
             title="Video Editor Studio (Timeline, Top 10 + 46 Transitions, Crop, Extract Audio)"
           >
             <Clapperboard className="h-3.5 w-3.5 text-indigo-500" />
             <span className="hidden md:inline">Editor</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const firstPdf = items.find((i) => i.mediaKind === "pdf")?.path;
+              setTtsModalState({ initialPdfPath: firstPdf });
+            }}
+            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+            title="Offline Voiceover (TTS), PDF-to-Audiobook & On-Demand AI Models (TTS + LLMs)"
+          >
+            <Mic className="h-3.5 w-3.5 text-emerald-500" />
+            <span className="hidden md:inline">TTS / AI</span>
           </button>
 
           <button
@@ -3431,11 +3457,11 @@ export default function App() {
                 .map((i) => i.path);
               setImageMetaModal({ paths: imgPaths, initialSelectedPath: null });
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
+            className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900 cursor-pointer"
             title="Photo Metadata & AI Provenance Editor (Single & Bulk XMP/EXIF/IPTC)"
           >
-            <Camera className="h-3.5 w-3.5 text-emerald-500" />
-            <span className="hidden md:inline">Photo Meta</span>
+            <Camera className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+            <span className="hidden xl:inline">Photo Meta</span>
           </button>
 
           <button
@@ -4014,6 +4040,14 @@ export default function App() {
         <VideoEditorModal
           initialVideoPaths={videoEditorPaths}
           onClose={() => setVideoEditorPaths(null)}
+          onStatus={(msg) => setBatchSummary(msg)}
+        />
+      )}
+
+      {ttsModalState && (
+        <TtsStudioModal
+          initialPdfPath={ttsModalState.initialPdfPath}
+          onClose={() => setTtsModalState(null)}
           onStatus={(msg) => setBatchSummary(msg)}
         />
       )}

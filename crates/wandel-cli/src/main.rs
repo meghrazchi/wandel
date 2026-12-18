@@ -1981,6 +1981,83 @@ enum Commands {
         output: PathBuf,
     },
 
+    /// Offline Text-to-Speech synthesis (Native OS voices or On-Demand Neural Piper voices)
+    Tts {
+        /// Text to speak (or pass --file)
+        #[arg(long)]
+        text: Option<String>,
+        /// Optional script file (.txt, .md, .srt)
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Output audio path (.mp3, .wav, .m4a, .flac, .ogg)
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Speech engine: auto, system, piper, or kokoro
+        #[arg(long, default_value = "auto")]
+        engine: String,
+        /// Voice ID (e.g. Samantha or en_US-amy-medium)
+        #[arg(long)]
+        voice: Option<String>,
+        /// Speaking speed multiplier (0.5..2.0)
+        #[arg(long, default_value_t = 1.0)]
+        speed: f64,
+        /// Pitch shift in semitones (-12..12)
+        #[arg(long, default_value_t = 0.0)]
+        pitch: f64,
+        /// Apply EBU R128 loudness normalization (-16 LUFS)
+        #[arg(long)]
+        normalize: bool,
+        /// Also generate calibrated .srt subtitle file alongside the audio
+        #[arg(long)]
+        srt: bool,
+    },
+
+    /// List available TTS voices (Native OS voices + Neural Piper voices)
+    TtsVoices {
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Manage on-demand TTS and Local LLM models (hosted on wandel.meghrazchi.com)
+    AiModels {
+        /// Action: list, download, or delete
+        action: String,
+        /// Model ID (required for download/delete)
+        model_id: Option<String>,
+        /// Optional category filter for list: tts or llm
+        #[arg(long)]
+        category: Option<String>,
+        /// Refresh remote catalog from model source base URL
+        #[arg(long)]
+        refresh: bool,
+        /// Optional custom model mirror base URL (default: https://wandel.meghrazchi.com or WANDEL_MODELS_BASE_URL)
+        #[arg(long)]
+        base_url: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Convert a PDF document directly into an offline narrated audiobook (+ optional .srt)
+    PdfAudiobook {
+        /// Source PDF path
+        input: PathBuf,
+        /// Output audio path (.mp3, .m4a, .wav)
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Speech engine: auto, system, piper, or kokoro
+        #[arg(long, default_value = "auto")]
+        engine: String,
+        /// Voice ID
+        #[arg(long)]
+        voice: Option<String>,
+        /// Speaking speed multiplier (0.5..2.0)
+        #[arg(long, default_value_t = 1.0)]
+        speed: f64,
+        /// Also generate .srt subtitles
+        #[arg(long)]
+        srt: bool,
+    },
+
     /// Start the headless Wandel MCP (Model Context Protocol) server over stdio or local HTTP
     Mcp {
         /// Optional sandbox root directory (repeatable; restricts all MCP file access)
@@ -4731,6 +4808,256 @@ fn run() {
                 ),
                 Err(e) => {
                     eprintln!("Timeline render failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::Tts {
+            text,
+            file,
+            output,
+            engine,
+            voice,
+            speed,
+            pitch,
+            normalize,
+            srt,
+        } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            let script = if let Some(t) = text {
+                t
+            } else if let Some(fp) = file {
+                match std::fs::read_to_string(&fp) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("Failed to read script file: {}", e);
+                        std::process::exit(1);
+                    }
+                }
+            } else {
+                eprintln!("Provide either --text \"...\" or --file <path>.");
+                std::process::exit(1);
+            };
+            let eng = match engine.to_lowercase().as_str() {
+                "system" => wandel_core::TtsEngineKind::System,
+                "piper" => wandel_core::TtsEngineKind::Piper,
+                "kokoro" => wandel_core::TtsEngineKind::Kokoro,
+                _ => wandel_core::TtsEngineKind::Auto,
+            };
+            let fmt = match output
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("mp3")
+                .to_lowercase()
+                .as_str()
+            {
+                "wav" => wandel_core::TtsAudioFormat::Wav,
+                "m4a" => wandel_core::TtsAudioFormat::M4a,
+                "flac" => wandel_core::TtsAudioFormat::Flac,
+                "ogg" => wandel_core::TtsAudioFormat::Ogg,
+                _ => wandel_core::TtsAudioFormat::Mp3,
+            };
+            let opts = wandel_core::TtsOptions {
+                text: script,
+                engine: eng,
+                voice_id: voice,
+                speed,
+                pitch_semitones: pitch,
+                format: fmt,
+                normalize_lufs: normalize,
+                generate_srt: srt,
+                branding: wandel_core::MediaBrandingSettings::default(),
+            };
+            match wandel_core::synthesize_tts(&opts, &output, ff, ffprobe.as_deref()) {
+                Ok(res) => println!(
+                    "Synthesized {:.1}s speech (engine={}, voice={}) -> {} ({:.1} KB){}",
+                    res.duration_secs,
+                    res.engine_used,
+                    res.voice_used,
+                    res.output_path,
+                    res.output_bytes as f64 / 1024.0,
+                    res.srt_path
+                        .as_deref()
+                        .map(|p| format!(" + SRT {}", p))
+                        .unwrap_or_default()
+                ),
+                Err(e) => {
+                    eprintln!("TTS synthesis failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::TtsVoices { json } => {
+            let voices = wandel_core::list_all_tts_voices();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&voices).unwrap_or_default());
+            } else {
+                for v in voices {
+                    println!(
+                        "{:<24} {:<10} [{:?}] {} ({})",
+                        v.id,
+                        v.language,
+                        v.engine,
+                        if v.installed { "ready" } else { "download" },
+                        v.quality
+                    );
+                }
+            }
+        }
+        Commands::AiModels {
+            action,
+            model_id,
+            category,
+            refresh,
+            base_url,
+            json,
+        } => {
+            let cat = category.as_deref().and_then(|c| match c.to_lowercase().as_str() {
+                "tts" => Some(wandel_core::AiModelCategory::Tts),
+                "llm" => Some(wandel_core::AiModelCategory::Llm),
+                _ => None,
+            });
+            match action.to_lowercase().as_str() {
+                "list" => {
+                    let models =
+                        wandel_core::list_ai_models_with_base(cat, refresh, base_url.as_deref());
+                    if json {
+                        println!("{}", serde_json::to_string_pretty(&models).unwrap_or_default());
+                    } else {
+                        for m in models {
+                            let state = if m.installed {
+                                "installed".to_string()
+                            } else if m.partial_bytes > 0 {
+                                format!("partial ({:.1} MB)", m.partial_bytes as f64 / 1_048_576.0)
+                            } else {
+                                "available".to_string()
+                            };
+                            println!(
+                                "{:<30} [{:?}] {:>7.1} MB  {:<18} {}",
+                                m.spec.id,
+                                m.spec.category,
+                                m.spec.total_size_bytes as f64 / 1_048_576.0,
+                                state,
+                                m.spec.name
+                            );
+                        }
+                    }
+                }
+                "download" => {
+                    let Some(id) = model_id else {
+                        eprintln!("Specify a model_id to download.");
+                        std::process::exit(1);
+                    };
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    match wandel_core::download_ai_model_with_base(
+                        &id,
+                        base_url.as_deref(),
+                        &cancel,
+                        |p| {
+                        let mb_done = p.downloaded_bytes as f64 / 1_048_576.0;
+                        let mb_tot = p.total_bytes as f64 / 1_048_576.0;
+                        let mb_s = p.speed_bytes_per_sec / 1_048_576.0;
+                        let eta_s = p
+                            .eta_secs
+                            .map(|s| format!(" ETA {:.0}s", s))
+                            .unwrap_or_default();
+                        eprint!(
+                            "\r[{}] {:5.1}% ({:.1}/{:.1} MB @ {:.1} MB/s{}) [{}]   ",
+                            p.stage, p.percent, mb_done, mb_tot, mb_s, eta_s, p.active_mirror
+                        );
+                    }) {
+                        Ok(st) => {
+                            eprintln!();
+                            println!(
+                                "Downloaded {} -> {}",
+                                st.spec.name,
+                                st.local_path.unwrap_or_default()
+                            );
+                        }
+                        Err(e) => {
+                            eprintln!("\nDownload failed: {}", e);
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                "delete" => {
+                    let Some(id) = model_id else {
+                        eprintln!("Specify a model_id to delete.");
+                        std::process::exit(1);
+                    };
+                    match wandel_core::delete_ai_model(&id) {
+                        Ok(freed) => println!(
+                            "Deleted {} (freed {:.1} MB)",
+                            id,
+                            freed as f64 / 1_048_576.0
+                        ),
+                        Err(e) => {
+                            eprintln!("Delete failed: {}", e);
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                other => {
+                    eprintln!("Unknown ai-models action '{}'. Use list, download, or delete.", other);
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::PdfAudiobook {
+            input,
+            output,
+            engine,
+            voice,
+            speed,
+            srt,
+        } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            let eng = match engine.to_lowercase().as_str() {
+                "system" => wandel_core::TtsEngineKind::System,
+                "piper" => wandel_core::TtsEngineKind::Piper,
+                "kokoro" => wandel_core::TtsEngineKind::Kokoro,
+                _ => wandel_core::TtsEngineKind::Auto,
+            };
+            let fmt = match output
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("mp3")
+                .to_lowercase()
+                .as_str()
+            {
+                "wav" => wandel_core::TtsAudioFormat::Wav,
+                "m4a" => wandel_core::TtsAudioFormat::M4a,
+                "flac" => wandel_core::TtsAudioFormat::Flac,
+                "ogg" => wandel_core::TtsAudioFormat::Ogg,
+                _ => wandel_core::TtsAudioFormat::Mp3,
+            };
+            let opts = wandel_core::TtsOptions {
+                text: String::new(),
+                engine: eng,
+                voice_id: voice,
+                speed,
+                pitch_semitones: 0.0,
+                format: fmt,
+                normalize_lufs: true,
+                generate_srt: srt,
+                branding: wandel_core::MediaBrandingSettings::default(),
+            };
+            match wandel_core::pdf_to_audiobook(&input, opts, &output, ff, ffprobe.as_deref()) {
+                Ok(res) => println!(
+                    "Created audiobook ({:.1}s, voice={}) -> {} ({:.1} KB)",
+                    res.duration_secs,
+                    res.voice_used,
+                    res.output_path,
+                    res.output_bytes as f64 / 1024.0
+                ),
+                Err(e) => {
+                    eprintln!("PDF audiobook failed: {}", e);
                     std::process::exit(1);
                 }
             }

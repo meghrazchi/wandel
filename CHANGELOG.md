@@ -4,6 +4,23 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.9.0] - 2026-12-18
+
+### Offline Text-to-Speech (TTS) Studio, Unified On-Demand AI Model Downloader (TTS + LLMs) & Video Editor Voiceover
+- **Offline Text-to-Speech Engine (`crates/wandel-core/src/tts_engine.rs`):**
+  - **Tier 1 (0 MB Instant):** Built-in Native OS voices on macOS (`say`), Windows (`System.Speech`), and Linux (`espeak-ng`).
+  - **Tier 2 (On-Demand Neural Voices):** **Kokoro-82M Studio HD** (1 pack unlocking all **54 official multi-language speakers** via `sherpa-onnx` on-demand runtime at `wandel.meghrazchi.com/tts/kokoro/...`) + curated multilingual **Piper ONNX** voices (`en-US`, `en-GB`, `de-DE`, `fa-IR`, `fr-FR`, `es-ES` at `wandel.meghrazchi.com/tts/piper/...`), both with automatic Hugging Face/GitHub fallback.
+  - FFmpeg mastering chain supporting Speaking Speed (`0.5x..2.0x`), Pitch Shift (`-6..+6` semitones), EBU R128 Loudness Normalization (`-16 LUFS`), MP3/WAV/M4A/FLAC/OGG output, Wandel metadata branding, calibrated `.srt` subtitle generation, and **PDF -> Audiobook** (`pdf_to_audiobook`).
+- **Unified On-Demand AI Model Manager (TTS Voices & Local GGUF LLMs) with Real-Time Progress & Configurable Source URL:**
+  - Supports downloading both Neural TTS Voices (`tts/...`) and quantized Local LLMs (`llm/gguf/...`: Qwen 2.5 3B, Gemma 3 4B, Phi-4 Mini 3.8B), plus live catalog refresh from `manifest.json` and configurable **Download Source URL** (in-app UI, `WANDEL_MODELS_BASE_URL` env var, CLI `--base-url`, MCP `baseUrl`).
+  - Streams rich real-time download telemetry (`percent%`, `downloaded / total`, rolling `MB/s` speed, `ETA`, stage: `Connecting` / `Downloading` / `Verifying SHA-256` / `Extracting` / `Complete`, active mirror) with **HTTP Range Pause/Resume**, instant Cancel, SHA-256 verification, and 1-click Delete.
+- **Desktop Studio, Video Editor, CLI & 12th MCP Tool:**
+  - Added lazy-loaded `TtsStudioModal.tsx` accessible from the top header (**TTS / AI** button) and Command Palette (`⌘K`), featuring a searchable/filterable **Visual Voice Browser** with 1-click per-voice preview, a permanently pinned Export/Preview action bar, and responsive non-wrapping header controls.
+  - Added **`+ Voiceover (TTS)`** directly inside `VideoEditorModal.tsx`, inserting synthesized narration onto Audio Line `A2` at the playhead with 80-bin waveform peaks and optional synced captions on Track `T1`.
+  - Added `wandel tts`, `wandel tts-voices`, `wandel ai-models`, and `wandel pdf-audiobook` CLI subcommands, plus the 12th MCP tool `wandel_tts`.
+
+---
+
 ## [v7.8.0] - 2026-12-15
 
 ### Video Editor Stability Hardening, Movable Dividers, Cursor-Centered Zoom & Video Preview Control Menu

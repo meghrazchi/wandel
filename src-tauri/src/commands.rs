@@ -2453,3 +2453,148 @@ pub async fn combine_audio_tracks_inline(
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn tts_list_voices() -> Result<Vec<wandel_core::TtsVoiceInfo>, String> {
+    tauri::async_runtime::spawn_blocking(wandel_core::list_all_tts_voices)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_list_models(
+    category: Option<wandel_core::AiModelCategory>,
+    refresh_remote: Option<bool>,
+    base_url: Option<String>,
+) -> Result<Vec<wandel_core::AiModelStatus>, String> {
+    let refresh = refresh_remote.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::list_ai_models_with_base(category, refresh, base_url.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ai_download_model(
+    model_id: String,
+    base_url: Option<String>,
+    on_progress: Channel<wandel_core::ModelDownloadProgress>,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::AiModelStatus, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut guard) = state.active_model_cancel.lock() {
+        *guard = Some(cancel.clone());
+    }
+    let cancel_clone = cancel.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::download_ai_model_with_base(
+            &model_id,
+            base_url.as_deref(),
+            &cancel_clone,
+            |ev| {
+                let _ = on_progress.send(ev);
+            },
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string());
+    if let Ok(mut guard) = state.active_model_cancel.lock() {
+        *guard = None;
+    }
+    res
+}
+
+#[tauri::command]
+pub fn ai_cancel_download(state: State<'_, AppState>) {
+    if let Ok(guard) = state.active_model_cancel.lock() {
+        if let Some(flag) = guard.as_ref() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ai_delete_model(model_id: String) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || wandel_core::delete_ai_model(&model_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn tts_synthesize(
+    options: wandel_core::TtsOptions,
+    output_path: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::TtsResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not available".to_string())?;
+    let ffprobe = state.ffprobe_path.clone();
+    let out = match output_path.filter(|p| !p.trim().is_empty()) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            std::env::temp_dir().join(format!("wandel_tts_{}.{}", ts, options.format.ext()))
+        }
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::synthesize_tts(&options, &out, &ffmpeg, ffprobe.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn tts_pdf_to_audiobook(
+    pdf_path: String,
+    options: wandel_core::TtsOptions,
+    output_path: String,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::TtsResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not available".to_string())?;
+    let ffprobe = state.ffprobe_path.clone();
+    let inp = PathBuf::from(pdf_path);
+    let out = PathBuf::from(output_path);
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::pdf_to_audiobook(&inp, options, &out, &ffmpeg, ffprobe.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn tts_read_script_file(path: String) -> Result<String, String> {
+    let inp = PathBuf::from(path);
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let ext = inp
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if ext == "pdf" {
+            let pages = wandel_core::extract_pdf_text(&inp).map_err(|e| e.to_string())?;
+            Ok(pages
+                .into_iter()
+                .map(|(_, t)| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n"))
+        } else {
+            std::fs::read_to_string(&inp).map_err(|e| e.to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

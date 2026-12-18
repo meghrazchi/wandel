@@ -80,7 +80,7 @@ fn mcp_handshake_and_parallel_tool_calls() {
 
     // Handshake & discovery
     assert_eq!(by_id(1)["result"]["serverInfo"]["name"], "wandel-mcp");
-    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 11);
+    assert_eq!(by_id(2)["result"]["tools"].as_array().unwrap().len(), 12);
     assert!(by_id(3)["result"]["contents"][0]["text"]
         .as_str()
         .unwrap()
@@ -1420,7 +1420,7 @@ fn v69_mcp_image_meta_schema() {
     let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
     let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
     let tools = resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 11);
+    assert_eq!(tools.len(), 12);
 
     let img_meta = tools
         .iter()
@@ -1479,7 +1479,7 @@ fn v70_mcp_schema_and_video_meta_tool() {
     let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
     let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
     let tools = resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 11);
+    assert_eq!(tools.len(), 12);
 
     let vid_meta = tools
         .iter()
@@ -1579,7 +1579,7 @@ fn v72_mcp_video_editor_schema() {
     let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
     let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
     let tools = resp["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 11);
+    assert_eq!(tools.len(), 12);
 
     let editor = tools
         .iter()
@@ -1595,4 +1595,50 @@ fn v72_mcp_video_editor_schema() {
         );
     }
     assert!(props.contains_key("project"));
+}
+
+#[test]
+fn v79_mcp_tts_schema() {
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list"
+    });
+    let server = McpServer::new(None, None);
+    let out_buf = Arc::new(Mutex::new(Vec::new()));
+    server
+        .run_io(
+            Cursor::new(serde_json::to_string(&req).unwrap().into_bytes()),
+            SharedBuf(Arc::clone(&out_buf)),
+        )
+        .unwrap();
+    let raw_out = String::from_utf8(out_buf.lock().unwrap().clone()).unwrap();
+    let resp: Value = serde_json::from_str(raw_out.trim()).unwrap();
+    let tools = resp["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 12);
+
+    let tts = tools
+        .iter()
+        .find(|t| t["name"] == "wandel_tts")
+        .expect("Missing wandel_tts tool");
+    let props = tts["inputSchema"]["properties"].as_object().unwrap();
+    let actions = props["action"]["enum"].as_array().unwrap();
+    for expected in [
+        "list_voices",
+        "list_models",
+        "download_model",
+        "delete_model",
+        "synthesize",
+        "pdf_to_audiobook",
+    ] {
+        assert!(
+            actions.iter().any(|a| a.as_str() == Some(expected)),
+            "Missing wandel_tts action '{}'",
+            expected
+        );
+    }
+    assert!(props.contains_key("modelId"));
+    assert!(props.contains_key("generateSrt"));
+    let engines = props["engine"]["enum"].as_array().unwrap();
+    assert!(engines.iter().any(|e| e.as_str() == Some("kokoro")));
 }
