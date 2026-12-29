@@ -324,6 +324,9 @@ pub fn run() {
             commands::tts_synthesize,
             commands::tts_pdf_to_audiobook,
             commands::tts_read_script_file,
+            commands::transcribe_media,
+            commands::cancel_transcription,
+            commands::save_transcript_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wandel");

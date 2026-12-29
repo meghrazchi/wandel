@@ -191,7 +191,7 @@ export default function App() {
   const [dataUrlItem, setDataUrlItem] = useState<QueueItem | null>(null);
   const [watchFolders, setWatchFolders] = useState<WatchFolderInfo[]>([]);
   const [previewItem, setPreviewItem] = useState<QueueItem | null>(null);
-  const [subtitleEditorOpen, setSubtitleEditorOpen] = useState(false);
+  const [subtitleEditorOpen, setSubtitleEditorOpen] = useState<"edit" | "transcript" | null>(null);
   const [previewInitialCrop, setPreviewInitialCrop] = useState(false);
   const [hardware, setHardware] = useState<HardwareCapabilities | null>(null);
   const [locale, setLocale] = useState<Locale>(() => {
@@ -3263,6 +3263,11 @@ export default function App() {
         },
       },
       {
+        id: "auto-transcript",
+        label: "Auto Transcript: Video or Audio to Subtitles & Text",
+        run: () => setSubtitleEditorOpen("transcript"),
+      },
+      {
         id: "tts-studio",
         label: "Open Offline Voiceover (TTS) & AI Model Manager (TTS + LLMs)",
         run: () => {
@@ -3754,7 +3759,8 @@ export default function App() {
             onPickVideoLut={handlePickVideoLut}
             onPickVideoWatermark={handlePickVideoWatermark}
             onPickSubtitle={handlePickSubtitle}
-            onEditSubtitles={() => setSubtitleEditorOpen(true)}
+            onEditSubtitles={() => setSubtitleEditorOpen("edit")}
+            onAutoTranscript={() => setSubtitleEditorOpen("transcript")}
             onPickReplaceAudio={handlePickReplaceAudio}
             onOpenVisualCrop={(kind) => {
               const target = items.find((i) => i.mediaKind === kind);
@@ -3865,7 +3871,9 @@ export default function App() {
 
       {subtitleEditorOpen && (
         <SubtitleEditorModal
-          subtitlePath={settings.video.subtitlePath}
+          subtitlePath={subtitleEditorOpen === "edit" ? settings.video.subtitlePath : null}
+          mediaPath={items.find((i) => i.mediaKind === "video" || i.mediaKind === "audio")?.path}
+          startWithTranscript={subtitleEditorOpen === "transcript"}
           offsetSecs={settings.video.subtitleOffsetSecs ?? 0}
           onSaved={(savedPath, cueCount) => {
             setSettings((prev) => ({
@@ -3878,7 +3886,7 @@ export default function App() {
             }));
             setBatchSummary(`Saved ${cueCount} subtitle cue(s) to ${savedPath.split(/[\\/]/).pop()}`);
           }}
-          onClose={() => setSubtitleEditorOpen(false)}
+          onClose={() => setSubtitleEditorOpen(null)}
         />
       )}
       {previewItem && previewItem.mediaKind === "video" && (

@@ -2012,19 +2012,49 @@ enum Commands {
         srt: bool,
     },
 
+    /// Auto transcript: turn speech in a video or audio file into subtitles or text, offline
+    Transcribe {
+        /// Source video or audio file
+        input: PathBuf,
+        /// Output path (.srt, .vtt or .txt)
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+        /// Whisper model: whisper-tiny, whisper-base or whisper-small (default: best installed)
+        #[arg(long)]
+        model: Option<String>,
+        /// Spoken language code such as en or de (default: auto-detect)
+        #[arg(long)]
+        language: Option<String>,
+        /// Translate the speech to English
+        #[arg(long)]
+        translate: bool,
+        /// Start of the range to transcribe in seconds
+        #[arg(long, default_value_t = 0.0)]
+        start: f64,
+        /// End of the range to transcribe in seconds
+        #[arg(long)]
+        end: Option<f64>,
+        /// Longest cue in characters
+        #[arg(long, default_value_t = 84)]
+        max_chars: usize,
+        /// Prefix each .txt line with its timestamp
+        #[arg(long)]
+        timestamps: bool,
+    },
+
     /// List available TTS voices (Native OS voices + Neural Piper voices)
     TtsVoices {
         #[arg(long)]
         json: bool,
     },
 
-    /// Manage on-demand TTS and Local LLM models (hosted on wandel.meghrazchi.com)
+    /// Manage on-demand TTS, speech-to-text and Local LLM models (hosted on wandel.meghrazchi.com)
     AiModels {
         /// Action: list, download, or delete
         action: String,
         /// Model ID (required for download/delete)
         model_id: Option<String>,
-        /// Optional category filter for list: tts or llm
+        /// Optional category filter for list: tts, stt or llm
         #[arg(long)]
         category: Option<String>,
         /// Refresh remote catalog from model source base URL
@@ -4907,6 +4937,57 @@ fn run() {
                 }
             }
         }
+        Commands::Transcribe {
+            input,
+            output,
+            model,
+            language,
+            translate,
+            start,
+            end,
+            max_chars,
+            timestamps,
+        } => {
+            let Some(ref ff) = ffmpeg else {
+                eprintln!("FFmpeg not found on PATH.");
+                std::process::exit(1);
+            };
+            let opts = wandel_core::TranscribeOptions {
+                model_id: model,
+                language,
+                translate_to_english: translate,
+                start_secs: start,
+                end_secs: end,
+                max_chars,
+            };
+            let cancel = AtomicBool::new(false);
+            let result = wandel_core::transcribe_media(&input, &opts, ff, &cancel, |p| {
+                eprint!("\r[{}] {:5.1}%   ", p.stage, p.percent);
+            });
+            eprintln!();
+            let saved = result.and_then(|res| {
+                if res.cues.is_empty() {
+                    return Err(wandel_core::WandelError::InvalidSettings(
+                        "No speech was found in this file.".into(),
+                    ));
+                }
+                wandel_core::save_transcript_file(&res.cues, &output, timestamps)?;
+                Ok(res)
+            });
+            match saved {
+                Ok(res) => println!(
+                    "Transcribed {:.1}s into {} cue(s) with {} -> {}",
+                    res.duration_secs,
+                    res.cues.len(),
+                    res.model_used,
+                    output.display()
+                ),
+                Err(e) => {
+                    eprintln!("Transcription failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::AiModels {
             action,
             model_id,
@@ -4918,6 +4999,7 @@ fn run() {
             let cat = category.as_deref().and_then(|c| match c.to_lowercase().as_str() {
                 "tts" => Some(wandel_core::AiModelCategory::Tts),
                 "llm" => Some(wandel_core::AiModelCategory::Llm),
+                "stt" => Some(wandel_core::AiModelCategory::Stt),
                 _ => None,
             });
             match action.to_lowercase().as_str() {

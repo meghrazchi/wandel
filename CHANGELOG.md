@@ -4,6 +4,17 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.10.0] - 2026-12-29
+
+### Offline Auto Transcript
+- **Speech to subtitles and text (`crates/wandel-core/src/transcribe_engine.rs`):** Transcribes any video or audio file with Whisper (Tiny, Base, Small) on the existing on-demand `sherpa-onnx` runtime. Voice detection gives every cue real start and end times. Supports automatic language detection, 18 selectable languages, translation to English, and cancellation.
+- **AI Model Manager:** New *Speech to Text* category. Whisper files are checksum-verified and resumable, and share one voice-detection file.
+- **Subtitle Quick-Editor:** New **Auto Transcript** panel. Edit the cues, save `.srt` / `.vtt`, or copy and save the plain text with optional timestamps. Also available from `Auto` in the video settings and from the Command Palette.
+- **Video Editor:** New **Auto Captions** button transcribes the speech on the timeline onto Track `T1`, following each clip's trim, speed and position. Running it again replaces the earlier auto captions and keeps titles added by hand.
+- **CLI & MCP:** Added `wandel transcribe <file> -o out.srt|.vtt|.txt` and the `transcribe` action on `wandel_tts`.
+
+---
+
 ## [v7.9.0] - 2026-12-18
 
 ### Offline Text-to-Speech (TTS) Studio, Unified On-Demand AI Model Downloader (TTS + LLMs) & Video Editor Voiceover

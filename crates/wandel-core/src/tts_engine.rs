@@ -46,6 +46,8 @@ fn mirror_label_from_url(url: &str) -> String {
 pub enum AiModelCategory {
     Tts,
     Llm,
+    /// Speech-to-text (Whisper) models used by auto transcript.
+    Stt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -189,6 +191,7 @@ pub fn ai_models_dir(category: AiModelCategory) -> PathBuf {
     match category {
         AiModelCategory::Tts => base.join("tts"),
         AiModelCategory::Llm => base.join("llm"),
+        AiModelCategory::Stt => base.join("stt"),
     }
 }
 
@@ -281,10 +284,15 @@ const KOKORO_SPEAKERS: &[(&str, &str, &str, u32)] = &[
 
 /// Locates the `sherpa-onnx-offline-tts` runtime binary for Kokoro-82M.
 pub fn find_kokoro_binary() -> Option<PathBuf> {
+    find_sherpa_binary("sherpa-onnx-offline-tts")
+}
+
+/// Locates a tool of the shared `sherpa-onnx` runtime (downloaded runtime first, then PATH).
+pub(crate) fn find_sherpa_binary(tool: &str) -> Option<PathBuf> {
     let bin_name = if cfg!(target_os = "windows") {
-        "sherpa-onnx-offline-tts.exe"
+        format!("{tool}.exe")
     } else {
-        "sherpa-onnx-offline-tts"
+        tool.to_string()
     };
     let rt_dir = kokoro_runtime_dir();
     if rt_dir.is_dir() {
@@ -293,14 +301,14 @@ pub fn find_kokoro_binary() -> Option<PathBuf> {
             .into_iter()
             .flatten()
         {
-            if entry.file_type().is_file() && entry.file_name() == bin_name {
+            if entry.file_type().is_file() && entry.file_name() == bin_name.as_str() {
                 return Some(entry.into_path());
             }
         }
     }
     if let Ok(path_var) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path_var) {
-            let cand = dir.join(bin_name);
+            let cand = dir.join(&bin_name);
             if cand.is_file() {
                 return Some(cand);
             }
@@ -393,7 +401,7 @@ pub fn builtin_ai_model_catalog() -> Vec<AiModelSpec> {
 /// Built-in curated catalog of TTS neural voices and Local GGUF LLMs using a custom base URL.
 pub fn builtin_ai_model_catalog_with_base(base_url: Option<&str>) -> Vec<AiModelSpec> {
     let base = resolve_models_base_url(base_url);
-    vec![
+    let mut specs = vec![
         // --- Kokoro-82M Studio Neural TTS (53 Voices, Multi-Language) ---
         AiModelSpec {
             id: "kokoro-multi-lang-v1_0".to_string(),
@@ -569,7 +577,9 @@ pub fn builtin_ai_model_catalog_with_base(base_url: Option<&str>) -> Vec<AiModel
                 size_bytes: 2_490_000_000,
             }],
         },
-    ]
+    ];
+    specs.extend(crate::transcribe_engine::whisper_model_specs(&base));
+    specs
 }
 
 /// Fetches optional remote `manifest.json` from `<base_url>/{tts,llm}/manifest.json`
@@ -595,12 +605,17 @@ pub fn fetch_ai_model_catalog_with_base(
             .build();
         let categories = match category {
             Some(c) => vec![c],
-            None => vec![AiModelCategory::Tts, AiModelCategory::Llm],
+            None => vec![
+                AiModelCategory::Tts,
+                AiModelCategory::Llm,
+                AiModelCategory::Stt,
+            ],
         };
         for cat in categories {
             let sub = match cat {
                 AiModelCategory::Tts => "tts",
                 AiModelCategory::Llm => "llm",
+                AiModelCategory::Stt => "stt",
             };
             let url = format!("{}/{}/manifest.json", base, sub);
             if let Ok(resp) = agent.get(&url).call() {
@@ -645,6 +660,7 @@ pub fn list_ai_models_with_base(
     let specs = fetch_ai_model_catalog_with_base(category, refresh_remote, base_url);
     let piper_rt = find_piper_binary().is_some();
     let kokoro_rt = find_kokoro_binary().is_some();
+    let asr_rt = find_sherpa_binary(crate::transcribe_engine::ASR_TOOL).is_some();
     specs
         .into_iter()
         .map(|spec| {
@@ -704,10 +720,10 @@ pub fn list_ai_models_with_base(
                 }
             }
             AiModelStatus {
-                runtime_installed: if spec.category == AiModelCategory::Tts {
-                    piper_rt
-                } else {
-                    true
+                runtime_installed: match spec.category {
+                    AiModelCategory::Tts => piper_rt,
+                    AiModelCategory::Stt => asr_rt,
+                    AiModelCategory::Llm => true,
                 },
                 installed: all_present,
                 installed_bytes,
@@ -1192,14 +1208,36 @@ pub fn ensure_kokoro_runtime<F>(
 where
     F: FnMut(ModelDownloadProgress),
 {
-    if let Some(bin) = find_kokoro_binary() {
+    ensure_sherpa_runtime(
+        "sherpa-onnx-offline-tts",
+        AiModelCategory::Tts,
+        model_id,
+        base_url,
+        cancel,
+        on_progress,
+    )
+}
+
+/// Makes sure `tool` from the shared `sherpa-onnx` runtime is available, downloading the runtime if needed.
+pub(crate) fn ensure_sherpa_runtime<F>(
+    tool: &str,
+    category: AiModelCategory,
+    model_id: &str,
+    base_url: Option<&str>,
+    cancel: &AtomicBool,
+    on_progress: &mut F,
+) -> Result<PathBuf>
+where
+    F: FnMut(ModelDownloadProgress),
+{
+    if let Some(bin) = find_sherpa_binary(tool) {
         return Ok(bin);
     }
     let base = resolve_models_base_url(base_url);
     let (archive_name, primary, fallback) =
         kokoro_runtime_archive_urls(&base).ok_or_else(|| {
             WandelError::InvalidSettings(
-                "No prebuilt Kokoro (sherpa-onnx) runtime available for this OS/architecture."
+                "No prebuilt speech (sherpa-onnx) runtime available for this OS/architecture."
                     .into(),
             )
         })?;
@@ -1209,7 +1247,7 @@ where
 
     download_file_with_resume(
         model_id,
-        AiModelCategory::Tts,
+        category,
         archive_name,
         &primary,
         Some(&fallback),
@@ -1222,7 +1260,7 @@ where
 
     on_progress(ModelDownloadProgress {
         model_id: model_id.to_string(),
-        category: AiModelCategory::Tts,
+        category,
         file_name: archive_name.to_string(),
         stage: "extracting".to_string(),
         downloaded_bytes: 0,
@@ -1231,16 +1269,16 @@ where
         speed_bytes_per_sec: 0.0,
         eta_secs: None,
         active_mirror: "local".to_string(),
-        message: Some("Extracting Kokoro-82M TTS runtime...".to_string()),
+        message: Some("Extracting speech runtime...".to_string()),
     });
 
     extract_archive_to_dir(&archive_path, &rt_dir)?;
     let _ = fs::remove_file(&archive_path);
 
-    let bin = find_kokoro_binary().ok_or_else(|| {
-        WandelError::InvalidSettings(
-            "sherpa-onnx-offline-tts binary not found after extracting runtime archive.".into(),
-        )
+    let bin = find_sherpa_binary(tool).ok_or_else(|| {
+        WandelError::InvalidSettings(format!(
+            "{tool} binary not found after extracting runtime archive."
+        ))
     })?;
 
     #[cfg(unix)]
@@ -1290,6 +1328,15 @@ where
         ensure_piper_runtime(&spec.id, Some(&base), cancel, &mut on_progress)?;
     } else if spec.category == AiModelCategory::Tts && spec.mode == "kokoro" {
         ensure_kokoro_runtime(&spec.id, Some(&base), cancel, &mut on_progress)?;
+    } else if spec.category == AiModelCategory::Stt {
+        ensure_sherpa_runtime(
+            crate::transcribe_engine::ASR_TOOL,
+            AiModelCategory::Stt,
+            &spec.id,
+            Some(&base),
+            cancel,
+            &mut on_progress,
+        )?;
     }
 
     for f in &spec.files {
@@ -1361,6 +1408,10 @@ where
 /// Deletes an installed AI model (and any partial `.part` files) to reclaim disk space.
 pub fn delete_ai_model(model_id: &str) -> Result<u64> {
     let specs = fetch_ai_model_catalog(None, false);
+    // Whisper models share the voice-activity file; keep it while another one is installed.
+    let keep_shared_vad = list_ai_models(Some(AiModelCategory::Stt), false)
+        .iter()
+        .any(|m| m.installed && m.spec.id != model_id);
     let spec = specs
         .into_iter()
         .find(|s| s.id == model_id)
@@ -1383,6 +1434,9 @@ pub fn delete_ai_model(model_id: &str) -> Result<u64> {
         }
     }
     for f in &spec.files {
+        if keep_shared_vad && f.file_name == crate::transcribe_engine::VAD_FILE {
+            continue;
+        }
         let dest = model_file_dest(&spec, f);
         if let Ok(meta) = fs::metadata(&dest) {
             freed += meta.len();

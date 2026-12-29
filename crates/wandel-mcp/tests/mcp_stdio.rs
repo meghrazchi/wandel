@@ -1630,6 +1630,7 @@ fn v79_mcp_tts_schema() {
         "delete_model",
         "synthesize",
         "pdf_to_audiobook",
+        "transcribe",
     ] {
         assert!(
             actions.iter().any(|a| a.as_str() == Some(expected)),

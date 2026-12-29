@@ -2598,3 +2598,55 @@ pub async fn tts_read_script_file(path: String) -> Result<String, String> {
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn transcribe_media(
+    path: String,
+    options: wandel_core::TranscribeOptions,
+    on_progress: Channel<wandel_core::TranscribeProgress>,
+    state: State<'_, AppState>,
+) -> Result<wandel_core::TranscriptResult, String> {
+    let ffmpeg = state
+        .ffmpeg_path
+        .clone()
+        .ok_or_else(|| "FFmpeg not available".to_string())?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut guard) = state.active_transcribe_cancel.lock() {
+        *guard = Some(cancel.clone());
+    }
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::transcribe_media(&PathBuf::from(path), &options, &ffmpeg, &cancel, |ev| {
+            let _ = on_progress.send(ev);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r.map_err(|e| e.to_string()));
+    if let Ok(mut guard) = state.active_transcribe_cancel.lock() {
+        *guard = None;
+    }
+    res
+}
+
+#[tauri::command]
+pub fn cancel_transcription(state: State<'_, AppState>) {
+    if let Ok(guard) = state.active_transcribe_cancel.lock() {
+        if let Some(flag) = guard.as_ref() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn save_transcript_file(
+    cues: Vec<wandel_core::SubtitleCue>,
+    output_path: String,
+    timestamps: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        wandel_core::save_transcript_file(&cues, &PathBuf::from(output_path), timestamps)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}

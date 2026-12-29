@@ -1292,7 +1292,7 @@ export function targetLabelForItem(
 
 // --- Wandel v7.9: Offline Text-to-Speech & Unified On-Demand AI Model Manager ---
 
-export type AiModelCategory = "tts" | "llm";
+export type AiModelCategory = "tts" | "llm" | "stt";
 export type TtsEngineKind = "auto" | "system" | "piper" | "kokoro";
 export type TtsAudioFormat = "mp3" | "wav" | "m4a" | "flac" | "ogg";
 
@@ -1375,4 +1375,28 @@ export interface TtsResult {
   outputBytes: number;
   engineUsed: string;
   voiceUsed: string;
+}
+
+export interface TranscribeOptions {
+  modelId: string | null;
+  /** ISO language code, or null to detect it automatically. */
+  language: string | null;
+  translateToEnglish: boolean;
+  startSecs: number;
+  endSecs: number | null;
+  maxChars: number;
+}
+
+export interface TranscribeProgress {
+  stage: "preparing" | "transcribing" | "complete";
+  percent: number;
+  latestText?: string | null;
+}
+
+export interface TranscriptResult {
+  /** Cue times are seconds in the source file. */
+  cues: SubtitleCue[];
+  text: string;
+  durationSecs: number;
+  modelUsed: string;
 }

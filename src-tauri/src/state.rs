@@ -10,6 +10,7 @@ pub struct AppState {
     pub hardware: HardwareCapabilities,
     pub active_cancel: Mutex<Option<Arc<AtomicBool>>>,
     pub active_model_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    pub active_transcribe_cancel: Mutex<Option<Arc<AtomicBool>>>,
     pub watch_manager: WatchManager,
     pub minimize_to_tray: AtomicBool,
 }
@@ -23,6 +24,7 @@ impl AppState {
             hardware,
             active_cancel: Mutex::new(None),
             active_model_cancel: Mutex::new(None),
+            active_transcribe_cancel: Mutex::new(None),
             watch_manager: WatchManager::new(),
             minimize_to_tray: AtomicBool::new(false),
         }

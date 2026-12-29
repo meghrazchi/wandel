@@ -1006,21 +1006,24 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "wandel_tts",
-            "description": "Offline Text-to-Speech (TTS) & Unified On-Demand AI Model Manager (Native OS voices, on-demand Neural Piper voices & Local GGUF LLMs hosted on wandel.meghrazchi.com, PDF-to-Audiobook, and synced .srt subtitle generation).",
+            "description": "Offline Text-to-Speech (TTS) & Unified On-Demand AI Model Manager (Native OS voices, on-demand Neural Piper voices & Local GGUF LLMs hosted on wandel.meghrazchi.com, PDF-to-Audiobook, synced .srt subtitle generation, and offline Whisper auto transcript of video/audio with action='transcribe').",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["list_voices", "list_models", "download_model", "delete_model", "synthesize", "pdf_to_audiobook"]
+                        "enum": ["list_voices", "list_models", "download_model", "delete_model", "synthesize", "pdf_to_audiobook", "transcribe"]
                     },
-                    "category": { "type": "string", "enum": ["tts", "llm"], "description": "Optional model category filter for list_models." },
+                    "category": { "type": "string", "enum": ["tts", "stt", "llm"], "description": "Optional model category filter for list_models." },
                     "refreshRemote": { "type": "boolean", "description": "Refresh catalog from model source manifest.json." },
                     "baseUrl": { "type": "string", "description": "Optional custom model mirror base URL (default: https://wandel.meghrazchi.com)." },
-                    "modelId": { "type": "string", "description": "AI model ID for download_model or delete_model." },
+                    "modelId": { "type": "string", "description": "AI model ID for download_model or delete_model, or the Whisper model for transcribe (whisper-tiny, whisper-base, whisper-small; default: best installed)." },
                     "text": { "type": "string", "description": "Text to synthesize for action='synthesize'." },
-                    "input": { "type": "string", "description": "Source PDF path for action='pdf_to_audiobook'." },
-                    "output": { "type": "string", "description": "Output audio path (.mp3, .wav, .m4a, .flac, .ogg)." },
+                    "input": { "type": "string", "description": "Source PDF path for action='pdf_to_audiobook', or video/audio path for action='transcribe'." },
+                    "output": { "type": "string", "description": "Output audio path (.mp3, .wav, .m4a, .flac, .ogg). Optional transcript file (.srt, .vtt, .txt) for action='transcribe'." },
+                    "language": { "type": "string", "description": "Spoken language code for transcribe, e.g. en or de (default: auto-detect)." },
+                    "translateToEnglish": { "type": "boolean", "description": "Translate the transcript to English." },
+                    "timestamps": { "type": "boolean", "description": "Add timestamps to a .txt transcript." },
                     "engine": { "type": "string", "enum": ["auto", "system", "piper", "kokoro"] },
                     "voiceId": { "type": "string" },
                     "speed": { "type": "number", "description": "Speaking speed multiplier (0.5..2.0)." },

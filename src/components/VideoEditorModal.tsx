@@ -6,6 +6,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   ArrowLeft,
   ArrowRight,
+  Captions,
   Camera,
   Clapperboard,
   Copy,
@@ -79,7 +80,10 @@ import {
   formatBytes,
 } from "../types";
 import {
+  addAutoCaptions,
+  AUTO_CAPTION_ID_PREFIX,
   chooseRulerStep,
+  collectSpeechSources,
   computeAudioTrackLiveGain,
   computeExplicitAudioLaneCount,
   computeMediaTimeForClip,
@@ -90,17 +94,20 @@ import {
   effectiveClipDuration,
   formatTimecode,
   locateTimelinePosition,
+  mapCuesToTimeline,
   pxToTime,
   reorderClipsWithTransitions,
   resolveAudioTrackLane,
   snapTimelineTime,
   timeToPx,
+  TimelineSpeechSource,
   trimClipRangeAtLocalTime,
   VOICE_EQ_BANDS,
   VOICE_EQ_PRESETS,
 } from "../timelineUtils";
 import { buildVideoCssFilter } from "../videoFilterPreview";
 import { TtsStudioModal } from "./TtsStudioModal";
+import { AutoTranscriptPanel } from "./AutoTranscriptPanel";
 import {
   CropAspectLock,
   CropGuideMode,
@@ -285,6 +292,9 @@ export function VideoEditorModal({
   } | null>(null);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [showTtsVoiceover, setShowTtsVoiceover] = useState(false);
+  /** Speech found on the timeline when Auto Captions was opened (null = closed). */
+  const [autoCaptionSources, setAutoCaptionSources] = useState<TimelineSpeechSource[] | null>(null);
+  const [replaceAutoCaptions, setReplaceAutoCaptions] = useState(true);
 
   // Movable workspace & timeline dividers (persisted)
   const initialLayout = useMemo(() => loadSavedLayout(), []);
@@ -4962,6 +4972,17 @@ export function VideoEditorModal({
               <Mic className="h-3.5 w-3.5" />
               + Voiceover (TTS)
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                setAutoCaptionSources(collectSpeechSources(clips, transitions, audioTracks))
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-medium text-indigo-300 hover:bg-indigo-500/25 cursor-pointer"
+              title="Transcribe the speech on the timeline into captions on Track T1"
+            >
+              <Captions className="h-3.5 w-3.5" />
+              Auto Captions
+            </button>
             {clips.some((c) => c.kind === "video" && !c.muted) && (
               <button
                 type="button"
@@ -6144,6 +6165,70 @@ export function VideoEditorModal({
             <span>Delete</span>
             <span className="text-[10px] text-zinc-500">Del</span>
           </button>
+        </div>
+      )}
+
+      {/* Auto transcript of the timeline's speech into Track T1 captions */}
+      {autoCaptionSources && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-6"
+          onClick={() => setAutoCaptionSources(null)}
+        >
+          <div
+            role="dialog"
+            aria-label="Auto Captions"
+            className="dark w-full max-w-xl rounded-2xl border border-zinc-800 bg-zinc-950 p-4 text-zinc-100 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Auto Captions</h3>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setAutoCaptionSources(null)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <AutoTranscriptPanel
+              jobs={autoCaptionSources}
+              maxChars={42}
+              emptyHint="Add a video clip with sound to the timeline first."
+              onTranscribed={(perSource) => {
+                const captions: TimelineOverlay[] = perSource
+                  .flatMap((cues, i) => mapCuesToTimeline(cues, autoCaptionSources[i]))
+                  .map((c) => ({
+                    id: makeId(AUTO_CAPTION_ID_PREFIX),
+                    text: c.text,
+                    startSecs: c.startSecs,
+                    endSecs: c.endSecs,
+                    position: "bottom",
+                    fontSize: 34,
+                    colorHex: "#ffffff",
+                    bgHex: "#0f172a",
+                    opacity: 0.9,
+                  }));
+                if (captions.length === 0) {
+                  setAutoCaptionSources(null);
+                  setNotice("No speech was found on the timeline.");
+                  return;
+                }
+                pushHistory();
+                setOverlays((prev) => addAutoCaptions(prev, captions, replaceAutoCaptions));
+                setAutoCaptionSources(null);
+                setNotice(`Added ${captions.length} captions to Track T1.`);
+              }}
+            />
+            <label className="mt-3 flex items-center gap-1.5 text-[11px] text-zinc-300">
+              <input
+                type="checkbox"
+                checked={replaceAutoCaptions}
+                onChange={(e) => setReplaceAutoCaptions(e.target.checked)}
+              />
+              Replace existing auto captions
+            </label>
+          </div>
         </div>
       )}
 

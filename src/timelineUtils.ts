@@ -1,4 +1,10 @@
-import { TimelineAudioTrack, TimelineClip, TimelineTransition } from "./types";
+import {
+  SubtitleCue,
+  TimelineAudioTrack,
+  TimelineClip,
+  TimelineOverlay,
+  TimelineTransition,
+} from "./types";
 
 export interface TimelineClipLayout {
   index: number;
@@ -322,4 +328,101 @@ export function computeExplicitAudioLaneCount(
     if (lane > maxLane) maxLane = lane;
   }
   return maxLane + 1;
+}
+
+/** A stretch of source media whose speech is heard on the timeline. */
+export interface TimelineSpeechSource {
+  path: string;
+  /** Range in the source file. */
+  startSecs: number;
+  endSecs: number;
+  /** Where the range is placed on the timeline. */
+  timelineStartSecs: number;
+  speed: number;
+}
+
+/**
+ * Collects the audible speech on the timeline: unmuted video clips plus audio extracted from clips.
+ * Music lanes are left out, and so are reversed clips because their speech is unintelligible.
+ */
+export function collectSpeechSources(
+  clips: TimelineClip[],
+  transitions: TimelineTransition[],
+  audioTracks: TimelineAudioTrack[]
+): TimelineSpeechSource[] {
+  const { items } = computeTimelineLayout(clips, transitions);
+  const fromClips = clips.flatMap((c, i): TimelineSpeechSource[] => {
+    if (c.kind !== "video" || c.muted || c.volume <= 0 || c.reverse) return [];
+    const speed = Math.max(0.25, c.speed || 1);
+    const startSecs = Math.max(0, c.inSecs || 0);
+    return [
+      {
+        path: c.path,
+        startSecs,
+        endSecs: startSecs + effectiveClipDuration(c) * speed,
+        timelineStartSecs: items[i].startSecs,
+        speed,
+      },
+    ];
+  });
+  const fromAudio = audioTracks.flatMap((a): TimelineSpeechSource[] => {
+    if (a.muted || a.volume <= 0 || resolveAudioTrackLane(a) !== 0) return [];
+    const startSecs = Math.max(0, a.trimInSecs || 0);
+    return [
+      {
+        path: a.path,
+        startSecs,
+        endSecs: startSecs + effectiveAudioDuration(a),
+        timelineStartSecs: a.startAtSecs,
+        speed: 1,
+      },
+    ];
+  });
+  return [...fromClips, ...fromAudio].sort((a, b) => a.timelineStartSecs - b.timelineStartSecs);
+}
+
+/** Moves transcript cues from source time to timeline time, dropping anything outside the range. */
+export function mapCuesToTimeline(
+  cues: SubtitleCue[],
+  source: TimelineSpeechSource
+): SubtitleCue[] {
+  const toTimeline = (t: number) =>
+    Number((source.timelineStartSecs + (t - source.startSecs) / source.speed).toFixed(2));
+  return cues
+    .map((c) => ({
+      text: c.text,
+      startSecs: toTimeline(Math.max(source.startSecs, c.startSecs)),
+      endSecs: toTimeline(Math.min(source.endSecs, c.endSecs)),
+    }))
+    .filter((c) => c.endSecs > c.startSecs);
+}
+
+/** Ids of generated captions start with this, which tells them apart from titles added by hand. */
+export const AUTO_CAPTION_ID_PREFIX = "cap";
+
+/** Adds generated captions, optionally replacing those of an earlier run. Other titles are kept. */
+export function addAutoCaptions(
+  overlays: TimelineOverlay[],
+  captions: TimelineOverlay[],
+  replaceExisting: boolean
+): TimelineOverlay[] {
+  const kept = replaceExisting
+    ? overlays.filter((o) => !o.id.startsWith(`${AUTO_CAPTION_ID_PREFIX}_`))
+    : overlays;
+  return [...kept, ...captions];
+}
+
+/** Plain transcript text, optionally with a `[mm:ss]` timestamp on each line. */
+export function formatTranscript(cues: SubtitleCue[], timestamps: boolean): string {
+  const spoken = cues.filter((c) => c.text.trim());
+  if (!timestamps) return spoken.map((c) => c.text.trim()).join(" ");
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return spoken
+    .map((c) => {
+      const s = Math.max(0, Math.floor(c.startSecs));
+      const h = Math.floor(s / 3600);
+      const rest = `${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+      return `[${h > 0 ? `${h}:${rest}` : rest}] ${c.text.trim()}`;
+    })
+    .join("\n");
 }

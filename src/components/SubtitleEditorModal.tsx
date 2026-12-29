@@ -1,12 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
-import { Captions, Plus, Save, Trash2, X } from "lucide-react";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { AudioLines, Captions, Copy, FileText, Plus, Save, Trash2, X } from "lucide-react";
 import { SubtitleCue } from "../types";
+import { formatTranscript } from "../timelineUtils";
+import { AutoTranscriptPanel, TranscriptJob } from "./AutoTranscriptPanel";
 
 interface SubtitleEditorModalProps {
   subtitlePath: string | null;
   offsetSecs?: number;
+  /** Video or audio file offered for auto transcript. */
+  mediaPath?: string | null;
+  /** Open directly on auto transcript with no placeholder cues. */
+  startWithTranscript?: boolean;
   onSaved: (savedPath: string, cueCount: number) => void;
   onClose: () => void;
 }
@@ -14,6 +20,8 @@ interface SubtitleEditorModalProps {
 export function SubtitleEditorModal({
   subtitlePath,
   offsetSecs = 0,
+  mediaPath = null,
+  startWithTranscript = false,
   onSaved,
   onClose,
 }: SubtitleEditorModalProps) {
@@ -23,6 +31,13 @@ export function SubtitleEditorModal({
   const [showScriptGen, setShowScriptGen] = useState(false);
   const [scriptText, setScriptText] = useState("");
   const [scriptDuration, setScriptDuration] = useState(15);
+  const [showTranscript, setShowTranscript] = useState(startWithTranscript);
+  const [transcriptMedia, setTranscriptMedia] = useState<string | null>(mediaPath);
+  const [timestamps, setTimestamps] = useState(false);
+  const transcriptJobs = useMemo<TranscriptJob[]>(
+    () => (transcriptMedia ? [{ path: transcriptMedia }] : []),
+    [transcriptMedia]
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -34,6 +49,7 @@ export function SubtitleEditorModal({
 
   useEffect(() => {
     if (!subtitlePath) {
+      if (startWithTranscript) return;
       setCues([
         { startSecs: 0.2, endSecs: 2.5, text: "First caption line" },
         { startSecs: 2.7, endSecs: 5.0, text: "Second caption line" },
@@ -64,7 +80,7 @@ export function SubtitleEditorModal({
     return () => {
       cancelled = true;
     };
-  }, [subtitlePath, offsetSecs]);
+  }, [subtitlePath, offsetSecs, startWithTranscript]);
 
   const updateCue = (idx: number, patch: Partial<SubtitleCue>) => {
     setCues((prev) =>
@@ -134,6 +150,52 @@ export function SubtitleEditorModal({
     }
   };
 
+  const handlePickMedia = async () => {
+    const selected = await open({
+      multiple: false,
+      title: "Select a video or audio file to transcribe",
+      filters: [
+        {
+          name: "Video & Audio",
+          extensions: [
+            "mp4", "mov", "mkv", "webm", "avi", "m4v",
+            "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
+          ],
+        },
+      ],
+    });
+    if (typeof selected === "string") setTranscriptMedia(selected);
+  };
+
+  const handleCopyText = async () => {
+    try {
+      await navigator.clipboard.writeText(formatTranscript(cues, timestamps));
+      setStatus("Copied transcript text.");
+    } catch (err) {
+      setStatus(`Copy failed: ${String(err)}`);
+    }
+  };
+
+  const handleSaveText = async () => {
+    const stem = transcriptMedia?.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") ?? "transcript";
+    try {
+      const chosen = await save({
+        title: "Save Transcript (.txt)",
+        defaultPath: `${stem}.txt`,
+        filters: [{ name: "Plain Text (.txt)", extensions: ["txt"] }],
+      });
+      if (!chosen) return;
+      await invoke("save_transcript_file", {
+        cues: cues.filter((c) => c.text.trim()),
+        outputPath: chosen,
+        timestamps,
+      });
+      setStatus("Saved transcript text.");
+    } catch (err) {
+      setStatus(`Save failed: ${String(err)}`);
+    }
+  };
+
   const handleSave = async (saveAs: boolean) => {
     const cleaned = cues
       .filter((c) => c.text.trim().length > 0)
@@ -196,6 +258,15 @@ export function SubtitleEditorModal({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              aria-pressed={showTranscript}
+              onClick={() => setShowTranscript((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-[11px] font-medium text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-300 cursor-pointer"
+            >
+              <AudioLines className="h-3.5 w-3.5" />
+              Auto Transcript
+            </button>
+            <button
+              type="button"
               onClick={() => setShowScriptGen((v) => !v)}
               className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 cursor-pointer"
             >
@@ -242,6 +313,61 @@ export function SubtitleEditorModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {showTranscript && (
+            <div className="mb-3 space-y-2 rounded-xl border border-indigo-500/40 bg-indigo-500/5 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                  {transcriptMedia
+                    ? transcriptMedia.split(/[\\/]/).pop()
+                    : "Auto Transcript (offline)"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handlePickMedia()}
+                  className="shrink-0 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  Choose file
+                </button>
+              </div>
+              <AutoTranscriptPanel
+                key={transcriptMedia ?? "none"}
+                jobs={transcriptJobs}
+                emptyHint="Choose a video or audio file. Speech is recognized on this computer."
+                onTranscribed={([result]) => {
+                  setCues(result);
+                  setStatus(`Transcribed ${result.length} cues. Review them, then save.`);
+                }}
+              />
+              {cues.some((c) => c.text.trim()) && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-indigo-500/20 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <Copy className="h-3 w-3" />
+                    Copy text
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveText()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-[11px] text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    <FileText className="h-3 w-3" />
+                    Save .txt
+                  </button>
+                  <label className="flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={timestamps}
+                      onChange={(e) => setTimestamps(e.target.checked)}
+                    />
+                    Timestamps
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
           {showScriptGen && (
             <div className="mb-3 space-y-2 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3">
               <div className="flex items-center justify-between">
@@ -346,7 +472,15 @@ export function SubtitleEditorModal({
         </div>
 
         <div className="flex items-center justify-between border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
-          <span className="text-xs text-rose-500">{status ?? ""}</span>
+          <span
+            className={`text-xs ${
+              status?.toLowerCase().includes("failed")
+                ? "text-rose-500"
+                : "text-zinc-600 dark:text-zinc-300"
+            }`}
+          >
+            {status ?? ""}
+          </span>
           <div className="flex items-center gap-2">
             <button
               type="button"

@@ -81,6 +81,7 @@ interface SettingsPanelProps {
   onPickVideoWatermark: () => void;
   onPickSubtitle: () => void;
   onEditSubtitles: () => void;
+  onAutoTranscript: () => void;
   onPickReplaceAudio: () => void;
   onOpenVisualCrop?: (kind: "image" | "video") => void;
 }
@@ -125,6 +126,7 @@ export function SettingsPanel({
   onPickVideoWatermark,
   onPickSubtitle,
   onEditSubtitles,
+  onAutoTranscript,
   onPickReplaceAudio,
   onOpenVisualCrop,
 }: SettingsPanelProps) {
@@ -3105,6 +3107,15 @@ export function SettingsPanel({
                         className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer"
                       >
                         {vid.subtitlePath ? "Edit" : "New"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={onAutoTranscript}
+                        title="Create subtitles automatically from the speech in a video or audio file"
+                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer"
+                      >
+                        Auto
                       </button>
                       {vid.subtitlePath && (
                         <button

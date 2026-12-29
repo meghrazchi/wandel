@@ -32,6 +32,7 @@ import {
   TtsResult,
   TtsVoiceInfo,
 } from "../types";
+import { DEFAULT_MODELS_BASE_URL, MODELS_BASE_URL_KEY, getModelsBaseUrl } from "../aiModels";
 
 interface TtsStudioModalProps {
   onClose: () => void;
@@ -50,19 +51,6 @@ function formatEta(secs: number | null | undefined): string {
   return `ETA ${mins}m ${rem}s`;
 }
 
-const DEFAULT_MODELS_BASE_URL = "https://wandel.meghrazchi.com";
-const MODELS_BASE_URL_KEY = "wandel_ai_models_base_url_v1";
-
-function loadSavedModelsBaseUrl(): string {
-  try {
-    const raw = localStorage.getItem(MODELS_BASE_URL_KEY);
-    if (raw && raw.trim()) return raw.trim();
-  } catch {
-    // ignore
-  }
-  return DEFAULT_MODELS_BASE_URL;
-}
-
 export function TtsStudioModal({
   onClose,
   onStatus,
@@ -73,9 +61,9 @@ export function TtsStudioModal({
   const [modelFilter, setModelFilter] = useState<"all" | AiModelCategory>("all");
 
   // Voices & Models state
-  const [modelsBaseUrl, setModelsBaseUrl] = useState<string>(() => loadSavedModelsBaseUrl());
+  const [modelsBaseUrl, setModelsBaseUrl] = useState<string>(() => getModelsBaseUrl());
   const [modelsBaseUrlDraft, setModelsBaseUrlDraft] = useState<string>(() =>
-    loadSavedModelsBaseUrl()
+    getModelsBaseUrl()
   );
   const [voices, setVoices] = useState<TtsVoiceInfo[]>([]);
   const [models, setModels] = useState<AiModelStatus[]>([]);
@@ -856,7 +844,7 @@ export function TtsStudioModal({
           <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/50 px-5 py-2.5 text-xs">
               <div className="flex items-center gap-1.5">
-                {(["all", "tts", "llm"] as const).map((cat) => (
+                {(["all", "tts", "stt", "llm"] as const).map((cat) => (
                   <button
                     key={cat}
                     type="button"
@@ -871,6 +859,8 @@ export function TtsStudioModal({
                       ? "All Models"
                       : cat === "tts"
                       ? "Neural TTS Voices"
+                      : cat === "stt"
+                      ? "Speech to Text"
                       : "Local LLMs (GGUF)"}
                   </button>
                 ))}
@@ -971,7 +961,7 @@ export function TtsStudioModal({
                                   : "bg-violet-500/20 text-violet-300"
                               }`}
                             >
-                              {m.spec.category === "tts" ? `TTS · ${m.spec.mode}` : `LLM · ${m.spec.mode}`}
+                              {`${m.spec.category.toUpperCase()} · ${m.spec.mode}`}
                             </span>
                             <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[9px] text-zinc-300">
                               {m.spec.language}

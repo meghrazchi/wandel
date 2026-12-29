@@ -6750,7 +6750,7 @@ dependencies = [
 
 [[package]]
 name = "wandel"
-version = "7.9.0"
+version = "7.10.0"
 dependencies = [
  "notify",
  "serde",
@@ -6766,7 +6766,7 @@ dependencies = [
 
 [[package]]
 name = "wandel-cli"
-version = "7.9.0"
+version = "7.10.0"
 dependencies = [
  "clap",
  "image",
@@ -6778,7 +6778,7 @@ dependencies = [
 
 [[package]]
 name = "wandel-core"
-version = "7.9.0"
+version = "7.10.0"
 dependencies = [
  "base64 0.22.1",
  "dirs",
@@ -6815,7 +6815,7 @@ dependencies = [
 
 [[package]]
 name = "wandel-mcp"
-version = "7.9.0"
+version = "7.10.0"
 dependencies = [
  "base64 0.22.1",
  "image",

@@ -7759,3 +7759,94 @@ fn v79_tts_catalog_sha256_and_system_synthesis() {
         assert!(srt_body.contains("Wandel"));
     }
 }
+
+#[test]
+fn transcribe_rejects_bad_input_before_running() {
+    use std::sync::atomic::AtomicBool;
+    use wandel_core::{save_transcript_file, transcribe_media, SubtitleCue, TranscribeOptions};
+
+    let dir = tempdir().unwrap();
+    let media = dir.path().join("clip.wav");
+    std::fs::write(&media, b"not audio").unwrap();
+    let cancel = AtomicBool::new(false);
+    let run = |path: &Path, opts: TranscribeOptions| {
+        transcribe_media(path, &opts, Path::new("ffmpeg"), &cancel, |_| {})
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(run(&dir.path().join("missing.mp4"), Default::default()).contains("not found"));
+    let opts = TranscribeOptions {
+        language: Some("klingon".into()),
+        ..Default::default()
+    };
+    assert!(run(&media, opts).contains("Unsupported transcript language"));
+    let opts = TranscribeOptions {
+        start_secs: 5.0,
+        end_secs: Some(2.0),
+        ..Default::default()
+    };
+    assert!(run(&media, opts).contains("after its start"));
+
+    let cues = [SubtitleCue {
+        start_secs: 1.0,
+        end_secs: 2.0,
+        text: "Hello".into(),
+    }];
+    let txt = dir.path().join("out.txt");
+    save_transcript_file(&cues, &txt, true).unwrap();
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), "[00:01] Hello\n");
+    let srt = dir.path().join("out.srt");
+    save_transcript_file(&cues, &srt, false).unwrap();
+    assert!(std::fs::read_to_string(&srt)
+        .unwrap()
+        .contains("00:00:01,000 --> 00:00:02,000"));
+    assert!(save_transcript_file(&cues, &dir.path().join("out.docx"), false).is_err());
+}
+
+/// End-to-end recognition; runs only where a Whisper model and FFmpeg are installed.
+#[test]
+#[cfg(target_os = "macos")]
+fn transcribe_recognizes_speech_when_model_is_installed() {
+    use std::sync::atomic::AtomicBool;
+    use wandel_core::{list_ai_models, transcribe_media, AiModelCategory, TranscribeOptions};
+
+    let ready = list_ai_models(Some(AiModelCategory::Stt), false)
+        .iter()
+        .any(|m| m.installed && m.runtime_installed);
+    let Some(ffmpeg) = find_bin("ffmpeg").filter(|_| ready) else {
+        eprintln!("skipped: no Whisper model or FFmpeg installed");
+        return;
+    };
+    let dir = tempdir().unwrap();
+    let speech = dir.path().join("speech.aiff");
+    let status = std::process::Command::new("say")
+        .args(["-v", "Samantha", "-o"])
+        .arg(&speech)
+        .arg("Good morning everyone. [[slnc 1500]] This is the final sentence.")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let res = transcribe_media(
+        &speech,
+        &TranscribeOptions::default(),
+        &ffmpeg,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let text = res.text.to_lowercase();
+    assert!(text.contains("morning"), "{text}");
+    // Speech running up to the end of the file must not be dropped.
+    assert!(text.contains("final sentence"), "{text}");
+    assert!(res.cues.windows(2).all(|w| w[0].end_secs <= w[1].start_secs + 0.05));
+    assert!(res.cues.last().unwrap().end_secs <= res.duration_secs + 0.01);
+
+    let cancelled = transcribe_media(
+        &speech,
+        &TranscribeOptions::default(),
+        &ffmpeg,
+        &AtomicBool::new(true),
+        |_| {},
+    );
+    assert!(matches!(cancelled, Err(wandel_core::WandelError::Cancelled)));
+}

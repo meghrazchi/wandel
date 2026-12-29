@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v7.9.0](#whats-new-in-wandel-v790)
+- [What's New in Wandel v7.10.0](#whats-new-in-wandel-v7100)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,13 +57,13 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v7.9.0
+## What's New in Wandel v7.10.0
 
-- **Offline Text-to-Speech (TTS) & Voiceover Studio (`TtsStudioModal.tsx`, `tts_engine.rs`):** Synthesize natural speech 100% locally with **0 MB Instant Native OS Voices** (macOS `say`, Windows SAPI, Linux `espeak-ng`), **Kokoro-82M Studio HD (all 54 voices)**, or **Piper Multilingual Neural ONNX Voices**, featuring a searchable/filterable **Visual Voice Browser** with 1-click per-voice audition, Speaking Speed, Pitch Shift, EBU R128 Loudness Normalization (`-16 LUFS`), MP3/WAV/M4A/FLAC/OGG export, Wandel metadata branding, **PDF -> Audiobook**, calibrated `.srt` subtitles, and a permanently visible pinned Export bar.
-- **Unified On-Demand AI Model Manager (TTS Voices & Local GGUF LLMs) with Live Progress & Configurable Source URL:** Download neural TTS voices (`wandel.meghrazchi.com/tts/...`) and quantized local GGUF LLMs (`wandel.meghrazchi.com/llm/...`) on demand with automatic Hugging Face/GitHub fallback, editable **Download Source URL** (UI / `WANDEL_MODELS_BASE_URL` / `--base-url`), **HTTP Range Pause/Resume**, real-time **percentage, MB/total, MB/s speed, ETA, stage, and SHA-256 verification** progress telemetry, and 1-click Delete. Once downloaded, everything runs 100% locally offline.
-- **Direct Video Editor Voiceover + CLI & 12th MCP Tool (`wandel_tts`):** Click **`+ Voiceover (TTS)`** inside the Video Editor Studio to drop generated speech directly onto Audio Line `A2` at the playhead (with optional synced captions on Track `T1`), or automate via `wandel tts`, `wandel ai-models`, `wandel pdf-audiobook`, and `wandel_tts` MCP.
+- **Offline Auto Transcript:** Turn the speech in any video or audio file into editable subtitles (`.srt`, `.vtt`) or plain text with optional timestamps. Runs on your computer with an on-demand Whisper model (Tiny, Base, or Small), with automatic language detection and translation to English.
+- **Auto Captions in the Video Editor:** One click transcribes the speech on the timeline into captions on Track `T1`, matching each clip's trim, speed, and position.
+- **CLI & MCP:** `wandel transcribe talk.mp4 -o talk.srt` and the `transcribe` action on `wandel_tts`.
 
-> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.9.0`, `v7.8.0`, `v7.7.0`, `v7.6.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
+> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.10.0`, `v7.9.0`, `v7.8.0`, `v7.7.0`, `v7.6.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
 
 ---
 
@@ -95,6 +95,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 - **Broad Format Support:** Convert **MP4 (H.264 / H.265), WebM (VP9 / AV1), MOV, MKV, AVI, Animated GIF, Animated WebP**, and **MP3, AAC, OGG (Opus), WAV, FLAC**.
 - **Instant Lossless Fast Remux (`-c copy`):** Switch containers (for example, MKV to MP4) in milliseconds with zero re-encoding.
 - **Social Video Reframing:** Automatic `9:16`, `1:1`, and `4:5` blur-pad reframing for Reels, TikTok, and Shorts.
+- **Offline Auto Transcript:** Turn speech in any video or audio file into `.srt`, `.vtt`, or plain text with on-demand Whisper models, or add captions to the Video Editor timeline with **Auto Captions**. CLI: `wandel transcribe talk.mp4 -o talk.srt`.
 - **Timeline & Visual Edits:** Visual trim, Reverse & Boomerang loops, speed adjustment (`0.25x` to `4x`), subtitle burn-in, external audio track replacement, video watermarks, deinterlace, and sharpen.
 - **Broadcast-Ready Audio Mastering & Lossless Tagging:** **Kid3-inspired Single & Bulk Lossless Audio Tag Editor** (`lofty` for ID3v2, FLAC, M4A, OGG, Opus, WAV, AIFF with cover art, auto-numbering, and Tag <-> Filename templates), **FFT Voice Denoise**, **EBU R128 loudness normalization**, dB gain, **auto-trim silence**, and smooth fade in/out.
 - **Media Generators:** Merge videos or audio tracks, lossless segment splitter, 3x3 video storyboards, Poster Frame extractor, frame sequence export, audio waveform PNGs, photo slideshows, and Cover + Audio MP4 audiograms.

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { TimelineAudioTrack, TimelineClip } from "./types";
 import {
+  addAutoCaptions,
   assignAudioLanes,
   chooseRulerStep,
+  collectSpeechSources,
   computeAudioTrackLiveGain,
   computeExplicitAudioLaneCount,
   computeMediaTimeForClip,
@@ -12,7 +14,9 @@ import {
   effectiveAudioDuration,
   effectiveClipDuration,
   formatTimecode,
+  formatTranscript,
   locateTimelinePosition,
+  mapCuesToTimeline,
   pxToTime,
   reorderClipsWithTransitions,
   resolveAudioTrackLane,
@@ -184,5 +188,68 @@ describe("timelineUtils", () => {
     expect(timeToPx(Number.NaN, 50)).toBe(0);
     expect(pxToTime(Number.NaN, 50)).toBe(0);
     expect(chooseRulerStep(180)).toEqual({ majorSecs: 0.5, minorSecs: 0.1 });
+  });
+});
+
+describe("auto captions", () => {
+  const track = (o: Partial<TimelineAudioTrack>): TimelineAudioTrack => ({
+    id: "a",
+    path: "/tmp/a.m4a",
+    label: "",
+    startAtSecs: 0,
+    trimInSecs: 0,
+    trimOutSecs: 0,
+    volume: 1,
+    fadeInSecs: 0,
+    fadeOutSecs: 0,
+    sourceDurationSecs: 10,
+    ...o,
+  });
+
+  it("collects audible clip speech and extracted audio, but not music or reversed clips", () => {
+    const clips = [
+      makeClip({ id: "1", path: "/a.mp4", inSecs: 2, outSecs: 6, speed: 2, sourceDurationSecs: 10 }),
+      makeClip({ id: "2", path: "/b.mp4", inSecs: 0, outSecs: 5, sourceDurationSecs: 5, muted: true }),
+      makeClip({ id: "3", path: "/c.mp4", inSecs: 0, outSecs: 5, sourceDurationSecs: 5, reverse: true }),
+    ];
+    const sources = collectSpeechSources(clips, [], [
+      track({ path: "/b.m4a", startAtSecs: 2, trimInSecs: 1, trimOutSecs: 5, linkedClipId: "2" }),
+      track({ path: "/music.mp3", laneIndex: 1 }),
+    ]);
+    expect(sources.map((s) => s.path)).toEqual(["/a.mp4", "/b.m4a"]);
+    expect(sources[0]).toMatchObject({ startSecs: 2, endSecs: 6, timelineStartSecs: 0, speed: 2 });
+    expect(sources[1]).toMatchObject({ startSecs: 1, endSecs: 5, timelineStartSecs: 2, speed: 1 });
+  });
+
+  it("maps cues through trim, speed and timeline position", () => {
+    const source = { path: "/a.mp4", startSecs: 2, endSecs: 6, timelineStartSecs: 10, speed: 2 };
+    const cues = [
+      { startSecs: 1.5, endSecs: 4, text: "in" },
+      { startSecs: 5, endSecs: 9, text: "clamped" },
+      { startSecs: 7, endSecs: 8, text: "outside" },
+    ];
+    expect(mapCuesToTimeline(cues, source)).toEqual([
+      { startSecs: 10, endSecs: 11, text: "in" },
+      { startSecs: 11.5, endSecs: 12, text: "clamped" },
+    ]);
+  });
+
+  it("replaces only earlier auto captions, never titles added by hand", () => {
+    const overlay = (id: string) => ({ id, text: id, startSecs: 0, endSecs: 1 });
+    const before = [overlay("ov_1"), overlay("cap_1")];
+    const ids = (replace: boolean) =>
+      addAutoCaptions(before, [overlay("cap_2")], replace).map((o) => o.id);
+    expect(ids(true)).toEqual(["ov_1", "cap_2"]);
+    expect(ids(false)).toEqual(["ov_1", "cap_1", "cap_2"]);
+  });
+
+  it("formats transcript text with and without timestamps", () => {
+    const cues = [
+      { startSecs: 65.4, endSecs: 66, text: " Hello " },
+      { startSecs: 3661, endSecs: 3662, text: "again" },
+      { startSecs: 3663, endSecs: 3664, text: " " },
+    ];
+    expect(formatTranscript(cues, false)).toBe("Hello again");
+    expect(formatTranscript(cues, true)).toBe("[01:05] Hello\n[1:01:01] again");
   });
 });

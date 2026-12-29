@@ -3732,6 +3732,7 @@ fn tool_tts(ctx: &McpContext, args: &Value, cancel: Arc<AtomicBool>) -> ToolCall
             let cat = str_arg(args, "category").and_then(|c| match c {
                 "tts" => Some(wandel_core::AiModelCategory::Tts),
                 "llm" => Some(wandel_core::AiModelCategory::Llm),
+                "stt" => Some(wandel_core::AiModelCategory::Stt),
                 _ => None,
             });
             let refresh = args
@@ -3844,6 +3845,45 @@ fn tool_tts(ctx: &McpContext, args: &Value, cancel: Arc<AtomicBool>) -> ToolCall
                     Ok(res) => ToolCallOutcome::ok(json!(res)),
                     Err(e) => ToolCallOutcome::err(e.to_string()),
                 }
+            }
+        }
+        "transcribe" => {
+            let Some(ffmpeg) = ctx.ffmpeg_path.as_deref() else {
+                return ToolCallOutcome::err("FFmpeg is required to transcribe media.");
+            };
+            let Some(input) = str_arg(args, "input").map(Path::new) else {
+                return ToolCallOutcome::err("'input' media path is required for transcribe");
+            };
+            if let Err(e) = ctx.validate_path(input) {
+                return ToolCallOutcome::err(e);
+            }
+            let output = str_arg(args, "output").map(Path::new);
+            if let Some(out) = output {
+                if let Err(e) = ctx.validate_path(out) {
+                    return ToolCallOutcome::err(e);
+                }
+            }
+            let flag = |key: &str| args.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+            let opts = wandel_core::TranscribeOptions {
+                model_id: str_arg(args, "modelId").map(String::from),
+                language: str_arg(args, "language").map(String::from),
+                translate_to_english: flag("translateToEnglish"),
+                ..Default::default()
+            };
+            let result = wandel_core::transcribe_media(input, &opts, ffmpeg, &cancel, |_| {})
+                .and_then(|res| {
+                    if let Some(out) = output {
+                        wandel_core::save_transcript_file(&res.cues, out, flag("timestamps"))?;
+                    }
+                    Ok(res)
+                });
+            match result {
+                Ok(res) => {
+                    let mut value = json!(res);
+                    value["outputPath"] = json!(output);
+                    ToolCallOutcome::ok(value)
+                }
+                Err(e) => ToolCallOutcome::err(e.to_string()),
             }
         }
         other => ToolCallOutcome::err(format!("Unknown wandel_tts action '{}'", other)),
