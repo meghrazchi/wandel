@@ -191,7 +191,7 @@ export default function App() {
   const [dataUrlItem, setDataUrlItem] = useState<QueueItem | null>(null);
   const [watchFolders, setWatchFolders] = useState<WatchFolderInfo[]>([]);
   const [previewItem, setPreviewItem] = useState<QueueItem | null>(null);
-  const [subtitleEditorOpen, setSubtitleEditorOpen] = useState<"edit" | "transcript" | null>(null);
+  const [subtitleEditorOpen, setSubtitleEditorOpen] = useState<"edit" | "auto" | "manual" | null>(null);
   const [previewInitialCrop, setPreviewInitialCrop] = useState(false);
   const [hardware, setHardware] = useState<HardwareCapabilities | null>(null);
   const [locale, setLocale] = useState<Locale>(() => {
@@ -3265,7 +3265,12 @@ export default function App() {
       {
         id: "auto-transcript",
         label: "Auto Transcript: Video or Audio to Subtitles & Text",
-        run: () => setSubtitleEditorOpen("transcript"),
+        run: () => setSubtitleEditorOpen("auto"),
+      },
+      {
+        id: "manual-transcript",
+        label: "Manual Transcript: Play Media & Type Timed Lines",
+        run: () => setSubtitleEditorOpen("manual"),
       },
       {
         id: "tts-studio",
@@ -3760,7 +3765,7 @@ export default function App() {
             onPickVideoWatermark={handlePickVideoWatermark}
             onPickSubtitle={handlePickSubtitle}
             onEditSubtitles={() => setSubtitleEditorOpen("edit")}
-            onAutoTranscript={() => setSubtitleEditorOpen("transcript")}
+            onAutoTranscript={() => setSubtitleEditorOpen("auto")}
             onPickReplaceAudio={handlePickReplaceAudio}
             onOpenVisualCrop={(kind) => {
               const target = items.find((i) => i.mediaKind === kind);
@@ -3873,7 +3878,7 @@ export default function App() {
         <SubtitleEditorModal
           subtitlePath={subtitleEditorOpen === "edit" ? settings.video.subtitlePath : null}
           mediaPath={items.find((i) => i.mediaKind === "video" || i.mediaKind === "audio")?.path}
-          startWithTranscript={subtitleEditorOpen === "transcript"}
+          startWithTranscript={subtitleEditorOpen === "edit" ? null : subtitleEditorOpen}
           offsetSecs={settings.video.subtitleOffsetSecs ?? 0}
           onSaved={(savedPath, cueCount) => {
             setSettings((prev) => ({

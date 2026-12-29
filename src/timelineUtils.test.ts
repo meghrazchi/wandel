@@ -11,6 +11,7 @@ import {
   computeProjectTotalDuration,
   computeTimelineLayout,
   computeZoomScrollLeft,
+  createManualCue,
   effectiveAudioDuration,
   effectiveClipDuration,
   formatTimecode,
@@ -241,6 +242,16 @@ describe("auto captions", () => {
       addAutoCaptions(before, [overlay("cap_2")], replace).map((o) => o.id);
     expect(ids(true)).toEqual(["ov_1", "cap_2"]);
     expect(ids(false)).toEqual(["ov_1", "cap_1", "cap_2"]);
+  });
+
+  it("times manual lines from the marked start, the playhead or the last cue", () => {
+    const cues = [{ startSecs: 0, endSecs: 4, text: "a" }];
+    expect(createManualCue(cues, " hi ", 5, 9.123)).toEqual({ startSecs: 5, endSecs: 9.12, text: "hi" });
+    expect(createManualCue(cues, "hi", null, 6)).toEqual({ startSecs: 6, endSecs: 7.2, text: "hi" });
+    expect(createManualCue(cues, "hi", 8, 2)).toMatchObject({ startSecs: 8, endSecs: 9.2 });
+    expect(createManualCue(cues, "hi", null, null)).toMatchObject({ startSecs: 4.1, endSecs: 5.9 });
+    expect(createManualCue([], "one two three four five", null, null)).toMatchObject({ startSecs: 0, endSecs: 2 });
+    expect(createManualCue(cues, "  ", 1, 2)).toBeNull();
   });
 
   it("formats transcript text with and without timestamps", () => {

@@ -5,14 +5,23 @@ import { AudioLines, Captions, Copy, FileText, Plus, Save, Trash2, X } from "luc
 import { SubtitleCue } from "../types";
 import { formatTranscript } from "../timelineUtils";
 import { AutoTranscriptPanel, TranscriptJob } from "./AutoTranscriptPanel";
+import { ManualTranscriptPanel } from "./ManualTranscriptPanel";
+
+export type TranscriptMode = "auto" | "manual";
+
+/** Example cues of a new file. Compared by identity, so a transcript never mixes with them. */
+const PLACEHOLDER_CUES: SubtitleCue[] = [
+  { startSecs: 0.2, endSecs: 2.5, text: "First caption line" },
+  { startSecs: 2.7, endSecs: 5.0, text: "Second caption line" },
+];
 
 interface SubtitleEditorModalProps {
   subtitlePath: string | null;
   offsetSecs?: number;
-  /** Video or audio file offered for auto transcript. */
+  /** Video or audio file offered for the transcript. */
   mediaPath?: string | null;
-  /** Open directly on auto transcript with no placeholder cues. */
-  startWithTranscript?: boolean;
+  /** Open directly on this transcript mode with no placeholder cues. */
+  startWithTranscript?: TranscriptMode | null;
   onSaved: (savedPath: string, cueCount: number) => void;
   onClose: () => void;
 }
@@ -21,7 +30,7 @@ export function SubtitleEditorModal({
   subtitlePath,
   offsetSecs = 0,
   mediaPath = null,
-  startWithTranscript = false,
+  startWithTranscript = null,
   onSaved,
   onClose,
 }: SubtitleEditorModalProps) {
@@ -31,7 +40,8 @@ export function SubtitleEditorModal({
   const [showScriptGen, setShowScriptGen] = useState(false);
   const [scriptText, setScriptText] = useState("");
   const [scriptDuration, setScriptDuration] = useState(15);
-  const [showTranscript, setShowTranscript] = useState(startWithTranscript);
+  const [showTranscript, setShowTranscript] = useState(startWithTranscript !== null);
+  const [transcriptMode, setTranscriptMode] = useState<TranscriptMode>(startWithTranscript ?? "auto");
   const [transcriptMedia, setTranscriptMedia] = useState<string | null>(mediaPath);
   const [timestamps, setTimestamps] = useState(false);
   const transcriptJobs = useMemo<TranscriptJob[]>(
@@ -50,10 +60,7 @@ export function SubtitleEditorModal({
   useEffect(() => {
     if (!subtitlePath) {
       if (startWithTranscript) return;
-      setCues([
-        { startSecs: 0.2, endSecs: 2.5, text: "First caption line" },
-        { startSecs: 2.7, endSecs: 5.0, text: "Second caption line" },
-      ]);
+      setCues(PLACEHOLDER_CUES);
       return;
     }
     let cancelled = false;
@@ -263,7 +270,7 @@ export function SubtitleEditorModal({
               className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-[11px] font-medium text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-300 cursor-pointer"
             >
               <AudioLines className="h-3.5 w-3.5" />
-              Auto Transcript
+              Transcript
             </button>
             <button
               type="button"
@@ -319,8 +326,25 @@ export function SubtitleEditorModal({
                 <span className="min-w-0 truncate text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                   {transcriptMedia
                     ? transcriptMedia.split(/[\\/]/).pop()
-                    : "Auto Transcript (offline)"}
+                    : "Transcript (offline)"}
                 </span>
+                <div className="ml-auto flex shrink-0 rounded-lg border border-zinc-200 p-0.5 dark:border-zinc-700">
+                  {(["auto", "manual"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={transcriptMode === mode}
+                      onClick={() => setTranscriptMode(mode)}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium cursor-pointer ${
+                        transcriptMode === mode
+                          ? "bg-indigo-600 text-white"
+                          : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                      }`}
+                    >
+                      {mode === "auto" ? "Auto" : "Manual"}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => void handlePickMedia()}
@@ -329,15 +353,32 @@ export function SubtitleEditorModal({
                   Choose file
                 </button>
               </div>
-              <AutoTranscriptPanel
-                key={transcriptMedia ?? "none"}
-                jobs={transcriptJobs}
-                emptyHint="Choose a video or audio file. Speech is recognized on this computer."
-                onTranscribed={([result]) => {
-                  setCues(result);
-                  setStatus(`Transcribed ${result.length} cues. Review them, then save.`);
-                }}
-              />
+              {transcriptMode === "auto" ? (
+                <AutoTranscriptPanel
+                  key={transcriptMedia ?? "none"}
+                  jobs={transcriptJobs}
+                  emptyHint="Choose a video or audio file. Speech is recognized on this computer."
+                  onTranscribed={([result]) => {
+                    setCues(result);
+                    setStatus(`Transcribed ${result.length} cues. Review them, then save.`);
+                  }}
+                />
+              ) : (
+                <ManualTranscriptPanel
+                  key={transcriptMedia ?? "none"}
+                  mediaPath={transcriptMedia}
+                  cues={cues === PLACEHOLDER_CUES ? [] : cues}
+                  onAddCue={(cue) => {
+                    setCues((prev) =>
+                      [...(prev === PLACEHOLDER_CUES ? [] : prev), cue].sort(
+                        (a, b) => a.startSecs - b.startSecs
+                      )
+                    );
+                    setStatus(null);
+                  }}
+                  onClear={() => setCues([])}
+                />
+              )}
               {cues.some((c) => c.text.trim()) && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-indigo-500/20 pt-2">
                   <button

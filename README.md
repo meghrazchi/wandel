@@ -28,7 +28,7 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 ## Table of Contents
 
 - [Why Creators, Developers & Teams Choose Wandel](#why-creators-developers--teams-choose-wandel)
-- [What's New in Wandel v7.10.0](#whats-new-in-wandel-v7100)
+- [What's New in Wandel v7.11.0](#whats-new-in-wandel-v7110)
 - [Feature Showcase](#feature-showcase)
   - [Photo Filters, Green Screen & Live Histogram](#photo-filters-green-screen--live-histogram)
   - [Batch Image Converter & Design Toolkit](#batch-image-converter--design-toolkit)
@@ -57,13 +57,14 @@ Stop uploading confidential PDFs, client photos, and screen recordings to slow, 
 
 ---
 
-## What's New in Wandel v7.10.0
+## What's New in Wandel v7.11.0
 
+- **Manual Transcript:** Play a video or audio file at `0.5x` to `1.25x`, type what you hear, and press Enter to add each line as a timed cue. Switch between **Auto** and **Manual** in the Subtitle Quick-Editor.
 - **Offline Auto Transcript:** Turn the speech in any video or audio file into editable subtitles (`.srt`, `.vtt`) or plain text with optional timestamps. Runs on your computer with an on-demand Whisper model (Tiny, Base, or Small), with automatic language detection and translation to English.
 - **Auto Captions in the Video Editor:** One click transcribes the speech on the timeline into captions on Track `T1`, matching each clip's trim, speed, and position.
 - **CLI & MCP:** `wandel transcribe talk.mp4 -o talk.srt` and the `transcribe` action on `wandel_tts`.
 
-> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.10.0`, `v7.9.0`, `v7.8.0`, `v7.7.0`, `v7.6.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
+> See [**`CHANGELOG.md`**](CHANGELOG.md) for all version-by-version release notes (`v7.11.0`, `v7.10.0`, `v7.9.0`, `v7.8.0`, `v7.7.0`, `v7.6.0`, and earlier), or [**`docs/PLANS.md`**](docs/PLANS.md) for the complete milestone history from `v1.0.0`.
 
 ---
 

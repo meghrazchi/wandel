@@ -4,6 +4,13 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.11.0] - 2026-12-29
+
+### Manual Transcript
+- **Subtitle Quick-Editor:** The **Transcript** panel now has **Auto** and **Manual** modes. In Manual, play a video or audio file at `0.5x` to `1.25x`, skip 3 seconds back or forward, mark where a line starts, and press Enter to add what you typed as a timed cue. Also available from the Command Palette.
+
+---
+
 ## [v7.10.0] - 2026-12-29
 
 ### Offline Auto Transcript

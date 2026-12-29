@@ -412,6 +412,26 @@ export function addAutoCaptions(
   return [...kept, ...captions];
 }
 
+/**
+ * Times a line typed by hand, with the same rules as the mobile apps: it runs from the marked start
+ * (or the playhead) to the playhead, for at least 1.2 s. Without media (`playhead` null) it follows
+ * the last cue and its length comes from the word count. Returns null for blank text.
+ */
+export function createManualCue(
+  cues: SubtitleCue[],
+  text: string,
+  markedStart: number | null,
+  playhead: number | null
+): SubtitleCue | null {
+  const line = text.trim();
+  if (!line) return null;
+  const afterLast = cues.length > 0 ? Math.max(...cues.map((c) => c.endSecs)) + 0.1 : 0;
+  const start = markedStart ?? playhead ?? afterLast;
+  const now = playhead ?? start + Math.max(1.8, line.split(/\s+/).length * 0.4);
+  const round = (n: number) => Number(n.toFixed(2));
+  return { startSecs: round(start), endSecs: round(Math.max(start + 1.2, now)), text: line };
+}
+
 /** Plain transcript text, optionally with a `[mm:ss]` timestamp on each line. */
 export function formatTranscript(cues: SubtitleCue[], timestamps: boolean): string {
   const spoken = cues.filter((c) => c.text.trim());
