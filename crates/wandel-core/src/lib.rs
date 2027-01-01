@@ -71,8 +71,8 @@ pub use settings::{
     VideoSettings, WatermarkPosition, WatermarkSettings,
 };
 pub use transcribe_engine::{
-    cues_to_transcript_text, save_transcript_file, split_transcript_cues, transcribe_media, TranscribeOptions,
-    TranscribeProgress, TranscriptResult, WHISPER_LANGUAGES,
+    cues_to_transcript_text, save_transcript_file, split_transcript_cues, transcribe_media,
+    TranscribeOptions, TranscribeProgress, TranscriptResult, WHISPER_LANGUAGES,
 };
 pub use tts_engine::{
     ai_models_dir, builtin_ai_model_catalog, builtin_ai_model_catalog_with_base,

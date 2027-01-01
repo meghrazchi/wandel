@@ -4,6 +4,13 @@ All notable changes to **Wandel** are documented in this file.
 
 ---
 
+## [v7.11.1] - 2027-01-01
+
+### Fix iPhone 16 / iOS 18+ Spatial Audio (`apple_apac`) Video Conversion
+- **Explicit Primary Stream Mapping (`video_engine.rs`, `video_editor.rs`):** Explicitly map `0:v:0` and `0:a:0?` (and `0:a:0` for audio extraction / timeline clips, skipping audio mapping for GIF and Animated WebP) so FFmpeg selects the standard stereo AAC audio stream instead of failing on undecodable 4-channel Apple Spatial Audio (`apple_apac`) tracks in `.MOV` recordings.
+
+---
+
 ## [v7.11.0] - 2026-12-29
 
 ### Manual Transcript

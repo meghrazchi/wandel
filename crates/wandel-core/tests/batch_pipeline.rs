@@ -7838,7 +7838,10 @@ fn transcribe_recognizes_speech_when_model_is_installed() {
     assert!(text.contains("morning"), "{text}");
     // Speech running up to the end of the file must not be dropped.
     assert!(text.contains("final sentence"), "{text}");
-    assert!(res.cues.windows(2).all(|w| w[0].end_secs <= w[1].start_secs + 0.05));
+    assert!(res
+        .cues
+        .windows(2)
+        .all(|w| w[0].end_secs <= w[1].start_secs + 0.05));
     assert!(res.cues.last().unwrap().end_secs <= res.duration_secs + 0.01);
 
     let cancelled = transcribe_media(
@@ -7848,5 +7851,8 @@ fn transcribe_recognizes_speech_when_model_is_installed() {
         &AtomicBool::new(true),
         |_| {},
     );
-    assert!(matches!(cancelled, Err(wandel_core::WandelError::Cancelled)));
+    assert!(matches!(
+        cancelled,
+        Err(wandel_core::WandelError::Cancelled)
+    ));
 }

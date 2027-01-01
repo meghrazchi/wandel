@@ -6,7 +6,8 @@
 use crate::error::{Result, WandelError};
 use crate::image_engine::{save_subtitle_file, SubtitleCue};
 use crate::tts_engine::{
-    ai_models_dir, find_sherpa_binary, list_ai_models, AiModelCategory, AiModelFileSpec, AiModelSpec,
+    ai_models_dir, find_sherpa_binary, list_ai_models, AiModelCategory, AiModelFileSpec,
+    AiModelSpec,
 };
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
@@ -236,7 +237,12 @@ fn is_sound_annotation(text: &str) -> bool {
 }
 
 /// Splits one utterance into subtitle-sized cues, sharing its time by text length.
-pub fn split_transcript_cues(text: &str, start: f64, end: f64, max_chars: usize) -> Vec<SubtitleCue> {
+pub fn split_transcript_cues(
+    text: &str,
+    start: f64,
+    end: f64,
+    max_chars: usize,
+) -> Vec<SubtitleCue> {
     let max_chars = max_chars.max(8);
     let mut chunks: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -363,7 +369,10 @@ fn run_streaming(
         let mut reader = BufReader::new(stderr);
         let mut buf = Vec::new();
         while matches!(reader.read_until(b'\n', &mut buf), Ok(n) if n > 0) {
-            if tx.send(String::from_utf8_lossy(&buf).trim_end().to_string()).is_err() {
+            if tx
+                .send(String::from_utf8_lossy(&buf).trim_end().to_string())
+                .is_err()
+            {
                 break;
             }
             buf.clear();
@@ -437,7 +446,14 @@ pub fn transcribe_media(
     let work = tempfile::tempdir()?;
     let wav: PathBuf = work.path().join("speech.wav");
     let mut decode = Command::new(ffmpeg_path);
-    decode.args(["-v", "error", "-nostdin", "-y", "-ss", &format!("{start:.3}")]);
+    decode.args([
+        "-v",
+        "error",
+        "-nostdin",
+        "-y",
+        "-ss",
+        &format!("{start:.3}"),
+    ]);
     if let Some(end) = opts.end_secs {
         decode.args(["-t", &format!("{:.3}", end - start)]);
     }
@@ -473,8 +489,14 @@ pub fn transcribe_media(
     };
     let mut asr = Command::new(&tool);
     asr.arg(file_arg("silero-vad-model", VAD_FILE.to_string()))
-        .arg(file_arg("whisper-encoder", format!("{size}-encoder.int8.onnx")))
-        .arg(file_arg("whisper-decoder", format!("{size}-decoder.int8.onnx")))
+        .arg(file_arg(
+            "whisper-encoder",
+            format!("{size}-encoder.int8.onnx"),
+        ))
+        .arg(file_arg(
+            "whisper-decoder",
+            format!("{size}-decoder.int8.onnx"),
+        ))
         .arg(file_arg("tokens", format!("{size}-tokens.txt")))
         .arg(format!("--num-threads={threads}"))
         .arg(format!(

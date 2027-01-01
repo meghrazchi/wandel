@@ -992,7 +992,7 @@ fn build_ffmpeg_args(
 
     match settings.target {
         VideoTarget::Audio(audio_fmt) => {
-            args.push("-vn".into());
+            args.extend(["-map".into(), "0:a:0".into(), "-vn".into()]);
             let mut afilters = Vec::new();
             if settings.denoise_audio {
                 afilters.push("highpass=f=80,lowpass=f=12000,afftdn=nf=-25".to_string());
@@ -1474,7 +1474,7 @@ fn build_ffmpeg_args(
                         (replace_audio_idx, settings.mix_audio_volume)
                     {
                         stages.push(format!(
-                            "[{aidx}:a]volume={vol:.3}[bgm];[0:a][bgm]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0[amix_out]",
+                            "[{aidx}:a:0]volume={vol:.3}[bgm];[0:a:0][bgm]amix=inputs=2:duration=shortest:dropout_transition=2:normalize=0[amix_out]",
                             aidx = audio_idx,
                             vol = vol.clamp(0.05, 1.0),
                         ));
@@ -1496,9 +1496,9 @@ fn build_ffmpeg_args(
                         mixed_audio_label = Some("[amix_enc]");
                         "[amix_wave]".to_string()
                     } else if let Some(aidx) = replace_audio_idx {
-                        format!("[{aidx}:a]")
+                        format!("[{aidx}:a:0]")
                     } else {
-                        "[0:a]".to_string()
+                        "[0:a:0]".to_string()
                     };
                     stages.push(format!(
                         "{wave_audio_src}showwaves=s=960x110:mode=cline:colors=0x{valid_hex}:rate=30,format=rgba[awave];[awave]{cur}scale2ref=w=iw:h='trunc(ih*0.14/2)*2'[aw_s][aw_ref];[aw_ref][aw_s]overlay=(W-w)/2:H-h-16:shortest=1[vaw]"
@@ -1526,17 +1526,37 @@ fn build_ffmpeg_args(
                             format!("{}:a:0", audio_idx),
                             "-shortest".into(),
                         ]);
-                    } else if !settings.mute_audio {
-                        args.extend(["-map".into(), "0:a?".into()]);
+                    } else if !settings.mute_audio
+                        && !matches!(video_fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp)
+                    {
+                        args.extend(["-map".into(), "0:a:0?".into()]);
                     }
                 }
-            } else if !vfilters.is_empty() {
-                args.extend(["-vf".into(), vfilters.join(",")]);
+            } else {
+                if !vfilters.is_empty() {
+                    args.extend(["-vf".into(), vfilters.join(",")]);
+                }
+                if replace_audio_idx.is_none() && sub_soft_idx.is_none() {
+                    // Explicitly select primary video & first audio stream (0:a:0?) so FFmpeg never
+                    // picks undecodable secondary Spatial Audio tracks (e.g. iPhone 16 apple_apac).
+                    args.extend(["-map".into(), "0:v:0".into()]);
+                    if !settings.mute_audio
+                        && settings.playback_mode != VideoPlaybackMode::Boomerang
+                        && !matches!(video_fmt, VideoFormat::Gif | VideoFormat::AnimatedWebp)
+                    {
+                        args.extend(["-map".into(), "0:a:0?".into()]);
+                    }
+                }
             }
 
             if let Some(sidx) = sub_soft_idx {
                 if !uses_filter_complex && replace_audio_idx.is_none() {
-                    args.extend(["-map".into(), "0:v:0".into(), "-map".into(), "0:a?".into()]);
+                    args.extend([
+                        "-map".into(),
+                        "0:v:0".into(),
+                        "-map".into(),
+                        "0:a:0?".into(),
+                    ]);
                 }
                 let sub_codec = match video_fmt {
                     VideoFormat::Mkv => "srt",
@@ -2451,7 +2471,7 @@ pub fn create_audio_waveform(
     }
 
     let filter = format!(
-        "color=c={bg}:s={w}x{h}:d=1[bg];[0:a]showwavespic=s={w}x{h}:colors={fg}[fg];[bg][fg]overlay=format=auto"
+        "color=c={bg}:s={w}x{h}:d=1[bg];[0:a:0]showwavespic=s={w}x{h}:colors={fg}[fg];[bg][fg]overlay=format=auto"
     );
 
     let out = Command::new(ffmpeg_path)
@@ -2927,7 +2947,7 @@ pub fn create_comparison_video(
             "-map",
             "[vout]",
             "-map",
-            "0:a?",
+            "0:a:0?",
             "-c:v",
             "libx264",
             "-preset",
@@ -3005,7 +3025,7 @@ pub fn create_pip_video(
             "-map",
             "[vout]",
             "-map",
-            "0:a?",
+            "0:a:0?",
             "-c:v",
             "libx264",
             "-preset",
@@ -3102,7 +3122,7 @@ pub fn create_video_grid(
             "-map",
             "[vout]",
             "-map",
-            "0:a?",
+            "0:a:0?",
             "-c:v",
             "libx264",
             "-preset",
@@ -3242,7 +3262,7 @@ pub fn create_crossfade_video(
     }
 
     if all_have_audio {
-        let mut cur_a = "[0:a]".to_string();
+        let mut cur_a = "[0:a:0]".to_string();
         for i in 1..inputs.len() {
             let next_a = if i + 1 == inputs.len() {
                 "[aout]".to_string()

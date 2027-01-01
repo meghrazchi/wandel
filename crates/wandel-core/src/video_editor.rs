@@ -766,7 +766,7 @@ pub fn extract_clip_audio(
     let out = cmd
         .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
         .arg(video_path)
-        .args(["-vn", "-c:a", "aac", "-b:a", "192k"])
+        .args(["-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "192k"])
         .arg(output_audio)
         .output()?;
     if !out.status.success() {
@@ -1671,7 +1671,7 @@ where
         vf.push(format!(
             "fps={fps},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS"
         ));
-        filters.push(format!("[{i}:v]{}[v{i}]", vf.join(",")));
+        filters.push(format!("[{i}:v:0]{}[v{i}]", vf.join(",")));
 
         // Normalized stereo 48kHz audio per clip (silent track if photo/title/muted)
         if *has_audio {
@@ -1696,7 +1696,7 @@ where
                 af.push("areverse".into());
             }
             af.push("asetpts=PTS-STARTPTS".into());
-            filters.push(format!("[{i}:a]{}[a{i}]", af.join(",")));
+            filters.push(format!("[{i}:a:0]{}[a{i}]", af.join(",")));
         } else {
             filters.push(format!(
                 "anullsrc=channel_layout=stereo:sample_rate=48000,atrim=0:{eff_dur:.3},asetpts=PTS-STARTPTS[a{i}]"
